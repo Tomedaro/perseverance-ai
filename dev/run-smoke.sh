@@ -87,10 +87,6 @@ tests=(
   modules/programs/ai/tests/interventions_smoke.py
   modules/programs/ai/tests/intervention_outcomes_smoke.py
   modules/programs/ai/tests/intervention_outcomes_reporter_smoke.py
-  modules/programs/ai/tests/task_initiation_contracts_smoke.py
-  modules/programs/ai/tests/task_initiation_kernel_smoke.py
-  modules/programs/ai/tests/task_initiation_acceptance_smoke.py
-  modules/programs/ai/tests/task_initiation_stateful.py
 )
 
 echo
@@ -101,6 +97,11 @@ for test_file in "${tests[@]}"; do
   test -f "$test_file"
   nix shell nixpkgs#python3 -c python3 "$test_file"
 done
+
+echo
+echo "===== task-initiation fast suite ====="
+nix shell nixpkgs#python3 -c \
+  bash modules/programs/ai/dev/run-task-initiation-tests.sh --fast
 
 echo
 echo "===== git status after smoke ====="

@@ -37,7 +37,8 @@ This is the high-level current module map. Detailed review evidence belongs in `
 | `recovery_targets.py` | Recovery target registry/lookup. | Pure configuration helper |
 | `recovery_proposals.py` | Builds deterministic recovery proposal/reasoning records. | Draft/propose |
 | `proposal_gate.py` | Deterministic gate for recovery proposal actions. | Validation only |
-| `task_initiation_contracts.py` | Five boundary validators plus private pure lifecycle/policy helpers for the first-loop task-initiation family. | Pure contract/policy |
+| `task_initiation_contracts.py` | Five boundary validators plus private pure lifecycle helpers for the first-loop task-initiation family. | Pure contract/lifecycle |
+| `task_initiation_private.py` | Internal errors, persisted interaction policy, aggregate-shape metadata, and compatibility helpers shared by kernel/store boundaries. Transitional internal ownership; do not use as a generic utility sink. | Private internal types/helpers |
 | `task_initiation_store.py` | Private XDG-local SQLite aggregate, replay-result, and Card-routing persistence. | Local private state; no public schema. |
 | `task_initiation_kernel.py` | Synchronous deterministic no-model task-initiation lifecycle and reconciliation owner. | Lifecycle/state only; no execution. |
 | `task_initiation_cli.py` | Local JSON test and diagnostic harness for the task-initiation kernel. | Explicit local input/diagnostics. |
@@ -64,7 +65,7 @@ This is the high-level current module map. Detailed review evidence belongs in `
 
 | Module | Purpose | Notes |
 | --- | --- | --- |
-| `tests/*_smoke.py` | Mechanical regression tests. | 32 smoke-test files in the current repository; product scenarios remain separate. |
+| `tests/*_smoke.py` | Mechanical regression tests. | Repository-wide smoke coverage; task-initiation inventory is owned by `dev/run-task-initiation-tests.sh`. Product scenarios remain separate. |
 | `dev/interaction_surface.py` | Development interaction-surface helper. | UI/testing support. |
 | `dev/check-*`, `dev/audit-*`, `dev/llm/*` | Diagnostics and documentation/patch verification. | Live checks should default read-only. |
 | Nix `default.nix` files | Service wiring, options, environment gates, and effective defaults. | Configuration authority. |

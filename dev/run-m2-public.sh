@@ -1,39 +1,42 @@
 #!/usr/bin/env bash
 # M2 Public Acceptance Suite Runner
 #
-# Runs the public acceptance gate and test quality gate.
-# Exit code reflects combined success/failure.
-set -euo pipefail
+# Runs the strict public-test quality check and the manifest-backed acceptance
+# gate. Both commands run even when the first one fails, so the final report is
+# complete.
+set -uo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$PROJECT_ROOT"
+
+export PYTHONPATH="$PROJECT_ROOT/python:$PROJECT_ROOT/tests${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONDONTWRITEBYTECODE=1
 
 echo "=== M2 Public Acceptance Suite ==="
-echo "Repo: $REPO_ROOT"
-echo ""
+echo "Project: $PROJECT_ROOT"
+echo
 
-# 1. Test quality gate
+quality_exit=0
+acceptance_exit=0
+
 echo "--- Test Quality Gate ---"
-python3 "$SCRIPT_DIR/m2_test_quality.py"
-QUALITY_EXIT=$?
-echo ""
+python3 "$SCRIPT_DIR/m2_test_quality.py" || quality_exit=$?
+echo
 
-# 2. Acceptance gate
 echo "--- Acceptance Gate ---"
-python3 "$SCRIPT_DIR/m2_acceptance_gate.py" "$@"
-ACCEPT_EXIT=$?
-echo ""
+python3 "$SCRIPT_DIR/m2_acceptance_gate.py" "$@" || acceptance_exit=$?
+echo
 
-# Report combined status
-if [ $QUALITY_EXIT -eq 0 ] && [ $ACCEPT_EXIT -eq 0 ]; then
+if [[ $quality_exit -eq 0 && $acceptance_exit -eq 0 ]]; then
     echo "=== ALL PASSED ==="
     exit 0
-else
-    if [ $QUALITY_EXIT -ne 0 ]; then
-        echo "*** Quality gate FAILED ***"
-    fi
-    if [ $ACCEPT_EXIT -ne 0 ]; then
-        echo "*** Acceptance gate FAILED ***"
-    fi
-    exit 1
 fi
+
+if [[ $quality_exit -ne 0 ]]; then
+    echo "*** Quality gate FAILED (exit=$quality_exit) ***"
+fi
+if [[ $acceptance_exit -ne 0 ]]; then
+    echo "*** Acceptance gate FAILED (exit=$acceptance_exit) ***"
+fi
+exit 1

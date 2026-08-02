@@ -1,6 +1,8 @@
-"""Hypothesis stateful testing for task-initiation kernel.
+"""Structural Hypothesis state-machine harness for the task-initiation kernel.
 
-Requires the 'hypothesis' package. If unavailable, all tests are skipped
+This file verifies that the model can be defined, instantiated, and exercised
+through a short deterministic sequence. It does not run generated Hypothesis
+state-machine exploration. If Hypothesis is unavailable, checks are skipped
 with a clear diagnostic message.
 """
 
@@ -19,13 +21,15 @@ try:
 except ImportError:
     HAVE_HYPOTHESIS = False
 
-# Use the kernel_smoke test harness
-from task_initiation_kernel_smoke import check
+# Use the task_initiation_test_support harness
+import task_initiation_test_support as support
+
+check = support.check
 
 
 def _skipped(reason: str) -> None:
-    """Record a skipped check (counts as passed but prints a note)."""
-    print(f"SKIP {reason}")
+    """Record an optional stateful check that could not run."""
+    support.skip(reason)
 
 
 def test_imports_and_skip() -> None:
@@ -187,9 +191,4 @@ if __name__ == "__main__":
     test_imports_and_skip()
     test_kernel_state_machine()
     print()
-    # Count PASSED/FAILED from kernel_smoke check
-    import task_initiation_kernel_smoke as tks
-    print(f"=== stateful: {tks.PASSED} passed, {tks.FAILED} failed ===")
-    if tks.FAILED:
-        raise SystemExit(1)
-    print("ALL PASS")
+    support.finish("stateful")

@@ -4,8 +4,9 @@ Owns: error classes, InteractionPolicy, policy serialization helpers,
 private key-set constants, canonical encoding helpers, and the
 ValidatedBundle type.
 
-Imports only from contracts.  Store and kernel import through this module
-(via re-exports from store), not directly.
+Imports only from contracts.  Store and kernel import shared private types
+and helpers directly from this module.  Store re-exports remain compatibility
+aliases for existing internal callers during the refactor.
 """
 
 from __future__ import annotations

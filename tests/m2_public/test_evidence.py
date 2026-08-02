@@ -7,20 +7,11 @@ evidence durability through restart and show.
 
 from __future__ import annotations
 
-import uuid
 from typing import Any
-
-import pytest
 
 from m2_support import (
     FIXED_NOW_BASE,
-    REV_FIXTURE,
-    KernelPolicy,
-    KernelCorruptionError,
-    KernelRefusalError,
-    make_resolution_input,
     make_response,
-    make_stuck,
     reopen_kernel,
 )
 
@@ -64,18 +55,37 @@ def test_M2_E01_observation_with_exact_timestamps(
 # ===========================================================================
 
 
-def test_M2_E02_pre_card_observation(
-    temp_state_dir: Any, stuck_with_resolution: Any
-, resolution_tasks: Any) -> None:
-    """Response with timestamp beyond max-future-skew is refused."""
+def test_M2_E02_pre_card_timestamp_is_degraded(
+    temp_state_dir: Any, stuck_with_resolution: Any, resolution_tasks: Any
+) -> None:
+    """A pre-Card client timestamp is accepted but marked unusable."""
     k = stuck_with_resolution["kernel"]
     card = stuck_with_resolution["card"]
     eid = stuck_with_resolution["event_id"]
 
-    # Future-skew beyond 300s default should be refused
-    future_ts = card["issued_at_epoch"] + 500
-    with pytest.raises((KernelRefusalError, KernelCorruptionError)):
-        k.respond(make_response(card, "start", occurred_at_epoch=future_ts), resolution=resolution_tasks)
+    pre_card_ts = card["issued_at_epoch"] - 1
+    result = k.respond(
+        make_response(card, "start", occurred_at_epoch=pre_card_ts),
+        resolution=resolution_tasks,
+    )
+
+    assert result.result["status"] == "accepted"
+    assert result.result["phase"] == "observing"
+
+    shown = k.show(eid, include_sensitive=True)
+    aggregate = shown["aggregate"]
+    revision = aggregate["revisions"][-1]
+    persisted_response = revision["response"]
+
+    assert persisted_response["occurred_at_epoch"] == pre_card_ts
+    assert persisted_response["occurred_at_epoch_usable"] is False
+    assert "response_timestamp_inconsistent" in revision["evidence_issues"]
+    assert "response_timestamp_inconsistent" in aggregate["evidence_issues"]
+    assert aggregate["first_response_at_epoch"] is None
+    assert aggregate["start_at_epoch"] is None
+    assert aggregate["first_response_received_at_epoch"] == FIXED_NOW_BASE
+    assert aggregate["start_received_at_epoch"] == FIXED_NOW_BASE
+    assert k.check_database()["status"] == "ok"
 
 
 # ===========================================================================

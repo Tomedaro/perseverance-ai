@@ -87,9 +87,20 @@ Use the smallest tier that matches the change, and escalate when a patch touches
 | Tier | Applies to | Verification |
 | --- | --- | --- |
 | Docs-only | Documentation truth cleanup that does not change behavior, commands, paths, schemas, or safety claims. | `git diff --check`; `modules/programs/ai/dev/llm/check-ai-docs.sh`; `modules/programs/ai/dev/llm/check-llm-patch.sh`; stale-pattern grep when relevant. |
-| Behavior | Source, script, test, protocol, bridge, or documentation changes that affect commands, paths, schemas, safety claims, or side-effect boundaries. | Docs-only checks plus `modules/programs/ai/dev/run-smoke.sh`; add targeted checks for the touched module when needed. |
+| Behavior | Source, script, test, protocol, bridge, or documentation changes that affect commands, paths, schemas, safety claims, or side-effect boundaries. | Docs-only checks plus `modules/programs/ai/dev/run-smoke.sh`; add targeted checks for the touched module when needed. Task-initiation changes must also run `modules/programs/ai/dev/run-task-initiation-tests.sh --full` in a Python environment containing `pytest`; include `hypothesis` to avoid optional skips. |
 | Staged | Any AI project patch that is ready to commit. | Stage the intended AI files, then run `modules/programs/ai/dev/llm/verify-staged-ai.sh`. This command intentionally fails with `[error] no staged AI project changes` when no AI patch is staged. |
 | Live diagnostic | Inspection of live AI project state. | Prefer safe-by-default diagnostics: `modules/programs/ai/dev/check-ai-live.sh` and `modules/programs/ai/dev/audit-ai-project.sh --verbose`. Do not mutate live queues unless explicitly testing a mutating flow. |
+
+
+For a temporary Nix environment with the task-initiation full-gate dependencies:
+
+```bash
+nix-shell \
+  -p 'python3.withPackages (ps: with ps; [ pytest hypothesis ])' \
+  --run 'bash modules/programs/ai/dev/run-task-initiation-tests.sh --full'
+```
+
+The current `task_initiation_stateful.py` is a structural/manual state-machine harness, not generated Hypothesis state-machine exploration. Do not cite it as property-based coverage.
 
 ## Documentation rules
 

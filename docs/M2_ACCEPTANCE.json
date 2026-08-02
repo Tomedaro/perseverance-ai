@@ -110,8 +110,8 @@
       "nodeids": ["tests/m2_public/test_evidence.py::test_M2_E01_observation_with_exact_timestamps"]
     },
     "M2-E02": {
-      "description": "Pre-Card observation: response timestamp before card issuance refused",
-      "nodeids": ["tests/m2_public/test_evidence.py::test_M2_E02_pre_card_observation"]
+      "description": "Pre-Card client timestamp: action accepted, timestamp marked unusable, degraded evidence persisted",
+      "nodeids": ["tests/m2_public/test_evidence.py::test_M2_E02_pre_card_timestamp_is_degraded"]
     },
     "M2-E03": {
       "description": "Clock-skew boundary: response within tolerance accepted",

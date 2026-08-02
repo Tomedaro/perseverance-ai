@@ -22,23 +22,25 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from ai_system import task_initiation_contracts as c
-from ai_system.task_initiation_store import (
+from ai_system.task_initiation_private import (
+    InteractionPolicy,
     KernelBusyError,
     KernelCorruptionError,
     KernelNotFoundError,
     KernelRefusalError,
     KernelStorageError,
-    TaskInitiationStore,
     ValidatedBundle,
+    _interaction_policy_from_json,
+    _interaction_policy_to_json,
+)
+from ai_system.task_initiation_store import (
+    TaskInitiationStore,
     _agg_from_db,
     _agg_to_db,
     _convert_evidence_issues,
     _expected_response_result,
     _expected_stuck_result,
-    _interaction_policy_from_json,
-    _interaction_policy_to_json,
     _translate_sqlite_error,
-    InteractionPolicy,
     reconstruct_expected_aggregate_v1,
 )
 

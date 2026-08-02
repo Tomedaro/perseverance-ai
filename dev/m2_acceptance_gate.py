@@ -1,162 +1,183 @@
 #!/usr/bin/env python3
-"""M2 public acceptance gate.
+"""Validate and run the canonical M2 public acceptance manifest.
 
-Parses docs/M2_ACCEPTANCE.json, collects pytest nodeids, verifies every
-nodeid exists, runs each criterion independently, and records exit codes
-and output hashes.
-
-Usage:
-  python dev/m2_acceptance_gate.py [--verbose]
+The gate verifies that every node ID declared in ``docs/M2_ACCEPTANCE.json``
+exists, reports undeclared collected tests, and runs the declared suite in one
+pytest process.  Running one process keeps the gate fast and avoids turning the
+acceptance manifest into another orchestration framework.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 
-def _repo_root() -> Path:
+def _project_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def _pytest_env() -> dict[str, str]:
+    root = _project_root()
+    existing = os.environ.get("PYTHONPATH", "")
+    entries = [str(root / "python"), str(root / "tests")]
+    if existing:
+        entries.append(existing)
+    return {**os.environ, "PYTHONPATH": os.pathsep.join(entries)}
+
+
 def _load_manifest() -> dict[str, Any]:
-    manifest_path = _repo_root() / "docs" / "M2_ACCEPTANCE.json"
-    with open(manifest_path) as f:
-        return json.load(f)
+    path = _project_root() / "docs" / "M2_ACCEPTANCE.json"
+    with path.open(encoding="utf-8") as handle:
+        return json.load(handle)
 
 
-def _collect_nodeids(pytest_args: list[str]) -> set[str]:
-    """Run pytest --collect-only -q and extract nodeids from output."""
-    result = subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q"] + pytest_args,
+def _run_pytest(args: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", *args],
         capture_output=True,
         text=True,
-        cwd=_repo_root(),
-        env={**os.environ, "PYTHONPATH": str(_repo_root() / "python")},
+        cwd=_project_root(),
+        env=_pytest_env(),
+        check=False,
     )
+
+
+def _collect_nodeids() -> set[str]:
+    result = _run_pytest(["--collect-only", "-q", "tests/m2_public/"])
+    if result.returncode != 0:
+        print("ERROR: pytest collection failed", file=sys.stderr)
+        if result.stdout:
+            print(result.stdout, file=sys.stderr, end="")
+        if result.stderr:
+            print(result.stderr, file=sys.stderr, end="")
+        raise SystemExit(result.returncode)
+
     nodeids: set[str] = set()
-    for line in result.stdout.splitlines():
-        line = line.strip()
-        if "::" in line and not line.startswith("no tests") and not line.startswith("="):
-            # Extract the nodeid part (before any space)
-            parts = line.split()
-            for part in parts:
-                if "::" in part and part.endswith("]"):
-                    part = part[:-1]
-                if "::" in part:
-                    # Strip leading path if present
-                    if part.startswith("tests/"):
-                        nodeids.add(part)
-                    elif "/" in part:
-                        # Could be a summary line
-                        pass
-    # Also try the newer pytest format
-    for line in result.stdout.splitlines():
-        line = line.strip()
-        if line.startswith("<") and "::" in line:
-            # <Function test_foo> or <Module ...>
-            pass
+    for raw_line in result.stdout.splitlines():
+        line = raw_line.strip()
+        if line.startswith("tests/") and "::" in line:
+            nodeids.add(line)
     return nodeids
 
 
-def _run_test(nodeid: str, verbose: bool = False) -> dict[str, Any]:
-    """Run a single test nodeid and return exit code + output hash."""
-    result = subprocess.run(
-        [sys.executable, "-m", "pytest", "-x", "-q", nodeid],
-        capture_output=True,
-        text=True,
-        cwd=_repo_root(),
-        env={**os.environ, "PYTHONPATH": str(_repo_root() / "python")},
-    )
-    output_hash = hashlib.sha256(result.stdout.encode() + result.stderr.encode()).hexdigest()
-    return {
-        "exit_code": result.returncode,
-        "output_sha256": output_hash,
-        "passed": result.returncode == 0,
-    }
-
-
-def main() -> int:
-    verbose = "--verbose" in sys.argv
-
-    manifest = _load_manifest()
-
+def _declared_nodeids(manifest: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     if manifest.get("schema_version") != "m2_acceptance.v1":
-        print(f"ERROR: unsupported manifest schema version: {manifest.get('schema_version')}", file=sys.stderr)
+        raise ValueError(
+            f"unsupported manifest schema version: {manifest.get('schema_version')!r}"
+        )
+
+    criteria = manifest.get("criteria")
+    if not isinstance(criteria, dict) or not criteria:
+        raise ValueError("manifest has no criteria")
+
+    declared: list[str] = []
+    for criterion_id, criterion in criteria.items():
+        if not isinstance(criterion, dict):
+            raise ValueError(f"criterion {criterion_id} must be an object")
+        nodeids = criterion.get("nodeids")
+        if not isinstance(nodeids, list) or not nodeids:
+            raise ValueError(f"criterion {criterion_id} has no nodeids")
+        for nodeid in nodeids:
+            if not isinstance(nodeid, str) or not nodeid:
+                raise ValueError(f"criterion {criterion_id} has an invalid nodeid")
+            declared.append(nodeid)
+
+    if len(declared) != len(set(declared)):
+        raise ValueError("manifest contains duplicate nodeids")
+    return criteria, declared
+
+
+def _write_results(
+    path: Path,
+    *,
+    declared: list[str],
+    returncode: int,
+    output_hash: str,
+) -> None:
+    payload = {
+        "schema_version": "m2_acceptance_results.v1",
+        "declared_nodeids": declared,
+        "exit_code": returncode,
+        "passed": returncode == 0,
+        "output_sha256": output_hash,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"Results written to: {path}")
+
+
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verbose", action="store_true", help="run pytest with verbose output")
+    parser.add_argument(
+        "--results-file",
+        type=Path,
+        help="optionally write a machine-readable result file",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parse_args(argv)
+
+    try:
+        manifest = _load_manifest()
+        criteria, declared = _declared_nodeids(manifest)
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
-    criteria = manifest.get("criteria", {})
-    if not criteria:
-        print("ERROR: no criteria in manifest", file=sys.stderr)
-        return 1
+    actual = _collect_nodeids()
+    declared_set = set(declared)
+    missing = declared_set - actual
+    extra = actual - declared_set
 
-    # Collect all declared nodeids
-    declared_nodeids: set[str] = set()
-    for crit_id, crit in criteria.items():
-        for nid in crit.get("nodeids", []):
-            declared_nodeids.add(nid)
-
-    print(f"Manifest: {len(criteria)} criteria, {len(declared_nodeids)} unique nodeids")
-
-    # Collect actual test nodeids from pytest
-    actual_nodeids = _collect_nodeids(["tests/m2_public/"])
-    print(f"Collected: {len(actual_nodeids)} nodeids from pytest")
-
-    # Verify every declared nodeid exists
-    missing = declared_nodeids - actual_nodeids
-    extra = actual_nodeids - declared_nodeids
+    print(f"Manifest: {len(criteria)} criteria, {len(declared)} unique nodeids")
+    print(f"Collected: {len(actual)} nodeids from pytest")
 
     if missing:
         print(f"\nERROR: {len(missing)} declared nodeids not found:")
-        for nid in sorted(missing):
-            print(f"  - {nid}")
+        for nodeid in sorted(missing):
+            print(f"  - {nodeid}")
         return 1
 
     if extra:
-        print(f"\nWARNING: {len(extra)} collected nodeids not in manifest:")
-        for nid in sorted(extra):
-            print(f"  - {nid}")
+        print(f"\nWARNING: {len(extra)} collected nodeids are absent from the manifest:")
+        for nodeid in sorted(extra):
+            print(f"  - {nodeid}")
 
-    # Run each criterion independently
-    print(f"\nRunning {len(criteria)} criteria independently...")
-    results: dict[str, dict[str, Any]] = {}
-    passed = 0
-    failed = 0
+    pytest_args = ["-vv" if args.verbose else "-q", *declared]
+    result = _run_pytest(pytest_args)
+    if result.stdout:
+        print(result.stdout, end="")
+    if result.stderr:
+        print(result.stderr, file=sys.stderr, end="")
 
-    for crit_id in sorted(criteria.keys()):
-        nodeids = criteria[crit_id]["nodeids"]
-        for nid in nodeids:
-            print(f"  {crit_id}: {nid} ... ", end="", flush=True)
-            r = _run_test(nid, verbose=verbose)
-            results[f"{crit_id}: {nid}"] = r
-            if r["passed"]:
-                print("PASS")
-                passed += 1
-            else:
-                print(f"FAIL (exit={r['exit_code']})")
-                failed += 1
+    output_hash = hashlib.sha256(
+        result.stdout.encode("utf-8") + result.stderr.encode("utf-8")
+    ).hexdigest()
+    print(f"Acceptance output SHA-256: {output_hash}")
 
-    print(f"\n=== Results ===")
-    print(f"Total: {passed + failed}, Passed: {passed}, Failed: {failed}")
+    if args.results_file is not None:
+        output_path = args.results_file
+        if not output_path.is_absolute():
+            output_path = _project_root() / output_path
+        _write_results(
+            output_path,
+            declared=declared,
+            returncode=result.returncode,
+            output_hash=output_hash,
+        )
 
-    # Write results
-    results_path = _repo_root() / "dev" / "m2_acceptance_results.json"
-    with open(results_path, "w") as f:
-        json.dump({
-            "schema_version": "m2_acceptance_results.v1",
-            "passed": passed,
-            "failed": failed,
-            "results": results,
-        }, f, indent=2, sort_keys=True)
-    print(f"Results written to: {results_path}")
-
-    return 0 if failed == 0 else 1
+    return result.returncode
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

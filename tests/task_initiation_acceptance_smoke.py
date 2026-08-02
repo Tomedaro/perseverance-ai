@@ -40,12 +40,10 @@ from ai_system.task_initiation_store import (
     reconstruct_expected_aggregate_v1,
 )
 
-# Pull helpers from kernel smoke
-from task_initiation_kernel_smoke import (
-    check,
-    raises,
-    raises_msg,
-)
+import task_initiation_test_support as support
+check = support.check
+raises = support.raises
+raises_msg = support.raises_msg
 
 
 # ---------------------------------------------------------------------------
@@ -715,10 +713,4 @@ with stor_b12.read_connection() as conn:
 # Final tally
 # ===========================================================================
 
-import task_initiation_kernel_smoke as tks
-
-print()
-print(f"=== kernel_smoke: {tks.PASSED} passed, {tks.FAILED} failed ===")
-if tks.FAILED:
-    raise SystemExit(1)
-print("ALL PASS")
+support.finish("acceptance_smoke")

@@ -23,14 +23,14 @@ from ai_system.task_initiation_kernel import (
     load_resolution_input,
     wall_clock_epoch,
 )
-from ai_system.task_initiation_store import (
+from ai_system.task_initiation_private import (
     KernelBusyError,
     KernelCorruptionError,
     KernelNotFoundError,
     KernelRefusalError,
     KernelStorageError,
-    default_state_dir,
 )
+from ai_system.task_initiation_store import default_state_dir
 
 MAX_INPUT_BYTES = 65536
 MAX_RESOLUTION_BYTES = 16384

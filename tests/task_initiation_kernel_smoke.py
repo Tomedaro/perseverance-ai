@@ -91,48 +91,11 @@ def _rewrite_payload_canonically(
     conn.commit()
 
 
-def raises_msg(
-    exc_type: type,
-    substr: str,
-    fn: Callable[..., Any],
-    *a: Any,
-    **kw: Any,
-) -> None:
-    try:
-        fn(*a, **kw)
-        check(f"{fn.__name__} raises {exc_type.__name__} with '{substr}'", False)
-    except exc_type as e:
-        check(
-            f"{fn.__name__} raises {exc_type.__name__} with '{substr}'",
-            substr in str(e),
-        )
-    except Exception as e:
-        check(
-            f"{fn.__name__} raises {exc_type.__name__} (got {type(e).__name__})",
-            False,
-        )
+import task_initiation_test_support as support
 
-PASSED = 0
-FAILED = 0
-
-
-def check(description: str, condition: bool) -> None:
-    global PASSED, FAILED
-    if condition:
-        PASSED += 1
-    else:
-        FAILED += 1
-        print(f"FAIL {description}")
-
-
-def raises(exc_type: type, fn: Callable[..., Any], *a: Any, **kw: Any) -> None:
-    try:
-        fn(*a, **kw)
-        check(f"{fn.__name__} raises {exc_type.__name__}", False)
-    except exc_type:
-        check(f"{fn.__name__} raises {exc_type.__name__}", True)
-    except Exception as e:
-        check(f"{fn.__name__} raises {exc_type.__name__} (got {type(e).__name__})", False)
+check = support.check
+raises = support.raises
+raises_msg = support.raises_msg
 
 
 # ---------------------------------------------------------------------------
@@ -3679,6 +3642,4 @@ op = _k.ingest_stuck(st, resolution=_r_session); _eid = op.result["event_id"]
 show = _k.show(_eid, include_sensitive=True)
 check("34.9 explicit wins over session", show["aggregate"]["resolved_task"]["source"] == "explicit_task_ref")
 
-if FAILED:
-    raise SystemExit(1)
-print("ALL PASS")
+support.finish("kernel_smoke")

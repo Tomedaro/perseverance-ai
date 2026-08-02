@@ -1,6 +1,6 @@
 # Current state
 
-Snapshot date: 2026-07-23.
+Snapshot date: 2026-08-02.
 
 This file records what is true in the repository now. It separates implemented behavior, partial behavior, runtime defaults, unresolved architecture, and planned work. Code and tests remain authoritative when this file drifts.
 
@@ -8,7 +8,7 @@ This file records what is true in the repository now. It separates implemented b
 
 The archived repository was reviewed as source code and documentation:
 - all Python sources compiled successfully in the review environment;
-- all 32 `tests/*_smoke.py` files passed (31 existing + 1 new kernel smoke) after recreating the repository path expected by the test helpers;
+- the repository smoke suite and the canonical task-initiation full gate passed in the target Nix environment;
 - documentation link/drift checks passed in the reconstructed repository layout;
 - no Nix evaluation, NixOS rebuild, systemd service run, live vault mutation, Tasker interaction, Ollama inference, or remote API call was verified in that environment.
 
@@ -60,10 +60,10 @@ intent
 - Owner-only Response reconciliation: `respond` reconciles only the Card owner; explicit fixture-free `reconcile` advances all nonterminal interaction deadlines.
 - Deterministic no-model placeholder worker produces validated Context, Proposal, and Card.
 - Redacted seven-command CLI (`python -m ai_system.task_initiation_cli`): `init`, `ingest-stuck`, `show`, `list-active`, `respond`, `reconcile`, `check-db`.
-- Verified: 32/32 smoke files (including the new kernel smoke with 81 focused checks), documentation checks, patch-safety checks, diff whitespace checks all pass. No NixOS rebuild, systemd service, phone, model/provider, live vault mutation, or remote call was exercised.
+- Verified through the canonical task-initiation full gate, including deterministic lifecycle, corruption/integrity, schema-signature, dependency-boundary, and manifest-backed public acceptance checks. Exact command evidence belongs in `workflow/VERIFICATION_LOG.md`. No NixOS rebuild, systemd service, phone, model/provider, live vault mutation, or remote call was exercised.
 
 ### Development and verification
-- The repository contains 32 smoke-test files covering action processing, context, Obsidian contracts, proposal gates, interaction lifecycle/projection, recovery, sessions, phone/desktop behavior, TaskNotes validation, planner output mechanics, and the task-initiation kernel.
+- Repository smoke tests cover action processing, context, Obsidian contracts, proposal gates, interaction lifecycle/projection, recovery, sessions, phone/desktop behavior, TaskNotes validation, planner output mechanics, and task initiation. The task-initiation suite owns its own fast and full runners so its test inventory is not duplicated here.
 - `dev/run-obsidian-agent-loop.sh` provides an operator/development loop for exercising the Obsidian proposal chain.
 - Documentation and patch verification scripts exist under `dev/llm/`.
 
@@ -95,7 +95,7 @@ These are repository defaults, not proof of the live target-machine configuratio
 - The implementation is decomposed into narrow, testable components.
 
 ## Partial or transitional behavior
-- Milestone 1 task-initiation contracts are frozen (commit `a7bffe6`): five stable boundary validators (stuck, card, response, context, proposal), a documented provisional card_receipt (frozen in Milestone 3), a private pure aggregate reducer, and 78 smoke checks covering all lifecycle, ordering, and authority scenarios. Outcome evidence is documented but not implemented (deferred to Milestone 5). Tasker transport/authentication, provider integration, Receipt, Outcome/evaluation, live queues/services, and real-use evidence remain unimplemented.
+- Milestone 1 task-initiation contracts are frozen (commit `a7bffe6`): five stable boundary validators (stuck, card, response, context, proposal), a documented provisional card_receipt (frozen in Milestone 3), and a private pure aggregate reducer covered by the canonical task-initiation verification gate. Outcome evidence is documented but not implemented (deferred to Milestone 5). Tasker transport/authentication, provider integration, Receipt, Outcome/evaluation, live queues/services, and real-use evidence remain unimplemented.
 
 - The deterministic local kernel skeleton is implemented; the repository still lacks Tasker first-loop transport, remote provider adapter, allowlisted production context runtime, Receipt/Outcome evidence, service wiring, and real-use evaluation.
 - Named capabilities exist, but numeric action authority and several default-enabled gates remain transitional.

@@ -125,3 +125,34 @@ This file records local verification evidence for AI companion project changes.
 - Follow-up:
   - Before applying in the real repository, run `git apply --check /path/to/ai-docs-update-v2.patch` from the repository root because local changes after the archived snapshot may create conflicts.
   - Nix evaluation, NixOS rebuild, live services, Tasker, live vault state, Ollama inference, and remote API integration remain unverified.
+
+## 2026-08-02 - Repair task-initiation verification boundary and import ownership
+
+- Change:
+  - Replaced cross-test import side effects with a shared test harness.
+  - Restored the independent task-initiation integrity/corruption suite.
+  - Repaired the manifest-backed M2 public acceptance gate and corrected degraded client-timestamp evidence semantics.
+  - Added the canonical task-initiation fast/full runner.
+  - Changed kernel and CLI imports so shared errors and policy types come from their owning private module rather than through the store.
+  - Added dependency-boundary checks.
+- Commands run on the target machine:
+  - `nix-shell -p 'python3.withPackages (ps: with ps; [ pytest hypothesis ])' --run 'bash modules/programs/ai/dev/run-task-initiation-tests.sh --full'`
+  - `git diff -- flake.lock`
+- Result:
+  - Contract smoke: 82 passed.
+  - Schema-signature smoke: 49 passed.
+  - Dependency-boundary smoke: 28 passed.
+  - Kernel smoke: 574 passed.
+  - Acceptance smoke: 146 passed.
+  - Integrity/corruption smoke: 83 passed.
+  - Manifest-backed M2 public acceptance: 43 passed.
+  - Structural/manual Hypothesis harness: 5 passed, with no skips in the supplied environment.
+  - Documentation checks, patch-safety checks, and AI diff whitespace checks passed.
+- Failures:
+  - An earlier run outside the Nix Python environment stopped before pytest collection because `pytest` was unavailable.
+- Follow-up:
+  - The structural/manual Hypothesis harness is not generated state-machine exploration; add trustworthy property/stateful coverage before or during higher-risk reducer/store rewrites.
+  - Keep the unrelated repository-wide `flake.lock` dependency refresh out of this refactor checkpoint unless reviewed and committed separately.
+  - Live services, Tasker, model/provider calls, live vault mutation, and NixOS rebuilds were not exercised.
+- Human notes:
+  - The broad `flake.lock` update predates this verification work; `nix-shell -p` does not rewrite the lock file.
