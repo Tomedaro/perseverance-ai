@@ -18,6 +18,7 @@ from ai_system import task_initiation_kernel as kernel
 from ai_system import task_initiation_errors as errors
 from ai_system import task_initiation_private as private
 from ai_system import task_initiation_reducer as reducer
+from ai_system import task_initiation_schema as schema
 from ai_system import task_initiation_store as store
 
 import task_initiation_test_support as support
@@ -114,6 +115,7 @@ errors_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_errors.py
 contracts_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_contracts.py"
 private_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_private.py"
 reducer_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_reducer.py"
+schema_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_schema.py"
 store_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_store.py"
 kernel_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_kernel.py"
 cli_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_cli.py"
@@ -217,6 +219,60 @@ for path in (contracts_path, private_path):
         set(CODEC_COMPAT_ALIASES).isdisjoint(defined),
         f"{path.name} defines no duplicate codec implementation",
     )
+
+
+print("=== direct schema ownership ===")
+schema_tree = ast.parse(schema_path.read_text(encoding="utf-8"), filename=str(schema_path))
+schema_import_modules = {
+    node.module
+    for node in ast.walk(schema_tree)
+    if isinstance(node, ast.ImportFrom) and node.module is not None
+}
+verify(
+    schema_import_modules <= {
+        "__future__",
+        "typing",
+        "ai_system.task_initiation_errors",
+    },
+    "schema depends only on stdlib and the dependency-free error taxonomy",
+)
+verify(
+    _imports_module_as(store_path, "ai_system", "task_initiation_schema", "schema"),
+    "store imports task_initiation_schema directly",
+)
+store_defined = {
+    node.name
+    for node in ast.walk(ast.parse(store_path.read_text(encoding="utf-8"), filename=str(store_path)))
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+}
+for obsolete_name in (
+    "SchemaSignature",
+    "TableSignature",
+    "NamedIndexSignature",
+    "AutoIndexSignature",
+    "IndexColumnSignature",
+    "ForeignKeySignature",
+    "TableOptionsSignature",
+    "_schema_signature",
+    "_expected_schema_signature",
+    "_build_expected_schema_signature",
+    "_normalize_schema_sql",
+    "_sql_string_literal",
+    "_validate_schema_structure",
+):
+    verify(
+        obsolete_name not in store_defined,
+        f"store no longer owns schema implementation {obsolete_name}",
+    )
+for owned_name in (
+    "SCHEMA_VERSION",
+    "SCHEMA_DDL_STATEMENTS",
+    "SchemaSignature",
+    "schema_signature",
+    "expected_schema_signature",
+    "validate_schema_structure",
+):
+    verify(hasattr(schema, owned_name), f"schema module owns {owned_name}")
 
 print("=== direct reducer ownership ===")
 reducer_tree = ast.parse(reducer_path.read_text(encoding="utf-8"), filename=str(reducer_path))

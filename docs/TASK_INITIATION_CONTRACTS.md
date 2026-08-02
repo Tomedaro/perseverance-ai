@@ -14,6 +14,8 @@ No service, database, directory, or card projection is created in this milestone
 
 `task_initiation_errors.py` owns the expected failure taxonomy without importing contracts, reducer, storage, or orchestration modules. This keeps lower-level schema and persistence code from depending on lifecycle machinery while preserving exact exception identities across store, kernel, CLI, and tests.
 
+`task_initiation_schema.py` is the single authority for SQLite version 1: it owns the DDL, derives the expected structural signature from that DDL, and performs the same signature comparison used by every production store entry point. The store retains filesystem, connection, transaction, migration rollback, and row-integrity responsibilities; it does not maintain a second hand-written schema description.
+
 ## Internal canonical representation
 
 `task_initiation_codec.py` owns strict JSON decoding and the project-specific canonical JSON bytes used internally for idempotency hashes, persistence, replay comparison, and integrity checking. This does **not** require Tasker or another transport to submit canonically formatted JSON: semantically equivalent input with different whitespace or key order is valid before contract normalization.

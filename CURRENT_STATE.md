@@ -54,6 +54,7 @@ intent
 ### Task-initiation kernel skeleton
 
 - XDG-local permission-restricted SQLite (`$XDG_STATE_HOME/perseverance-ai/task-initiation/kernel.sqlite3`) with exactly three private tables (`interactions`, `messages`, `card_index`), `user_version=1`, and `journal_mode=DELETE`.
+- `task_initiation_schema.py` is the single SQLite schema authority: version, DDL, expected structural signature, diagnostics, and production validation derive from the same definition; the store owns paths, connections, transactions, and migration rollback.
 - Synchronous `BEGIN IMMEDIATE`/`COMMIT`/`ROLLBACK` transaction control; atomic initial Stuck preparation and Shrink/Blocked follow-up Card preparation each commit as one transaction.
 - Corruption-checked immutable replay: exact Stuck and Response replay validates owning aggregate, reservation, result, and Card routes without mutation.
 - First-response-wins: `BEGIN IMMEDIATE` serializes concurrent writers; exactly one Response commits per Card.

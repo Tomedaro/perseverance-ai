@@ -1,6 +1,6 @@
-"""Unit tests for canonical schema-signature extraction (Milestone 2 6C1b).
+"""Schema authority tests for task-initiation SQLite version 1.
 
-Does NOT test production enforcement.  All checks are extractor-only.
+Covers canonical signature extraction and the exact validator used by production.
 """
 
 from __future__ import annotations
@@ -8,20 +8,28 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
 
-from ai_system.task_initiation_store import (
-    SchemaSignature, TableSignature, NamedIndexSignature,
-    AutoIndexSignature, IndexColumnSignature, ForeignKeySignature,
-    TableOptionsSignature,
-    _schema_signature, _expected_schema_signature, _build_expected_schema_signature,
-    _normalize_schema_sql, _sql_string_literal,
-    _SCHEMA_DDL_STATEMENTS,
-)
+from ai_system import task_initiation_schema as schema
 from ai_system.task_initiation_errors import KernelCorruptionError
+
+SchemaSignature = schema.SchemaSignature
+TableSignature = schema.TableSignature
+NamedIndexSignature = schema.NamedIndexSignature
+AutoIndexSignature = schema.AutoIndexSignature
+IndexColumnSignature = schema.IndexColumnSignature
+ForeignKeySignature = schema.ForeignKeySignature
+TableOptionsSignature = schema.TableOptionsSignature
+_schema_signature = schema.schema_signature
+_expected_schema_signature = schema.expected_schema_signature
+_build_expected_schema_signature = schema.build_expected_schema_signature
+_normalize_schema_sql = schema.normalize_schema_sql
+_sql_string_literal = schema.sql_string_literal
+_SCHEMA_DDL_STATEMENTS = schema.SCHEMA_DDL_STATEMENTS
 
 PASSED = 0
 FAILED = 0
@@ -266,8 +274,8 @@ c2.close()
 # ===========================================================================
 print("=== 35A.7 cache isolation ===")
 
-import ai_system.task_initiation_store as _store
-_store._expected_schema_signature.cache_clear()
+import ai_system.task_initiation_schema as _schema
+_schema.expected_schema_signature.cache_clear()
 _build_count = [0]
 _orig_build = _build_expected_schema_signature
 
@@ -275,31 +283,31 @@ def _counting_build():
     _build_count[0] += 1
     return _orig_build()
 
-_store._build_expected_schema_signature = _counting_build
-_store._expected_schema_signature.cache_clear()
+_schema.build_expected_schema_signature = _counting_build
+_schema.expected_schema_signature.cache_clear()
 
-s = _store._expected_schema_signature()
+s = _schema.expected_schema_signature()
 check("35A.7 first call builds", _build_count[0] == 1)
-s2 = _store._expected_schema_signature()
+s2 = _schema.expected_schema_signature()
 check("35A.7 second call cached", _build_count[0] == 1)
-s3 = _store._expected_schema_signature()
+s3 = _schema.expected_schema_signature()
 check("35A.7 third call cached", _build_count[0] == 1)
 
-_store._build_expected_schema_signature = _orig_build
-_store._expected_schema_signature.cache_clear()
+_schema.build_expected_schema_signature = _orig_build
+_schema.expected_schema_signature.cache_clear()
 
 # Actual altered schema must differ from expected
 c_alt = _mk_mem_conn()
 c_alt.execute("CREATE TABLE extra (x INTEGER)")
-alt_sig = _store._schema_signature(c_alt)
-check("35A.7 altered != expected", alt_sig != _store._expected_schema_signature())
+alt_sig = _schema.schema_signature(c_alt)
+check("35A.7 altered != expected", alt_sig != _schema.expected_schema_signature())
 c_alt.close()
 
 # Canonical OK after alter
 c_ok = _mk_mem_conn()
 for stmt in _SCHEMA_DDL_STATEMENTS: c_ok.execute(stmt)
 c_ok.execute("PRAGMA user_version = 1")
-check("35A.7 canonical OK after alter", _schema_signature(c_ok) == _store._expected_schema_signature())
+check("35A.7 canonical OK after alter", _schema_signature(c_ok) == _schema.expected_schema_signature())
 c_ok.close()
 
 # ===========================================================================
@@ -357,8 +365,212 @@ c.close()
 # ===========================================================================
 print("=== 35A.10 DDL immutability ===")
 
-check("35A.10 _SCHEMA_DDL_STATEMENTS is tuple", isinstance(_SCHEMA_DDL_STATEMENTS, tuple))
+check("35A.10 SCHEMA_DDL_STATEMENTS is tuple", isinstance(_SCHEMA_DDL_STATEMENTS, tuple))
 check("35A.10 has 4 statements", len(_SCHEMA_DDL_STATEMENTS) == 4)
+
+
+# ===========================================================================
+# 35A.11: production authority rejects signature drift
+# ===========================================================================
+print("=== 35A.11 production schema authority ===")
+
+def _canonical_conn(*, ddl=None):
+    connection = _mk_mem_conn()
+    for statement in ddl or _SCHEMA_DDL_STATEMENTS:
+        connection.execute(statement)
+    connection.execute(f"PRAGMA user_version = {schema.SCHEMA_VERSION}")
+    return connection
+
+def _expect_schema_rejection(description, mutate=None, ddl=None):
+    connection = _canonical_conn(ddl=ddl)
+    try:
+        if mutate is not None:
+            mutate(connection)
+        expect_raises(description, KernelCorruptionError, schema.validate_schema_structure, connection)
+    finally:
+        connection.close()
+
+canonical = _canonical_conn()
+schema.validate_schema_structure(canonical)
+check("35A.11 canonical production validation passes", True)
+canonical.close()
+
+_expect_schema_rejection(
+    "35A.11 user_version drift rejected",
+    lambda connection: connection.execute("PRAGMA user_version = 2"),
+)
+_expect_schema_rejection(
+    "35A.11 extra view rejected",
+    lambda connection: connection.execute("CREATE VIEW unexpected_view AS SELECT 1"),
+)
+_expect_schema_rejection(
+    "35A.11 extra trigger rejected",
+    lambda connection: connection.execute(
+        "CREATE TRIGGER unexpected_trigger AFTER INSERT ON interactions BEGIN SELECT 1; END"
+    ),
+)
+_expect_schema_rejection(
+    "35A.11 extra named index rejected",
+    lambda connection: connection.execute(
+        "CREATE INDEX unexpected_index ON interactions(state_version)"
+    ),
+)
+_expect_schema_rejection(
+    "35A.11 extra column rejected",
+    lambda connection: connection.execute(
+        "ALTER TABLE interactions ADD COLUMN unexpected_column TEXT"
+    ),
+)
+
+altered_check = list(_SCHEMA_DDL_STATEMENTS)
+altered_check[0] = altered_check[0].replace(
+    "CHECK (state_version > 0)", "CHECK (state_version >= 0)"
+)
+_expect_schema_rejection(
+    "35A.11 altered CHECK rejected",
+    ddl=tuple(altered_check),
+)
+
+reversed_pk = list(_SCHEMA_DDL_STATEMENTS)
+reversed_pk[1] = reversed_pk[1].replace(
+    "PRIMARY KEY (kind, message_id)", "PRIMARY KEY (message_id, kind)"
+)
+_expect_schema_rejection(
+    "35A.11 reversed composite PK rejected",
+    ddl=tuple(reversed_pk),
+)
+
+wrong_fk = list(_SCHEMA_DDL_STATEMENTS)
+wrong_fk[1] = wrong_fk[1].replace(
+    "ON DELETE CASCADE", "ON DELETE SET NULL", 1
+)
+_expect_schema_rejection(
+    "35A.11 changed foreign key rejected",
+    ddl=tuple(wrong_fk),
+)
+
+missing_unique = list(_SCHEMA_DDL_STATEMENTS)
+missing_unique[2] = missing_unique[2].replace(
+    ",\n    UNIQUE (event_id, revision)", ""
+)
+_expect_schema_rejection(
+    "35A.11 missing unique constraint rejected",
+    ddl=tuple(missing_unique),
+)
+
+partial_index = list(_SCHEMA_DDL_STATEMENTS)
+partial_index[3] = partial_index[3] + " WHERE terminal_status IS NULL"
+_expect_schema_rejection(
+    "35A.11 partial named index rejected",
+    ddl=tuple(partial_index),
+)
+
+
+# ===========================================================================
+# 35A.12: store delegates exactly once per entry point
+# ===========================================================================
+print("=== 35A.12 store schema delegation ===")
+
+from ai_system.task_initiation_store import TaskInitiationStore
+
+_original_validate = schema.validate_schema_structure
+_validation_calls: list[int] = []
+
+def _counting_validate(connection):
+    _validation_calls.append(id(connection))
+    return _original_validate(connection)
+
+schema.validate_schema_structure = _counting_validate
+try:
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        store = TaskInitiationStore(
+            Path(temporary_directory),
+            busy_timeout_seconds=0.2,
+        )
+        store.initialize()
+        check("35A.12 fresh initialize validates once", len(_validation_calls) == 1)
+        store.initialize()
+        check("35A.12 reopen initialize validates once", len(_validation_calls) == 2)
+        with store.read_connection():
+            pass
+        check("35A.12 read validates once", len(_validation_calls) == 3)
+        with store.immediate_transaction():
+            pass
+        check("35A.12 write validates once", len(_validation_calls) == 4)
+        store.check_database()
+        check("35A.12 check_database does not double-validate", len(_validation_calls) == 5)
+finally:
+    schema.validate_schema_structure = _original_validate
+
+# ===========================================================================
+# 35A.13: migration validation remains atomic
+# ===========================================================================
+print("=== 35A.13 migration validation atomicity ===")
+
+_original_validate = schema.validate_schema_structure
+
+def _reject_migrated_schema(_connection):
+    raise KernelCorruptionError("injected post-DDL validation failure")
+
+with tempfile.TemporaryDirectory() as temporary_directory:
+    store = TaskInitiationStore(
+        Path(temporary_directory),
+        busy_timeout_seconds=0.2,
+    )
+    schema.validate_schema_structure = _reject_migrated_schema
+    try:
+        expect_raises(
+            "35A.13 migration validation failure propagates",
+            KernelCorruptionError,
+            store.initialize,
+        )
+    finally:
+        schema.validate_schema_structure = _original_validate
+
+    raw = sqlite3.connect(store.database_path)
+    try:
+        version = raw.execute("PRAGMA user_version").fetchone()[0]
+        objects = raw.execute(
+            "SELECT type, name FROM main.sqlite_schema "
+            "WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
+        ).fetchall()
+    finally:
+        raw.close()
+    check("35A.13 failed migration keeps user_version zero", version == 0)
+    check("35A.13 failed migration leaves no user objects", objects == [])
+
+# A version-0 database containing only a view is nonempty even though it has
+# no table.  Initialization must refuse without installing the kernel schema.
+with tempfile.TemporaryDirectory() as temporary_directory:
+    state_dir = Path(temporary_directory)
+    state_dir.chmod(0o700)
+    database_path = state_dir / "kernel.sqlite3"
+    raw = sqlite3.connect(database_path)
+    raw.execute("CREATE VIEW preexisting_view AS SELECT 1 AS value")
+    raw.close()
+    database_path.chmod(0o600)
+
+    store = TaskInitiationStore(state_dir, busy_timeout_seconds=0.2)
+    expect_raises(
+        "35A.13 nonempty version-zero view database rejected",
+        KernelCorruptionError,
+        store.initialize,
+    )
+
+    raw = sqlite3.connect(database_path)
+    try:
+        version = raw.execute("PRAGMA user_version").fetchone()[0]
+        objects = raw.execute(
+            "SELECT type, name FROM main.sqlite_schema "
+            "WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
+        ).fetchall()
+    finally:
+        raw.close()
+    check("35A.13 refused view database remains version zero", version == 0)
+    check(
+        "35A.13 refused view database is not partially migrated",
+        objects == [("view", "preexisting_view")],
+    )
 
 # ===========================================================================
 # Summary

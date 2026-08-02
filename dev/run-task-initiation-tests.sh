@@ -59,6 +59,7 @@ fast_mode() {
     py_compile_check "$production_dir/task_initiation_codec.py"
     py_compile_check "$production_dir/task_initiation_contracts.py"
     py_compile_check "$production_dir/task_initiation_reducer.py"
+    py_compile_check "$production_dir/task_initiation_schema.py"
     py_compile_check "$production_dir/task_initiation_private.py"
     py_compile_check "$production_dir/task_initiation_store.py"
     py_compile_check "$production_dir/task_initiation_kernel.py"

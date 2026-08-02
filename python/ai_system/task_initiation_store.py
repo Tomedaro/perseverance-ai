@@ -14,16 +14,16 @@ import errno
 import json
 import os
 import re
-import functools
 import sqlite3
 import stat
 import uuid
 from contextlib import contextmanager
-from typing import Any, Iterator, Mapping, NamedTuple
+from typing import Any, Iterator, Mapping
 
 from ai_system import task_initiation_codec as codec
 from ai_system import task_initiation_contracts as c
 from ai_system import task_initiation_reducer as r
+from ai_system import task_initiation_schema as schema
 from ai_system.task_initiation_errors import (
     KernelBusyError,
     KernelCorruptionError,
@@ -96,46 +96,6 @@ def _safe_close(conn: sqlite3.Connection, *, active_exc: BaseException | None = 
 # Constants
 # ---------------------------------------------------------------------------
 
-_EXPECTED_TABLE_NAMES = frozenset({"interactions", "messages", "card_index"})
-_EXPECTED_INDEX_NAMES = frozenset({"interactions_active_deadline_idx"})
-
-# Columns for each table: (cid, name, type, notnull, dflt_value, pk, hidden)
-_EXPECTED_INTERACTIONS_COLS = [
-    (0, "event_id", "TEXT", 0, None, 1, 0),
-    (1, "interaction_id", "TEXT", 1, None, 0, 0),
-    (2, "aggregate_json", "TEXT", 1, None, 0, 0),
-    (3, "state_version", "INTEGER", 1, None, 0, 0),
-    (4, "phase", "TEXT", 1, None, 0, 0),
-    (5, "terminal_status", "TEXT", 0, None, 0, 0),
-    (6, "next_deadline_epoch", "INTEGER", 0, None, 0, 0),
-    (7, "last_observed_at_epoch", "INTEGER", 1, None, 0, 0),
-    (8, "created_at_epoch", "INTEGER", 1, None, 0, 0),
-    (9, "updated_at_epoch", "INTEGER", 1, None, 0, 0),
-    (10, "interaction_policy_json", "TEXT", 1, None, 0, 0),
-]
-
-_EXPECTED_MESSAGES_COLS = [
-    (0, "kind", "TEXT", 1, None, 1, 0),
-    (1, "message_id", "TEXT", 1, None, 2, 0),
-    (2, "payload_sha256", "TEXT", 1, None, 0, 0),
-    (3, "payload_json", "TEXT", 1, None, 0, 0),
-    (4, "event_id", "TEXT", 1, None, 0, 0),
-    (5, "result_json", "TEXT", 1, None, 0, 0),
-    (6, "recorded_at_epoch", "INTEGER", 1, None, 0, 0),
-]
-
-_EXPECTED_CARD_INDEX_COLS = [
-    (0, "card_id", "TEXT", 0, None, 1, 0),
-    (1, "event_id", "TEXT", 1, None, 0, 0),
-    (2, "revision", "INTEGER", 1, None, 0, 0),
-]
-
-_EXPECTED_ACTIVE_DEADLINE_COLS = [
-    (0, "terminal_status", "TEXT", 0, None, 0, 0),
-    (1, "next_deadline_epoch", "INTEGER", 0, None, 0, 0),
-    (2, "event_id", "TEXT", 0, None, 0, 0),
-]
-
 # Private key set constants (re-exported from task_initiation_private)
 _AGGREGATE_KEYS_V1 = p._AGGREGATE_KEYS_V1
 _REVISION_KEYS_V1 = p._REVISION_KEYS_V1
@@ -148,361 +108,6 @@ _VALID_PHASES = frozenset({"awaiting_response", "observing", "queued", "preparin
 _VALID_TERMINAL_STATUSES = frozenset({
     "completed", "expired", "superseded", "refused", "failed",
 })
-
-_SCHEMA_DDL_STATEMENTS = (
-    """CREATE TABLE interactions (
-    event_id TEXT PRIMARY KEY,
-    interaction_id TEXT NOT NULL UNIQUE,
-    aggregate_json TEXT NOT NULL,
-    state_version INTEGER NOT NULL CHECK (state_version > 0),
-    phase TEXT NOT NULL CHECK (phase IN ('awaiting_response','observing')),
-    terminal_status TEXT CHECK (
-        terminal_status IS NULL OR
-        terminal_status IN ('completed','expired','superseded','refused','failed')
-    ),
-    next_deadline_epoch INTEGER CHECK (
-        next_deadline_epoch IS NULL OR next_deadline_epoch > 0
-    ),
-    last_observed_at_epoch INTEGER NOT NULL CHECK (last_observed_at_epoch > 0),
-    created_at_epoch INTEGER NOT NULL CHECK (created_at_epoch > 0),
-    updated_at_epoch INTEGER NOT NULL CHECK (
-        updated_at_epoch > 0 AND updated_at_epoch >= created_at_epoch
-    ),
-    interaction_policy_json TEXT NOT NULL
-)""",
-    """CREATE TABLE messages (
-    kind TEXT NOT NULL CHECK (kind IN ('stuck','response')),
-    message_id TEXT NOT NULL,
-    payload_sha256 TEXT NOT NULL CHECK (length(payload_sha256) = 64),
-    payload_json TEXT NOT NULL,
-    event_id TEXT NOT NULL
-        REFERENCES interactions(event_id) ON DELETE CASCADE,
-    result_json TEXT NOT NULL,
-    recorded_at_epoch INTEGER NOT NULL CHECK (recorded_at_epoch > 0),
-    PRIMARY KEY (kind, message_id)
-)""",
-    """CREATE TABLE card_index (
-    card_id TEXT PRIMARY KEY,
-    event_id TEXT NOT NULL
-        REFERENCES interactions(event_id) ON DELETE CASCADE,
-    revision INTEGER NOT NULL CHECK (revision > 0),
-    UNIQUE (event_id, revision)
-)""",
-    """CREATE INDEX interactions_active_deadline_idx
-    ON interactions(terminal_status, next_deadline_epoch, event_id)""",
-)
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
-# Schema signature types (immutable, cache-safe)
-# ---------------------------------------------------------------------------
-
-class IndexColumnSignature(NamedTuple):
-    seqno: int
-    cid: int
-    name: str | None
-    desc: bool
-    coll: str
-    key: bool
-
-class NamedIndexSignature(NamedTuple):
-    table_name: str
-    index_name: str
-    sql_normalized: str | None
-    unique: bool
-    origin: str
-    partial: bool
-    columns: tuple[IndexColumnSignature, ...]
-
-class AutoIndexSignature(NamedTuple):
-    table_name: str
-    unique: bool
-    origin: str
-    partial: bool
-    columns: tuple[IndexColumnSignature, ...]
-
-class ForeignKeySignature(NamedTuple):
-    id: int
-    seq: int
-    table: str
-    from_: str
-    to: str
-    on_update: str
-    on_delete: str
-    match: str
-
-class TableSignature(NamedTuple):
-    table_name: str
-    sql_normalized: str | None
-    columns: tuple[tuple, ...]  # (cid, name, type, notnull, dflt_value, pk, hidden)
-    foreign_keys: tuple[ForeignKeySignature, ...]
-    named_indexes: tuple[NamedIndexSignature, ...]
-    auto_indexes: tuple[AutoIndexSignature, ...]
-
-class TableOptionsSignature(NamedTuple):
-    table_list_supported: bool
-    entries: tuple[tuple, ...]  # ((name, type, ncol, wr, strict), ...) or ()
-
-class SchemaSignature(NamedTuple):
-    user_version: int
-    user_objects: tuple[tuple[str, str, str, str | None], ...]  # (type, name, tbl_name, sql_normalized)
-    tables: tuple[TableSignature, ...]
-    table_options: TableOptionsSignature
-
-# ---------------------------------------------------------------------------
-# SQL helpers
-# ---------------------------------------------------------------------------
-
-def _sql_string_literal(value: str) -> str:
-    """Return *value* as a safe single-quoted SQL string literal."""
-    if not isinstance(value, str):
-        raise KernelCorruptionError(f"_sql_string_literal: expected string, got {type(value).__name__}")
-    if "\x00" in value:
-        raise KernelCorruptionError("_sql_string_literal: contains NUL")
-    escaped = value.replace("'", "''")
-    return f"'{escaped}'"
-
-def _normalize_schema_sql(sql: str | None) -> str | None:
-    """Normalize schema SQL whitespace outside quotes and comments.
-    Returns None for None input. Collapses whitespace runs to one space.
-    """
-    if sql is None:
-        return None
-    if not isinstance(sql, str):
-        raise KernelCorruptionError(f"_normalize_schema_sql: expected string or None, got {type(sql).__name__}")
-    result = []
-    i = 0
-    n = len(sql)
-    while i < n:
-        ch = sql[i]
-        # Line comment
-        if ch == '-' and i + 1 < n and sql[i + 1] == '-':
-            result.append('--')
-            i += 2
-            while i < n and sql[i] != '\n':
-                result.append(sql[i])
-                i += 1
-            if i < n:
-                result.append('\n')
-                i += 1
-            continue
-        # Block comment
-        if ch == '/' and i + 1 < n and sql[i + 1] == '*':
-            j = sql.find('*/', i + 2)
-            if j == -1:
-                raise KernelCorruptionError("_normalize_schema_sql: unterminated block comment")
-            result.append(sql[i:j+2])
-            i = j + 2
-            continue
-        # Single-quoted literal
-        if ch == "'":
-            start = i
-            i += 1
-            while i < n:
-                if sql[i] == "'":
-                    if i + 1 < n and sql[i + 1] == "'":
-                        i += 2  # escaped quote
-                    else:
-                        i += 1
-                        break
-                else:
-                    i += 1
-            else:
-                raise KernelCorruptionError("_normalize_schema_sql: unterminated single-quoted literal")
-            result.append(sql[start:i])
-            continue
-        # Double-quoted identifier
-        if ch == '"':
-            start = i
-            i += 1
-            while i < n:
-                if sql[i] == '"':
-                    if i + 1 < n and sql[i + 1] == '"':
-                        i += 2
-                    else:
-                        i += 1
-                        break
-                else:
-                    i += 1
-            else:
-                raise KernelCorruptionError("_normalize_schema_sql: unterminated double-quoted identifier")
-            result.append(sql[start:i])
-            continue
-        # Backtick identifier
-        if ch == '`':
-            start = i
-            i += 1
-            while i < n:
-                if sql[i] == '`':
-                    if i + 1 < n and sql[i + 1] == '`':
-                        i += 2
-                    else:
-                        i += 1
-                        break
-                else:
-                    i += 1
-            else:
-                raise KernelCorruptionError("_normalize_schema_sql: unterminated backtick identifier")
-            result.append(sql[start:i])
-            continue
-        # Bracket identifier
-        if ch == '[':
-            j = sql.find(']', i + 1)
-            if j == -1:
-                raise KernelCorruptionError("_normalize_schema_sql: unterminated bracket identifier")
-            result.append(sql[i:j+1])
-            i = j + 1
-            continue
-        # Whitespace
-        if ch.isspace():
-            if result and result[-1] != ' ':
-                result.append(' ')
-            i += 1
-            continue
-        result.append(ch)
-        i += 1
-    normalized = ''.join(result).strip()
-    return normalized if normalized else None
-
-# ---------------------------------------------------------------------------
-# Schema signature extraction
-# ---------------------------------------------------------------------------
-
-def _auto_idx_sort_key(ai: AutoIndexSignature) -> tuple:
-    """Stable sort key safe for None, bool, int, str values."""
-    def _safe(v):
-        if v is None: return (0, '')
-        if isinstance(v, bool): return (1, int(v))
-        if isinstance(v, int): return (2, v)
-        return (3, str(v))
-    return (
-        _safe(ai.table_name), _safe(ai.unique), _safe(ai.origin), _safe(ai.partial),
-        tuple((_safe(c.seqno), _safe(c.cid), _safe(c.name), _safe(c.desc), _safe(c.coll), _safe(c.key)) for c in ai.columns)
-    )
-
-def _schema_signature(conn: sqlite3.Connection) -> SchemaSignature:
-    """Extract the canonical private schema signature from *conn*.
-    Queries main schema only.  *conn* must already have row_factory set.
-    """
-    # User version
-    uv_row = conn.execute("PRAGMA main.user_version").fetchone()
-    user_version = uv_row[0] if uv_row else 0
-
-    # User object inventory (non-sqlite_ objects)
-    obj_rows = conn.execute(
-        "SELECT type, name, tbl_name, sql FROM main.sqlite_schema "
-        "WHERE name NOT LIKE 'sqlite_%' "
-        "ORDER BY type, name"
-    ).fetchall()
-    user_objects: list[tuple[str, str, str | None]] = []
-    for r in obj_rows:
-        user_objects.append((r["type"], r["name"], r["tbl_name"], _normalize_schema_sql(r["sql"])))
-
-    # Table signatures
-    tables: list[TableSignature] = []
-    for r in obj_rows:
-        if r["type"] != "table":
-            continue
-        tbl = r["name"]
-        # Columns
-        cols = conn.execute(f"PRAGMA main.table_xinfo({_sql_string_literal(tbl)})").fetchall()
-        col_tup = tuple(
-            (c["cid"], c["name"], c["type"], c["notnull"], c["dflt_value"], c["pk"], c["hidden"])
-            for c in cols
-        )
-        # Foreign keys
-        fks = conn.execute(f"PRAGMA main.foreign_key_list({_sql_string_literal(tbl)})").fetchall()
-        fk_tup = tuple(
-            ForeignKeySignature(f["id"], f["seq"], f["table"], f["from"], f["to"],
-                               f["on_update"], f["on_delete"], f["match"])
-            for f in fks
-        )
-        # Named indexes
-        idxs = conn.execute(f"PRAGMA main.index_list({_sql_string_literal(tbl)})").fetchall()
-        named_indexes: list[NamedIndexSignature] = []
-        auto_indexes: list[AutoIndexSignature] = []
-        for idx in idxs:
-            idx_name = idx["name"]
-            idx_cols_raw = conn.execute(f"PRAGMA main.index_xinfo({_sql_string_literal(idx_name)})").fetchall()
-            idx_cols = tuple(
-                IndexColumnSignature(ic["seqno"], ic["cid"], ic["name"],
-                                     bool(ic["desc"]), ic["coll"], bool(ic["key"]))
-                for ic in idx_cols_raw
-            )
-            if idx_name.startswith("sqlite_autoindex_") or idx["origin"] in ("pk", "u"):
-                auto_indexes.append(AutoIndexSignature(
-                    tbl, bool(idx["unique"]), idx["origin"], bool(idx["partial"]), idx_cols))
-            else:
-                # Find the index SQL from user_objects
-                idx_sql = None
-                for ot, on, otbl, osql in user_objects:
-                    if ot == "index" and on == idx_name:
-                        idx_sql = osql
-                        break
-                named_indexes.append(NamedIndexSignature(
-                    tbl, idx_name, idx_sql, bool(idx["unique"]), idx["origin"],
-                    bool(idx["partial"]), idx_cols))
-        named_indexes.sort(key=lambda x: x.index_name)
-        auto_indexes.sort(key=lambda x: _auto_idx_sort_key(x))
-        tables.append(TableSignature(
-            tbl, _normalize_schema_sql(r["sql"]), col_tup, fk_tup,
-            tuple(named_indexes), tuple(auto_indexes)))
-    tables.sort(key=lambda t: t.table_name)
-
-    # Table options (PRAGMA table_list)
-    table_list_supported = False
-    tl_entries: list[tuple] = []
-    cur = conn.execute("PRAGMA main.table_list")
-    desc = cur.description
-    if desc is not None:
-        col_names = [d[0] for d in desc]
-        required = {'name', 'type', 'ncol', 'wr', 'strict'}
-        missing = required - set(col_names)
-        if missing:
-            raise KernelCorruptionError(f"table_list: missing required fields: {sorted(missing)}")
-        table_list_supported = True
-        tl_rows = cur.fetchall()
-        private_names = {t.table_name for t in tables}
-        for tl in tl_rows:
-            if tl["name"] in private_names:
-                tl_entries.append((
-                    tl["name"], tl["type"],
-                    tl["ncol"] if "ncol" in col_names else None,
-                    tl["wr"] if "wr" in col_names else None,
-                    tl["strict"] if "strict" in col_names else None,
-                ))
-        # Require exactly one row per private table
-        found_names = {e[0] for e in tl_entries}
-        if found_names != private_names:
-            raise KernelCorruptionError(
-                "table_list: private table rows mismatch: "
-                f"expected {sorted(private_names)}, got {sorted(found_names)}"
-            )
-    table_options = TableOptionsSignature(table_list_supported, tuple(sorted(tl_entries)))
-
-    return SchemaSignature(user_version, tuple(user_objects), tuple(tables), table_options)
-
-# ---------------------------------------------------------------------------
-# Expected schema signature builder (cached)
-# ---------------------------------------------------------------------------
-
-def _build_expected_schema_signature() -> SchemaSignature:
-    """Build the canonical private schema in :memory: and extract its signature."""
-    _mem = sqlite3.connect(":memory:")
-    _mem.row_factory = sqlite3.Row
-    _mem.execute("PRAGMA foreign_keys = ON")
-    try:
-        for _stmt in _SCHEMA_DDL_STATEMENTS:
-            _mem.execute(_stmt)
-        _mem.execute("PRAGMA user_version = 1")
-        return _schema_signature(_mem)
-    finally:
-        _mem.close()
-
-@functools.lru_cache(maxsize=1)
-def _expected_schema_signature() -> SchemaSignature:
-    """Cached canonical schema signature."""
-    return _build_expected_schema_signature()
 
 # Helpers
 # ---------------------------------------------------------------------------
@@ -2203,33 +1808,32 @@ class TaskInitiationStore:
             if sync_row is None or sync_row[0] != 3:
                 raise KernelStorageError(f"synchronous is {sync_row[0] if sync_row else 'unknown'}, expected 3")
 
-            # Check current version FIRST (before permissions) so incompatible
-            # databases raise KernelCorruptionError, not KernelStorageError
-
-            # Check current version
             version_row = conn.execute("PRAGMA user_version").fetchone()
             version = version_row[0] if version_row else 0
 
             if version == 0:
-                # Check if there are any user tables (nonempty version-0 → refuse)
-                tables = conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                # Any pre-existing user object makes an unversioned database
+                # unsafe to reinterpret, including a view without a table.
+                user_objects = conn.execute(
+                    "SELECT type, name FROM main.sqlite_schema "
+                    "WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
                 ).fetchall()
-                if tables:
+                if user_objects:
                     raise KernelCorruptionError(
                         "nonempty version-0 database; reset required"
                     )
-                # Migrate to version 1
+                # Migration validates the resulting schema before COMMIT so a
+                # DDL/validator failure rolls back tables and user_version.
                 self._migrate_v1(conn)
-            elif version == 1:
-                self._validate_schema_structure(conn)
-            elif version > 1:
-                raise KernelCorruptionError(
-                    f"unsupported database version {version}; "
-                    f"this kernel supports only version 1"
-                )
-            else:
+            elif version != schema.SCHEMA_VERSION:
+                if version > schema.SCHEMA_VERSION:
+                    raise KernelCorruptionError(
+                        f"unsupported database version {version}; "
+                        f"this kernel supports only version {schema.SCHEMA_VERSION}"
+                    )
                 raise KernelCorruptionError(f"unexpected user_version: {version}")
+            else:
+                schema.validate_schema_structure(conn)
 
             # Final integrity check
             integrity = conn.execute("PRAGMA integrity_check").fetchall()
@@ -2240,7 +1844,7 @@ class TaskInitiationStore:
             if fk_check:
                 raise KernelCorruptionError(f"foreign_key_check failed: {fk_check}")
 
-            return {"status": "initialized", "version": 1, "path": str(self._db_path)}
+            return {"status": "initialized", "version": schema.SCHEMA_VERSION, "path": str(self._db_path)}
         except (KernelBusyError, KernelCorruptionError, KernelStorageError):
             raise
         except sqlite3.Error as exc:
@@ -2252,9 +1856,12 @@ class TaskInitiationStore:
         """Create version-1 schema in a single transaction."""
         conn.execute("BEGIN IMMEDIATE")
         try:
-            for statement in _SCHEMA_DDL_STATEMENTS:
+            for statement in schema.SCHEMA_DDL_STATEMENTS:
                 conn.execute(statement)
-            conn.execute("PRAGMA user_version = 1")
+            conn.execute(f"PRAGMA user_version = {schema.SCHEMA_VERSION}")
+            # Validate inside the transaction: a defective DDL definition or
+            # validator failure must not leave a committed, unusable database.
+            schema.validate_schema_structure(conn)
             conn.execute("COMMIT")
         except (KernelBusyError, KernelCorruptionError, KernelStorageError) as exc:
             try: conn.execute("ROLLBACK")
@@ -2282,185 +1889,6 @@ class TaskInitiationStore:
             raise
 
 
-    def _validate_schema_structure(self, conn: sqlite3.Connection) -> None:
-        """Full structural schema validation: tables, triggers, views, columns,
-        PKs, UNIQUE constraints, indexes, FKs, journal_mode=DELETE."""
-        # Reject triggers and views
-        extra_objects = conn.execute(
-            "SELECT name, type FROM sqlite_master WHERE type IN ('trigger', 'view')"
-        ).fetchall()
-        if extra_objects:
-            names = [f"{r['type']} {r['name']}" for r in extra_objects]
-            raise KernelCorruptionError("unexpected schema objects: " + "; ".join(names))
-        version_row = conn.execute("PRAGMA user_version").fetchone()
-        if version_row is None or version_row[0] != 1:
-            raise KernelCorruptionError(
-                f"expected user_version=1, got {version_row}"
-            )
-
-        # Check table names
-        tables = conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-        ).fetchall()
-        table_names = {row[0] for row in tables}
-        if table_names != _EXPECTED_TABLE_NAMES:
-            extra = table_names - _EXPECTED_TABLE_NAMES
-            missing = _EXPECTED_TABLE_NAMES - table_names
-            msg_parts = []
-            if extra:
-                msg_parts.append(f"unexpected tables: {sorted(extra)}")
-            if missing:
-                msg_parts.append(f"missing tables: {sorted(missing)}")
-            raise KernelCorruptionError("schema mismatch: " + "; ".join(msg_parts))
-
-        # Check columns for each table
-        expected_cols_map = {
-            "interactions": _EXPECTED_INTERACTIONS_COLS,
-            "messages": _EXPECTED_MESSAGES_COLS,
-            "card_index": _EXPECTED_CARD_INDEX_COLS,
-        }
-        for table_name, expected_cols in expected_cols_map.items():
-            cols = conn.execute(f"PRAGMA table_xinfo({table_name})").fetchall()
-            if len(cols) != len(expected_cols):
-                raise KernelCorruptionError(
-                    f"{table_name}: expected {len(expected_cols)} columns, got {len(cols)}"
-                )
-            for (exp_cid, exp_name, exp_type, exp_notnull, exp_dflt, exp_pk, exp_hidden), col in zip(expected_cols, cols):
-                if col["cid"] != exp_cid:
-                    raise KernelCorruptionError(
-                        f"{table_name}.{col['name']}: cid {col['cid']} != expected {exp_cid}"
-                    )
-                if col["name"].lower() != exp_name.lower():
-                    raise KernelCorruptionError(
-                        f"{table_name}: column {col['cid']} name {col['name']} != expected {exp_name}"
-                    )
-                if col["type"].upper() != exp_type.upper():
-                    raise KernelCorruptionError(
-                        f"{table_name}.{col['name']}: type {col['type']} != expected {exp_type}"
-                    )
-                if bool(col["notnull"]) != bool(exp_notnull):
-                    raise KernelCorruptionError(
-                        f"{table_name}.{col['name']}: notnull {col['notnull']} != expected {exp_notnull}"
-                    )
-                if col["pk"] != exp_pk:
-                    raise KernelCorruptionError(
-                        f"{table_name}.{col['name']}: pk {col['pk']} != expected {exp_pk}"
-                    )
-                if col["hidden"] != exp_hidden:
-                    raise KernelCorruptionError(
-                        f"{table_name}.{col['name']}: hidden {col['hidden']} != expected {exp_hidden}"
-                    )
-                # For dflt_value, ignore differences in quoting (SQLite may
-                # store NULL as None or the string "NULL")
-                if exp_dflt is not None and col["dflt_value"] is not None:
-                    if col["dflt_value"].upper() != exp_dflt.upper():
-                        raise KernelCorruptionError(
-                            f"{table_name}.{col['name']}: dflt {col['dflt_value']} != expected {exp_dflt}"
-                        )
-
-        # Check index names
-        indexes = conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%'"
-        ).fetchall()
-        index_names = {row[0] for row in indexes}
-        if index_names != _EXPECTED_INDEX_NAMES:
-            extra = index_names - _EXPECTED_INDEX_NAMES
-            missing = _EXPECTED_INDEX_NAMES - index_names
-            msg_parts = []
-            if extra:
-                msg_parts.append(f"unexpected indexes: {sorted(extra)}")
-            if missing:
-                msg_parts.append(f"missing indexes: {sorted(missing)}")
-            raise KernelCorruptionError("index mismatch: " + "; ".join(msg_parts))
-
-        # Validate each table's index_list: PK + UNIQUE + named index
-        # interactions: PK(event_id), UNIQUE(interaction_id), named nonunique(terminal_status,next_deadline_epoch,event_id)
-        for table_name in _EXPECTED_TABLE_NAMES:
-            idx_list = conn.execute(f"PRAGMA index_list('{table_name}')").fetchall()
-            idx_entries: list[dict[str, Any]] = []
-            for idx_row in idx_list:
-                idx_name = idx_row["name"]
-                idx_cols_raw = conn.execute(f"PRAGMA index_xinfo('{idx_name}')").fetchall()
-                key_cols = [(c["name"].lower(), c["cid"]) for c in idx_cols_raw if c["key"]]
-                idx_entries.append({
-                    "name": idx_name,
-                    "unique": bool(idx_row["unique"]),
-                    "origin": idx_row["origin"],
-                    "partial": bool(idx_row["partial"]),
-                    "key_cols": key_cols,
-                })
-
-            if table_name == "interactions":
-                # PK on event_id (auto-created by SQLite)
-                pk_found = any(
-                    e["unique"] and e["origin"] in ("pk", "u") and [c[0] for c in e["key_cols"]] == ["event_id"]
-                    for e in idx_entries
-                )
-                if not pk_found:
-                    raise KernelCorruptionError("interactions: missing PK on event_id")
-                # UNIQUE on interaction_id
-                uniq_found = any(
-                    e["unique"] and [c[0] for c in e["key_cols"]] == ["interaction_id"]
-                    for e in idx_entries
-                )
-                if not uniq_found:
-                    raise KernelCorruptionError("interactions: missing UNIQUE on interaction_id")
-                # Named non-unique index
-                named = [e for e in idx_entries if not e["name"].startswith("sqlite_")]
-                if len(named) != 1 or named[0]["name"] != "interactions_active_deadline_idx":
-                    raise KernelCorruptionError("interactions: missing interactions_active_deadline_idx")
-                if named[0]["unique"] or named[0]["partial"]:
-                    raise KernelCorruptionError("interactions: interactions_active_deadline_idx must be non-unique non-partial")
-                actual_cols = [c[0] for c in named[0]["key_cols"]]
-                if actual_cols != ["terminal_status", "next_deadline_epoch", "event_id"]:
-                    raise KernelCorruptionError(
-                        f"interactions_active_deadline_idx: cols {actual_cols} != expected"
-                    )
-
-            elif table_name == "messages":
-                pk_found = any(
-                    e["unique"] and e["origin"] in ("pk", "u") and set(c[0] for c in e["key_cols"]) == {"kind", "message_id"}
-                    for e in idx_entries
-                )
-                if not pk_found:
-                    raise KernelCorruptionError("messages: missing PK on (kind, message_id)")
-
-            elif table_name == "card_index":
-                pk_found = any(
-                    e["unique"] and e["origin"] in ("pk", "u") and [c[0] for c in e["key_cols"]] == ["card_id"]
-                    for e in idx_entries
-                )
-                if not pk_found:
-                    raise KernelCorruptionError("card_index: missing PK on card_id")
-                # Inline UNIQUE creates sqlite_autoindex_card_index_N
-                uniq_found = any(
-                    e["unique"] and [c[0] for c in e["key_cols"]] == ["event_id", "revision"]
-                    for e in idx_entries
-                )
-                if not uniq_found:
-                    raise KernelCorruptionError("card_index: missing UNIQUE on (event_id, revision)")
-        # FK validation: exactly two FKs, both ON DELETE CASCADE, ON UPDATE NO ACTION
-        fk_tables = []
-        for table_name in _EXPECTED_TABLE_NAMES:
-            fk_list = conn.execute(f"PRAGMA foreign_key_list({table_name})").fetchall()
-            for fk in fk_list:
-                fk_tables.append((table_name, fk["from"], fk["table"], fk["to"], fk["on_delete"], fk["on_update"]))
-
-        expected_fks = {
-            ("messages", "event_id", "interactions", "event_id", "CASCADE", "NO ACTION"),
-            ("card_index", "event_id", "interactions", "event_id", "CASCADE", "NO ACTION"),
-        }
-        actual_fks = {(fk[0], fk[1], fk[2], fk[3], fk[4], fk[5].upper()) for fk in fk_tables}
-        if actual_fks != expected_fks:
-            extra = actual_fks - expected_fks
-            missing = expected_fks - actual_fks
-            msg_parts = []
-            if extra:
-                msg_parts.append(f"unexpected FKs: {sorted(extra)}")
-            if missing:
-                msg_parts.append(f"missing FKs: {sorted(missing)}")
-            raise KernelCorruptionError("FK mismatch: " + "; ".join(msg_parts))
-
     @contextmanager
     def immediate_transaction(self) -> Iterator[sqlite3.Connection]:
         """Open writer, BEGIN IMMEDIATE, yield, commit/rollback, always close."""
@@ -2476,15 +1904,8 @@ class TaskInitiationStore:
             if fk_row is None or fk_row[0] != 1:
                 raise KernelStorageError("foreign_keys not enabled on writer")
 
-            # Verify DB version on every entry point
-            vrow = conn.execute("PRAGMA user_version").fetchone()
-            version = vrow[0] if vrow else 0
-            if version != 1:
-                raise KernelCorruptionError(
-                    f"unsupported database version {version}; this kernel requires version 1"
-                )
-
-            self._validate_schema_structure(conn)
+            # Schema validation includes the authoritative version check.
+            schema.validate_schema_structure(conn)
             conn.execute("PRAGMA busy_timeout = %d" % int(self._busy_timeout * 1000))
             conn.execute("PRAGMA synchronous = 3")
             # Verify synchronous took effect
@@ -2549,15 +1970,8 @@ class TaskInitiationStore:
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute("PRAGMA busy_timeout = %d" % int(self._busy_timeout * 1000))
 
-            # Verify DB version on every entry point
-            vrow = conn.execute("PRAGMA user_version").fetchone()
-            version = vrow[0] if vrow else 0
-            if version != 1:
-                raise KernelCorruptionError(
-                    f"unsupported database version {version}; this kernel requires version 1"
-                )
-
-            self._validate_schema_structure(conn)
+            # Schema validation includes the authoritative version check.
+            schema.validate_schema_structure(conn)
             jm_row = conn.execute("PRAGMA journal_mode").fetchone()
             if jm_row is None or jm_row[0].lower() != "delete":
                 raise KernelStorageError(
@@ -2575,10 +1989,8 @@ class TaskInitiationStore:
     def check_database(self) -> dict[str, Any]:
         """Read-only structural, integrity, and proportional row validation."""
         with self.read_connection() as conn:
-            # Schema checks
-            self._validate_schema_structure(conn)
-
-            # Integrity
+            # Structural schema validation already ran in read_connection().
+            # Continue with database- and row-level integrity checks.
             integrity = conn.execute("PRAGMA integrity_check").fetchall()
             if [row[0] for row in integrity] != ["ok"]:
                 raise KernelCorruptionError(f"integrity_check: {integrity}")
@@ -2602,7 +2014,7 @@ class TaskInitiationStore:
 
             return {
                 "status": "ok",
-                "version": 1,
+                "version": schema.SCHEMA_VERSION,
                 "interaction_count": len(interactions),
                 "message_count": message_count,
             }

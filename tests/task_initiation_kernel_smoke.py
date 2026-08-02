@@ -673,10 +673,12 @@ class _FaultProxy:
     """Proxy for sqlite3.Connection that intercepts execute calls for fault injection."""
 
     def __init__(self, conn: sqlite3_module.Connection, fail_before_sql: str | None = None,
-                 fail_after_sql: str | None = None) -> None:
+                 fail_after_sql: str | None = None,
+                 fail_before_exc: BaseException | None = None) -> None:
         object.__setattr__(self, "_conn", conn)
         object.__setattr__(self, "_fail_before", (fail_before_sql or "").upper())
         object.__setattr__(self, "_fail_after", (fail_after_sql or "").upper())
+        object.__setattr__(self, "_fail_before_exc", fail_before_exc)
 
     def execute(self, sql: str, *a: Any, **kw: Any) -> Any:
         conn = object.__getattribute__(self, "_conn")
@@ -685,6 +687,9 @@ class _FaultProxy:
             fb = object.__getattribute__(self, "_fail_before")
             fa = object.__getattribute__(self, "_fail_after")
             if fb and upper.startswith(fb):
+                injected = object.__getattribute__(self, "_fail_before_exc")
+                if injected is not None:
+                    raise injected
                 raise RuntimeError("injected fault before SQL: " + fb)
             result = conn.execute(sql, *a, **kw)
             if fa and upper.startswith(fa):
@@ -698,11 +703,17 @@ class _FaultProxy:
 
 @contextmanager
 def _it_with_fault(store: TaskInitiationStore, *, fail_before_sql: str | None = None,
-                   fail_after_sql: str | None = None, fail_before_commit: bool = False):
+                   fail_after_sql: str | None = None, fail_before_commit: bool = False,
+                   fail_before_exc: BaseException | None = None):
     """Wrapped immediate_transaction with optional fault injection."""
     cm = _IT_ORIGINAL(store)
     real_conn = cm.__enter__()
-    proxy = _FaultProxy(real_conn, fail_before_sql=fail_before_sql, fail_after_sql=fail_after_sql)
+    proxy = _FaultProxy(
+        real_conn,
+        fail_before_sql=fail_before_sql,
+        fail_after_sql=fail_after_sql,
+        fail_before_exc=fail_before_exc,
+    )
     try:
         yield proxy
     except BaseException:
@@ -3073,35 +3084,37 @@ _exc7b = _sq.DatabaseError("test")
 _exc7b.sqlite_errorcode = getattr(_sq, 'SQLITE_FORMAT', 24)
 check("31.7b FORMAT -> KernelCorruptionError", isinstance(_translate_sqlite_error(_exc7b), KernelCorruptionError))
 
-# --- 8: unexpected IntegrityError rollback ---
+# --- 8: unexpected IntegrityError rollback on a valid schema ---
 _sd31_8 = _mk_state_dir()
 _k31_8 = _mk_kernel(_sd31_8)
 _k31_8.initialize()
 _r31_8 = _make_res_tasks(_sd31_8, {"Tasks/t31b.md":{"label":"T31B","revision":_REV_FIXTURE}})
 op31_8 = _k31_8.ingest_stuck(_stuck(), resolution=_r31_8)
-del _k31_8
-# Rebuild interactions with a CHECK that rejects normal writes
-_conn8 = sqlite3_module.connect(str(_sd31_8 / "kernel.sqlite3"))
-_conn8.execute("PRAGMA foreign_keys = OFF")
-_conn8.execute("CREATE TABLE interactions_new (event_id TEXT PRIMARY KEY, interaction_id TEXT NOT NULL UNIQUE, aggregate_json TEXT NOT NULL, state_version INTEGER NOT NULL CHECK (state_version > 999999), phase TEXT NOT NULL, terminal_status TEXT, next_deadline_epoch INTEGER, last_observed_at_epoch INTEGER NOT NULL, created_at_epoch INTEGER NOT NULL, updated_at_epoch INTEGER NOT NULL, interaction_policy_json TEXT NOT NULL)")
-_conn8.execute("PRAGMA ignore_check_constraints = ON")
-_conn8.execute("INSERT INTO interactions_new SELECT * FROM interactions")
-_conn8.execute("PRAGMA ignore_check_constraints = OFF")
-_conn8.execute("DROP TABLE interactions")
-_conn8.execute("ALTER TABLE interactions_new RENAME TO interactions")
-_conn8.execute("CREATE INDEX interactions_active_deadline_idx ON interactions (terminal_status, next_deadline_epoch, event_id)")
-_conn8.execute("PRAGMA foreign_keys = ON")
-_conn8.commit(); _conn8.close()
-_k31_8b = _mk_kernel(_sd31_8)
-raises(KernelCorruptionError, _k31_8b.ingest_stuck, _stuck(event_id=str(uuid.uuid4())), resolution=_r31_8)
-_k31_8c = _mk_kernel(_safe_db_copy(_sd31_8))
-with _k31_8c._store.read_connection() as _c8:
-    _ic = _c8.execute("SELECT COUNT(*) FROM interactions").fetchone()[0]
-    _mc = _c8.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
-    _cc = _c8.execute("SELECT COUNT(*) FROM card_index").fetchone()[0]
-check("31.8 int count unchanged", _ic == 1)
-check("31.8 msg count unchanged", _mc == 1)
-check("31.8 card count unchanged", _cc == 1)
+_before31_8 = _capture_state(_k31_8._store)
+_injected31_8 = sqlite3_module.IntegrityError("injected constraint failure")
+_injected31_8.sqlite_errorcode = getattr(
+    sqlite3_module,
+    "SQLITE_CONSTRAINT_CHECK",
+    sqlite3_module.SQLITE_CONSTRAINT,
+)
+_k31_8._store.immediate_transaction = lambda: _it_with_fault(
+    _k31_8._store,
+    fail_before_sql="INSERT INTO messages",
+    fail_before_exc=_injected31_8,
+)
+try:
+    raises(
+        KernelCorruptionError,
+        _k31_8.ingest_stuck,
+        _stuck(event_id=str(uuid.uuid4())),
+        resolution=_r31_8,
+    )
+finally:
+    _k31_8._store.immediate_transaction = _IT_ORIGINAL.__get__(
+        _k31_8._store,
+        TaskInitiationStore,
+    )
+_assert_state_unchanged(_k31_8._store, _before31_8, "31.8 IntegrityError rollback")
 
 # --- 4b: CLI busy exit 6 ---
 _sd31_4b = _mk_state_dir()
@@ -3142,14 +3155,19 @@ _cli31_11 = [sys.executable, "-m", "ai_system.task_initiation_cli", "--state-dir
 _r11 = subprocess.run([*_cli31_11, "check-db"], capture_output=True, text=True, env=_env)
 check("31.11 missing db exit 7", _r11.returncode == 7)
 
-# --- 8b: CLI exit 5 for IntegrityError ---
-_cli8b = [sys.executable, "-m", "ai_system.task_initiation_cli", "--state-dir", str(_sd31_8)]
-_sf8b = _sd31_8 / "s8b.json"
+# --- 8b: CLI exit 5 for schema corruption ---
+_sd31_8b = _safe_db_copy(_sd31_8)
+_conn8b = sqlite3_module.connect(str(_sd31_8b / "kernel.sqlite3"))
+_conn8b.execute("DROP INDEX interactions_active_deadline_idx")
+_conn8b.commit(); _conn8b.close()
+_cli8b = [sys.executable, "-m", "ai_system.task_initiation_cli", "--state-dir", str(_sd31_8b)]
+_sf8b = _sd31_8b / "s8b.json"
 _sf8b.write_text(json.dumps({"schema_version":"task_initiation_stuck.v1","event_id":str(uuid.uuid4()),"source":"tasker","occurred_at_epoch":int(time_mod.time()-10),"task_description":"X"}))
-_rf8b = _sd31_8 / "r8b.json"
+_rf8b = _sd31_8b / "r8b.json"
 _rf8b.write_text(json.dumps({"tasks":{"Tasks/t31b.md":{"label":"T31B","revision":_REV_FIXTURE}}}))
 _r8b = subprocess.run([*_cli8b, "ingest-stuck", "--input", str(_sf8b), "--resolution-input", str(_rf8b)], capture_output=True, text=True, env=_env)
-check("31.8b CLI IntegrityError exit 5", _r8b.returncode == 5)
+check("31.8b CLI schema corruption exit 5", _r8b.returncode == 5)
+check("31.8b CLI corruption is redacted", "database corruption" in _r8b.stderr)
 
 # --- 9: rollback failure classification ---
 _exc9 = sqlite3_module.DatabaseError("original write failure")
