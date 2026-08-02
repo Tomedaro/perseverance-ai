@@ -62,7 +62,7 @@ intent
 - Deterministic no-model placeholder worker produces validated Context, Proposal, and Card.
 - Redacted seven-command CLI (`python -m ai_system.task_initiation_cli`): `init`, `ingest-stuck`, `show`, `list-active`, `respond`, `reconcile`, `check-db`.
 - Expected task-initiation failures use one dependency-free taxonomy in `task_initiation_errors.py`; persistence, kernel, and CLI import the same class identities directly.
-- Verified through the canonical task-initiation full gate, including deterministic lifecycle, corruption/integrity, schema-signature, dependency-boundary, and manifest-backed public acceptance checks. Exact command evidence belongs in `workflow/VERIFICATION_LOG.md`. No NixOS rebuild, systemd service, phone, model/provider, live vault mutation, or remote call was exercised.
+- Verified through the canonical task-initiation full gate, including deterministic lifecycle, corruption/integrity, schema-signature, dependency-boundary, manifest-backed public acceptance, and bounded generated Hypothesis state-machine checks. Exact command evidence belongs in `workflow/VERIFICATION_LOG.md`. No NixOS rebuild, systemd service, phone, model/provider, live vault mutation, or remote call was exercised.
 
 ### Development and verification
 - Repository smoke tests cover action processing, context, Obsidian contracts, proposal gates, interaction lifecycle/projection, recovery, sessions, phone/desktop behavior, TaskNotes validation, planner output mechanics, and task initiation. The task-initiation suite owns its own fast and full runners so its test inventory is not duplicated here.

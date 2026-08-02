@@ -68,11 +68,13 @@ def _check_bare_asserts(path: Path) -> None:
     source = path.read_text()
     tree = ast.parse(source, filename=str(path))
     label = path.name
-    issues = 0
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assert):
-            issues += 1
-    if issues:
+    issues = sum(isinstance(node, ast.Assert) for node in ast.walk(tree))
+    if label == "task_initiation_state_machine_smoke.py":
+        # Hypothesis uses AssertionError to shrink and report the minimal
+        # failing command sequence; replacing these with the script harness
+        # would weaken generated-state diagnostics.
+        check(f"{label}: uses Hypothesis assertions", issues > 0)
+    elif issues:
         warn(f"{label}: {issues} bare assert(s) found — use check() instead")
     else:
         check(f"{label}: no bare assert", True)

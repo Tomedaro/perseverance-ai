@@ -84,9 +84,8 @@ full_mode() {
     require_python_module pytest \
         "run inside: nix-shell -p 'python3.withPackages (ps: with ps; [ pytest hypothesis ])'"
 
-    if ! python3 -c "import hypothesis" >/dev/null 2>&1; then
-        echo "NOTE: hypothesis is unavailable; the optional state-machine structure checks will report skips." >&2
-    fi
+    require_python_module hypothesis \
+        "run inside: nix-shell -p 'python3.withPackages (ps: with ps; [ pytest hypothesis ])'"
 
     fast_mode
 
@@ -95,7 +94,7 @@ full_mode() {
     py_compile_check "$tests_dir/task_initiation_kernel_smoke.py"
     py_compile_check "$tests_dir/task_initiation_acceptance_smoke.py"
     py_compile_check "$tests_dir/task_initiation_integrity_smoke.py"
-    py_compile_check "$tests_dir/task_initiation_state_machine_structure_smoke.py"
+    py_compile_check "$tests_dir/task_initiation_state_machine_smoke.py"
 
     run_script_test "$tests_dir/task_initiation_kernel_smoke.py"
     run_script_test "$tests_dir/task_initiation_acceptance_smoke.py"
@@ -104,7 +103,7 @@ full_mode() {
     echo "bash $PROJECT_ROOT/dev/run-m2-public.sh"
     bash "$PROJECT_ROOT/dev/run-m2-public.sh"
 
-    run_script_test "$tests_dir/task_initiation_state_machine_structure_smoke.py"
+    run_script_test "$tests_dir/task_initiation_state_machine_smoke.py"
 
     echo "bash $PROJECT_ROOT/dev/llm/check-ai-docs.sh"
     bash "$PROJECT_ROOT/dev/llm/check-ai-docs.sh"

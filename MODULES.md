@@ -69,7 +69,7 @@ This is the high-level current module map. Detailed review evidence belongs in `
 
 | Module | Purpose | Notes |
 | --- | --- | --- |
-| `tests/*_smoke.py` | Mechanical regression tests. | Repository-wide smoke coverage; task-initiation inventory is owned by `dev/run-task-initiation-tests.sh`. Product scenarios remain separate. |
+| `tests/*_smoke.py` | Mechanical regression tests. | Repository-wide smoke coverage; task-initiation inventory is owned by `dev/run-task-initiation-tests.sh`. The task-initiation full tier includes bounded generated Hypothesis lifecycle sequences; product scenarios remain separate. |
 | `dev/interaction_surface.py` | Development interaction-surface helper. | UI/testing support. |
 | `dev/check-*`, `dev/audit-*`, `dev/llm/*` | Diagnostics and documentation/patch verification. | Live checks should default read-only. |
 | Nix `default.nix` files | Service wiring, options, environment gates, and effective defaults. | Configuration authority. |

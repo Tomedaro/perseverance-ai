@@ -159,7 +159,7 @@ for path in (
     PROJECT_ROOT / "tests" / "task_initiation_integrity_smoke.py",
     PROJECT_ROOT / "tests" / "task_initiation_kernel_smoke.py",
     PROJECT_ROOT / "tests" / "task_initiation_schema_signature_smoke.py",
-    PROJECT_ROOT / "tests" / "task_initiation_state_machine_structure_smoke.py",
+    PROJECT_ROOT / "tests" / "task_initiation_state_machine_smoke.py",
 ):
     source = path.read_text(encoding="utf-8")
     verify(

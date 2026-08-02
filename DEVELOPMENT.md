@@ -87,7 +87,7 @@ Use the smallest tier that matches the change, and escalate when a patch touches
 | Tier | Applies to | Verification |
 | --- | --- | --- |
 | Docs-only | Documentation truth cleanup that does not change behavior, commands, paths, schemas, or safety claims. | `git diff --check`; `modules/programs/ai/dev/llm/check-ai-docs.sh`; `modules/programs/ai/dev/llm/check-llm-patch.sh`; stale-pattern grep when relevant. |
-| Behavior | Source, script, test, protocol, bridge, or documentation changes that affect commands, paths, schemas, safety claims, or side-effect boundaries. | Docs-only checks plus `modules/programs/ai/dev/run-smoke.sh`; add targeted checks for the touched module when needed. Task-initiation changes must also run `modules/programs/ai/dev/run-task-initiation-tests.sh --full` in a Python environment containing `pytest`; include `hypothesis` to avoid optional skips. |
+| Behavior | Source, script, test, protocol, bridge, or documentation changes that affect commands, paths, schemas, safety claims, or side-effect boundaries. | Docs-only checks plus `modules/programs/ai/dev/run-smoke.sh`; add targeted checks for the touched module when needed. Task-initiation changes must also run `modules/programs/ai/dev/run-task-initiation-tests.sh --full` in a Python environment containing both `pytest` and `hypothesis`. |
 | Staged | Any AI project patch that is ready to commit. | Stage the intended AI files, then run `modules/programs/ai/dev/llm/verify-staged-ai.sh`. This command intentionally fails with `[error] no staged AI project changes` when no AI patch is staged. |
 | Live diagnostic | Inspection of live AI project state. | Prefer safe-by-default diagnostics: `modules/programs/ai/dev/check-ai-live.sh` and `modules/programs/ai/dev/audit-ai-project.sh --verbose`. Do not mutate live queues unless explicitly testing a mutating flow. |
 
@@ -100,7 +100,7 @@ nix-shell \
   --run 'bash modules/programs/ai/dev/run-task-initiation-tests.sh --full'
 ```
 
-The current `task_initiation_state_machine_structure_smoke.py` is a structural/manual state-machine harness, not generated Hypothesis state-machine exploration. Do not cite it as property-based coverage.
+`task_initiation_state_machine_smoke.py` runs bounded generated Hypothesis command sequences against the real kernel and SQLite store. It is a targeted lifecycle safety net, not exhaustive proof or a substitute for deterministic corruption and concurrency suites.
 
 ## Documentation rules
 
