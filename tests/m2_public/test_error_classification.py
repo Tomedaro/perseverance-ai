@@ -1,39 +1,30 @@
 """M2 error classification acceptance tests (X01-X08).
 
-Tests that CLI exit codes are correct for each error class:
-- 5: KernelCorruptionError (corruption)
-- 6: KernelBusyError (busy/locked)
-- 7: KernelStorageError (storage)
-- 2: input error / KernelRefusalError
+Tests that CLI exit codes are exact for each public classification:
+- 2: malformed CLI/input/contract data
 - 3: KernelNotFoundError
-- 4: KernelRefusalError (via CLI)
+- 4: KernelRefusalError
+- 5: KernelCorruptionError
+- 6: KernelBusyError
+- 7: KernelStorageError
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import subprocess
 import sys
-import tempfile
-import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
-import pytest
 
 from m2_support import (
-    FIXED_NOW_BASE,
     REV_FIXTURE,
-    KernelPolicy,
-    TaskInitiationKernel,
-    make_resolution_input,
     make_response,
     make_stuck,
-    reopen_kernel,
 )
 
 # ---------------------------------------------------------------------------
@@ -125,52 +116,51 @@ def test_M2_X01_corruption_exit_code(temp_state_dir: Any) -> None:
 
 
 def test_M2_X02_busy_exit_code(temp_state_dir: Any) -> None:
-    """Database lock contention results in exit code 6."""
+    """A real SQLite writer lock is classified exactly as exit code 6."""
     _init_state(temp_state_dir)
     res = {
         "Tasks/test.md": {"label": "X02", "revision": REV_FIXTURE},
     }
     stuck = make_stuck()
     ingest_result = _ingest_stuck(temp_state_dir, stuck, res)
-    eid_x02 = ingest_result["result"]["event_id"]
+    event_id = ingest_result["result"]["event_id"]
 
-    # Get card from show (which returns full data)
-    show_r = _run_cli(temp_state_dir, "--include-sensitive", "show", eid_x02)
-    assert show_r.returncode == 0
-    show_data = json.loads(show_r.stdout)
-    card = show_data["aggregate"]["revisions"][-1]["card"]
+    show_r = _run_cli(temp_state_dir, "--include-sensitive", "show", event_id)
+    assert show_r.returncode == 0, show_r.stderr
+    card = json.loads(show_r.stdout)["aggregate"]["revisions"][-1]["card"]
 
-    # Hold a write lock in a thread
-    held = threading.Event()
-    ready = threading.Event()
+    response_file = temp_state_dir / "resp.json"
+    resolution_file = temp_state_dir / "respond-res.json"
+    _write_json(response_file, make_response(card, "start"))
+    _write_json(resolution_file, {"tasks": res})
 
-    def holder() -> None:
-        k = reopen_kernel(temp_state_dir, busy_timeout_seconds=0.05)
-        try:
-            with k._store.immediate_transaction() as conn:
-                # Insert a dummy row to hold the lock
-                conn.execute(
-                    "INSERT INTO interactions (event_id, interaction_policy_json, aggregate_json) VALUES (?, ?, ?)",
-                    (str(uuid.uuid4()), "{}", "{}"),
-                )
-                ready.set()
-                held.wait(timeout=10)
-        except Exception:
-            pass
+    import sqlite3
 
-    t = threading.Thread(target=holder)
-    t.start()
-    ready.wait(timeout=5)
+    lock_conn = sqlite3.connect(
+        str(temp_state_dir / "kernel.sqlite3"),
+        timeout=0,
+        isolation_level=None,
+    )
+    try:
+        lock_conn.execute("PRAGMA busy_timeout = 0")
+        lock_conn.execute("BEGIN IMMEDIATE")
+        assert lock_conn.in_transaction, "test failed to establish writer lock"
 
-    # Now try to respond via CLI — should get exit code 6
-    rf = temp_state_dir / "resp.json"
-    _write_json(rf, make_response(card, "start"))
-    r = _run_cli(temp_state_dir, "respond", "--input", str(rf))
-    # Could be 6 (busy) or 0 if lucky — but with low timeout should be 6
-    held.set()
-    t.join(timeout=5)
-    # Just verify it's non-zero (busy or refusal) 
-    assert r.returncode != 0, f"expected non-zero, got {r.returncode}"
+        result = _run_cli(
+            temp_state_dir,
+            "respond",
+            "--input", str(response_file),
+            "--resolution-input", str(resolution_file),
+        )
+    finally:
+        if lock_conn.in_transaction:
+            lock_conn.rollback()
+        lock_conn.close()
+
+    assert result.returncode == 6, (
+        f"expected busy exit 6, got {result.returncode}: {result.stderr}"
+    )
+    assert json.loads(result.stderr) == {"ok": False, "error": "database locked"}
 
 
 # ===========================================================================
@@ -179,12 +169,12 @@ def test_M2_X02_busy_exit_code(temp_state_dir: Any) -> None:
 
 
 def test_M2_X03_storage_exit_code(temp_state_dir: Any) -> None:
-    """Uninitialized state directory results in exit code 7."""
-    # Don't initialize — operate on empty dir
-    r = _run_cli(temp_state_dir, "check-db")
-    # Should be 7 (storage error) or 2 (input error) because state dir
-    # doesn't have an initialized DB
-    assert r.returncode in (2, 7), f"expected 2 or 7, got {r.returncode}"
+    """An uninitialized state directory is classified exactly as storage exit 7."""
+    result = _run_cli(temp_state_dir, "check-db")
+    assert result.returncode == 7, (
+        f"expected storage exit 7, got {result.returncode}: {result.stderr}"
+    )
+    assert json.loads(result.stderr) == {"ok": False, "error": "storage error"}
 
 
 # ===========================================================================
@@ -263,18 +253,18 @@ def test_M2_X07_relative_path_exit_code() -> None:
 
 
 # ===========================================================================
-# X08: Missing resolution input → exit code 2
+# X08: Explicit unresolved task reference → exit code 4
 # ===========================================================================
 
 
-def test_M2_X08_missing_resolution_exit_code(temp_state_dir: Any) -> None:
-    """Missing required resolution input results in exit code 2."""
+def test_M2_X08_explicit_unresolved_task_exit_code(temp_state_dir: Any) -> None:
+    """An explicit task reference without a resolver is refused with exit 4."""
     _init_state(temp_state_dir)
     sf = temp_state_dir / "stuck.json"
     fresh_stuck = make_stuck()
     fresh_stuck["occurred_at_epoch"] = int(time.time()) - 10
     _write_json(sf, fresh_stuck)
 
-    # Don't provide --resolution-input
+    # The event has an explicit task_ref; omit its resolver intentionally.
     r = _run_cli(temp_state_dir, "ingest-stuck", "--input", str(sf))
     assert r.returncode == 4, f"expected 4, got {r.returncode}: {r.stderr}"

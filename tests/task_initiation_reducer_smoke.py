@@ -1,4 +1,4 @@
-"""Ownership and compatibility checks for the pure task-initiation reducer."""
+"""Ownership and direct-behaviour checks for the pure task-initiation reducer."""
 
 from __future__ import annotations
 
@@ -39,20 +39,12 @@ REDUCER_EXPORTS = (
 )
 
 
-print("=== reducer ownership and compatibility ===")
+print("=== exclusive reducer ownership ===")
 for name in REDUCER_EXPORTS:
     check(f"reducer owns {name}", name in reducer.__dict__)
-    check(f"contracts lazily aliases {name}", getattr(contracts, name) is getattr(reducer, name))
+    check(f"contracts does not expose {name}", not hasattr(contracts, name))
 
-check(
-    "contracts does not implement task resolution",
-    "resolve_task" not in contracts.__dict__,
-)
-check(
-    "contracts does not implement aggregate transitions",
-    "_new_interaction" not in contracts.__dict__,
-)
-check("compatibility names appear in dir(contracts)", set(REDUCER_EXPORTS) <= set(dir(contracts)))
+check("contracts has no reducer compatibility hook", "__getattr__" not in contracts.__dict__)
 
 
 print("=== direct task resolution and identity ===")
@@ -78,8 +70,8 @@ check("explicit task resolves directly through reducer", resolved == {
     "source_revision": revision,
 })
 check(
-    "task fingerprint is stable through compatibility alias",
-    reducer.task_fingerprint(resolved) == contracts.task_fingerprint(resolved),
+    "task fingerprint is deterministic",
+    reducer.task_fingerprint(resolved) == reducer.task_fingerprint(copy.deepcopy(resolved)),
 )
 
 fallback = reducer.resolve_task({

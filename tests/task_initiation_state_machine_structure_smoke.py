@@ -187,8 +187,8 @@ def test_kernel_state_machine() -> None:
 # ===========================================================================
 
 if __name__ == "__main__":
-    print("=== stateful tests ===")
+    print("=== state-machine structure tests ===")
     test_imports_and_skip()
     test_kernel_state_machine()
     print()
-    support.finish("stateful")
+    support.finish("state_machine_structure_smoke")

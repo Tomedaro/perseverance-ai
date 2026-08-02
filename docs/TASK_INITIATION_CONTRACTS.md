@@ -10,7 +10,7 @@ Five stable boundary contracts cover the external message surfaces for the lapto
 
 No service, database, directory, or card projection is created in this milestone. The validators and reducer are pure and executable, with no I/O or runtime authority.
 
-`task_initiation_contracts` temporarily exposes reducer-owned names through lazy compatibility aliases. New production code must import reducer operations directly from `task_initiation_reducer`; the aliases exist only to keep older internal tests and callers stable during the bounded refactor.
+`task_initiation_contracts` does not expose reducer-owned operations. All lifecycle callers and tests import `task_initiation_reducer` directly, so monkeypatching and dependency inspection target the authoritative owner.
 
 ## Internal canonical representation
 

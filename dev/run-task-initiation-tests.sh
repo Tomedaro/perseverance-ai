@@ -65,13 +65,13 @@ fast_mode() {
     py_compile_check "$tests_dir/task_initiation_test_support.py"
     py_compile_check "$tests_dir/task_initiation_codec_smoke.py"
     py_compile_check "$tests_dir/task_initiation_reducer_smoke.py"
-    py_compile_check "$tests_dir/task_initiation_contracts_smoke.py"
+    py_compile_check "$tests_dir/task_initiation_domain_smoke.py"
     py_compile_check "$tests_dir/task_initiation_schema_signature_smoke.py"
     py_compile_check "$tests_dir/task_initiation_dependency_smoke.py"
 
     run_script_test "$tests_dir/task_initiation_codec_smoke.py"
     run_script_test "$tests_dir/task_initiation_reducer_smoke.py"
-    run_script_test "$tests_dir/task_initiation_contracts_smoke.py"
+    run_script_test "$tests_dir/task_initiation_domain_smoke.py"
     run_script_test "$tests_dir/task_initiation_schema_signature_smoke.py"
     run_script_test "$tests_dir/task_initiation_dependency_smoke.py"
 }
@@ -91,7 +91,7 @@ full_mode() {
     py_compile_check "$tests_dir/task_initiation_kernel_smoke.py"
     py_compile_check "$tests_dir/task_initiation_acceptance_smoke.py"
     py_compile_check "$tests_dir/task_initiation_integrity_smoke.py"
-    py_compile_check "$tests_dir/task_initiation_stateful.py"
+    py_compile_check "$tests_dir/task_initiation_state_machine_structure_smoke.py"
 
     run_script_test "$tests_dir/task_initiation_kernel_smoke.py"
     run_script_test "$tests_dir/task_initiation_acceptance_smoke.py"
@@ -100,7 +100,7 @@ full_mode() {
     echo "bash $PROJECT_ROOT/dev/run-m2-public.sh"
     bash "$PROJECT_ROOT/dev/run-m2-public.sh"
 
-    run_script_test "$tests_dir/task_initiation_stateful.py"
+    run_script_test "$tests_dir/task_initiation_state_machine_structure_smoke.py"
 
     echo "bash $PROJECT_ROOT/dev/llm/check-ai-docs.sh"
     bash "$PROJECT_ROOT/dev/llm/check-ai-docs.sh"

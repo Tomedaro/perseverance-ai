@@ -9,6 +9,7 @@ import uuid
 from typing import Any, Callable, Mapping
 
 from ai_system import task_initiation_contracts as c
+from ai_system import task_initiation_reducer as r
 
 PASSED = 0
 FAILED = 0
@@ -159,7 +160,7 @@ def context(
         "context_id": uid(),
         "interaction_id": interaction_id,
         "revision": revision,
-        "task_fingerprint": c.task_fingerprint(resolved),
+        "task_fingerprint": r.task_fingerprint(resolved),
         "policy_version": c.CONTEXT_POLICY_VERSION,
         "generated_at_epoch": base_epoch + 1,
         "expires_at_epoch": base_epoch + 500,
@@ -178,8 +179,8 @@ def new_resolved_state(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     raw_event = c.validate_stuck_event(event or stuck())
     resolved = task()
-    state = c._new_interaction(raw_event, received_at_epoch=received_at_epoch)
-    state = c._attach_resolved_task(state, resolved, now_epoch=received_at_epoch + 1)
+    state = r._new_interaction(raw_event, received_at_epoch=received_at_epoch)
+    state = r._attach_resolved_task(state, resolved, now_epoch=received_at_epoch + 1)
     return state, resolved
 
 
@@ -206,7 +207,7 @@ def prepare_and_publish(
         base_epoch=base,
         policy=context_policy,
     )
-    state = c._record_context_prepared(
+    state = r._record_context_prepared(
         state,
         manifest,
         resolved,
@@ -214,7 +215,7 @@ def prepare_and_publish(
         policy=context_policy,
     )
     semantic = c.validate_proposal(proposal_value or proposal())
-    state = c._record_proposal_validated(
+    state = r._record_proposal_validated(
         state,
         semantic,
         now_epoch=base + 3,
@@ -227,7 +228,7 @@ def prepare_and_publish(
         proposal_value=semantic,
         **dict(card_updates or {}),
     )
-    state = c._record_card_published(
+    state = r._record_card_published(
         state,
         raw_card,
         now_epoch=raw_card["issued_at_epoch"],
@@ -313,19 +314,19 @@ print("=== required preparation lifecycle and binding ===")
 state, resolved = new_resolved_state()
 interaction_id = uid()
 direct_card = card(interaction_id)
-raises("context_required", c._record_card_published, state, direct_card, now_epoch=direct_card["issued_at_epoch"], resolved_task=resolved)
+raises("context_required", r._record_card_published, state, direct_card, now_epoch=direct_card["issued_at_epoch"], resolved_task=resolved)
 manifest = context(interaction_id=interaction_id, revision=1, resolved=resolved, base_epoch=NOW + 100)
-state_with_context = c._record_context_prepared(state, manifest, resolved, now_epoch=NOW + 102)
-raises("proposal_required", c._record_card_published, state_with_context, direct_card, now_epoch=direct_card["issued_at_epoch"], resolved_task=resolved)
-state_with_proposal = c._record_proposal_validated(state_with_context, proposal(), now_epoch=NOW + 103)
-published = c._record_card_published(state_with_proposal, direct_card, now_epoch=direct_card["issued_at_epoch"], resolved_task=resolved)
+state_with_context = r._record_context_prepared(state, manifest, resolved, now_epoch=NOW + 102)
+raises("proposal_required", r._record_card_published, state_with_context, direct_card, now_epoch=direct_card["issued_at_epoch"], resolved_task=resolved)
+state_with_proposal = r._record_proposal_validated(state_with_context, proposal(), now_epoch=NOW + 103)
+published = r._record_card_published(state_with_proposal, direct_card, now_epoch=direct_card["issued_at_epoch"], resolved_task=resolved)
 check("full preparation lifecycle publishes Card", published["phase"] == "awaiting_response")
 check("revision binds Context", published["revisions"][0]["context_id"] == manifest["context_id"])
 check("revision binds Proposal", published["revisions"][0]["proposal"] == c.validate_proposal(proposal()))
 
 state, resolved = new_resolved_state()
 wrong_context = context(interaction_id=uid(), revision=1, resolved=resolved, base_epoch=NOW + 100, facts_updates={"task": {"label": "Different task"}})
-raises("task_mismatch", c._record_context_prepared, state, wrong_context, resolved, now_epoch=NOW + 102)
+raises("task_mismatch", r._record_context_prepared, state, wrong_context, resolved, now_epoch=NOW + 102)
 state, resolved = new_resolved_state()
 state, current = prepare_and_publish(state, resolved)
 check("Card label is bound to resolved task", current["task_label"] == resolved["label"])
@@ -333,81 +334,81 @@ check("Card label is bound to resolved task", current["task_label"] == resolved[
 state, resolved = new_resolved_state()
 ident = uid()
 manifest = context(interaction_id=ident, revision=1, resolved=resolved, base_epoch=NOW + 100)
-state = c._record_context_prepared(state, manifest, resolved, now_epoch=NOW + 102)
+state = r._record_context_prepared(state, manifest, resolved, now_epoch=NOW + 102)
 semantic = proposal()
-state = c._record_proposal_validated(state, semantic, now_epoch=NOW + 103)
+state = r._record_proposal_validated(state, semantic, now_epoch=NOW + 103)
 wrong_label_card = card(ident, proposal_value=semantic, task_label="Different task")
-raises("task_mismatch", c._record_card_published, state, wrong_label_card, now_epoch=wrong_label_card["issued_at_epoch"], resolved_task=resolved)
+raises("task_mismatch", r._record_card_published, state, wrong_label_card, now_epoch=wrong_label_card["issued_at_epoch"], resolved_task=resolved)
 wrong_semantic_card = card(ident, proposal_value=semantic, blocker={"category": "other", "summary": "Different"})
-raises("proposal_mismatch", c._record_card_published, state, wrong_semantic_card, now_epoch=wrong_semantic_card["issued_at_epoch"], resolved_task=resolved)
+raises("proposal_mismatch", r._record_card_published, state, wrong_semantic_card, now_epoch=wrong_semantic_card["issued_at_epoch"], resolved_task=resolved)
 
 print("=== phase and deadline safety ===")
 state, resolved = new_resolved_state()
 state, current = prepare_and_publish(state, resolved)
-raises("invalid_transition", c._attach_resolved_task, state, resolved, now_epoch=NOW + 200)
-raises("invalid_transition", c._record_context_prepared, state, context(interaction_id=current["interaction_id"], revision=2, resolved=resolved, base_epoch=NOW + 200), resolved, now_epoch=NOW + 202)
+raises("invalid_transition", r._attach_resolved_task, state, resolved, now_epoch=NOW + 200)
+raises("invalid_transition", r._record_context_prepared, state, context(interaction_id=current["interaction_id"], revision=2, resolved=resolved, base_epoch=NOW + 200), resolved, now_epoch=NOW + 202)
 start = response(current, "start")
-observing = c._apply_response(state, start, received_at_epoch=start["occurred_at_epoch"] + 1, resolved_task=resolved)
-raises("invalid_transition", c._attach_resolved_task, observing, resolved, now_epoch=NOW + 300)
-raises("invalid_transition", c._record_context_prepared, observing, context(interaction_id=current["interaction_id"], revision=2, resolved=resolved, base_epoch=NOW + 300), resolved, now_epoch=NOW + 302)
+observing = r._apply_response(state, start, received_at_epoch=start["occurred_at_epoch"] + 1, resolved_task=resolved)
+raises("invalid_transition", r._attach_resolved_task, observing, resolved, now_epoch=NOW + 300)
+raises("invalid_transition", r._record_context_prepared, observing, context(interaction_id=current["interaction_id"], revision=2, resolved=resolved, base_epoch=NOW + 300), resolved, now_epoch=NOW + 302)
 
 near_expiry_event = stuck(occurred_at_epoch=NOW)
 precard, precard_task = new_resolved_state(event=near_expiry_event)
 expired_manifest = context(interaction_id=uid(), revision=1, resolved=precard_task, base_epoch=NOW + 7100)
-raises("expired", c._record_context_prepared, precard, expired_manifest, precard_task, now_epoch=NOW + 7200)
+raises("expired", r._record_context_prepared, precard, expired_manifest, precard_task, now_epoch=NOW + 7200)
 
 state, resolved = new_resolved_state()
 ident = uid()
 manifest = context(interaction_id=ident, revision=1, resolved=resolved, base_epoch=NOW + 100)
-state = c._record_context_prepared(state, manifest, resolved, now_epoch=NOW + 102)
-state = c._record_proposal_validated(state, proposal(), now_epoch=NOW + 103)
+state = r._record_context_prepared(state, manifest, resolved, now_epoch=NOW + 102)
+state = r._record_proposal_validated(state, proposal(), now_epoch=NOW + 103)
 already_expired = card(ident, issued_at_epoch=NOW + 104, expires_at_epoch=NOW + 105)
-raises("expired", c._record_card_published, state, already_expired, now_epoch=NOW + 105, resolved_task=resolved)
+raises("expired", r._record_card_published, state, already_expired, now_epoch=NOW + 105, resolved_task=resolved)
 predated = card(ident, issued_at_epoch=NOW + 102, expires_at_epoch=NOW + 500)
-raises("invalid_timestamp", c._record_card_published, state, predated, now_epoch=NOW + 104, resolved_task=resolved)
+raises("invalid_timestamp", r._record_card_published, state, predated, now_epoch=NOW + 104, resolved_task=resolved)
 
 print("=== task-fingerprint safety gates ===")
 changed = task(hashlib.sha256(b"changed").hexdigest())
 state, resolved = new_resolved_state()
-changed_at_context = c._record_context_prepared(state, context(interaction_id=uid(), revision=1, resolved=resolved, base_epoch=NOW + 100), changed, now_epoch=NOW + 102)
+changed_at_context = r._record_context_prepared(state, context(interaction_id=uid(), revision=1, resolved=resolved, base_epoch=NOW + 100), changed, now_epoch=NOW + 102)
 check("task change before Context supersedes", changed_at_context["terminal_status"] == "superseded")
 state, resolved = new_resolved_state()
 ident = uid()
 manifest = context(interaction_id=ident, revision=1, resolved=resolved, base_epoch=NOW + 100)
-state = c._record_context_prepared(state, manifest, resolved, now_epoch=NOW + 102)
-state = c._record_proposal_validated(state, proposal(), now_epoch=NOW + 103)
-changed_at_card = c._record_card_published(state, card(ident), now_epoch=NOW + 104, resolved_task=changed)
+state = r._record_context_prepared(state, manifest, resolved, now_epoch=NOW + 102)
+state = r._record_proposal_validated(state, proposal(), now_epoch=NOW + 103)
+changed_at_card = r._record_card_published(state, card(ident), now_epoch=NOW + 104, resolved_task=changed)
 check("task change before Card supersedes", changed_at_card["terminal_status"] == "superseded")
 state, resolved = new_resolved_state()
 state, current = prepare_and_publish(state, resolved)
-changed_at_response = c._apply_response(state, response(current), received_at_epoch=current["issued_at_epoch"] + 11, resolved_task=changed)
+changed_at_response = r._apply_response(state, response(current), received_at_epoch=current["issued_at_epoch"] + 11, resolved_task=changed)
 check("task change before Response supersedes", changed_at_response["terminal_status"] == "superseded")
 check("superseded interaction accepts no response", not changed_at_response["accepted_responses"])
 
 print("=== replay and first-response semantics ===")
 event = c.validate_stuck_event(stuck())
-initial = c._new_interaction(event, received_at_epoch=NOW + 1)
-check("exact Stuck replay is idempotent", c._ingest_stuck(initial, event, received_at_epoch=NOW + 2) == initial)
-raises("idempotency_conflict", c._ingest_stuck, initial, {**event, "task_description": "Changed"}, received_at_epoch=NOW + 2)
+initial = r._new_interaction(event, received_at_epoch=NOW + 1)
+check("exact Stuck replay is idempotent", r._ingest_stuck(initial, event, received_at_epoch=NOW + 2) == initial)
+raises("idempotency_conflict", r._ingest_stuck, initial, {**event, "task_description": "Changed"}, received_at_epoch=NOW + 2)
 
 state, resolved = new_resolved_state()
 state, current = prepare_and_publish(state, resolved)
 start = c.validate_response(response(current, "start"))
-accepted = c._apply_response(state, start, received_at_epoch=start["occurred_at_epoch"] + 1, resolved_task=resolved)
+accepted = r._apply_response(state, start, received_at_epoch=start["occurred_at_epoch"] + 1, resolved_task=resolved)
 version = accepted["state_version"]
-check("exact Response replay returns prior state", c._apply_response(accepted, start, received_at_epoch=start["occurred_at_epoch"] + 2, resolved_task=resolved) == accepted)
+check("exact Response replay returns prior state", r._apply_response(accepted, start, received_at_epoch=start["occurred_at_epoch"] + 2, resolved_task=resolved) == accepted)
 check("Response replay does not bump state", accepted["state_version"] == version)
-raises("idempotency_conflict", c._apply_response, accepted, {**start, "action": "defer"}, received_at_epoch=start["occurred_at_epoch"] + 2, resolved_task=resolved)
-raises("card_already_responded", c._apply_response, accepted, response(current, "defer"), received_at_epoch=start["occurred_at_epoch"] + 2, resolved_task=resolved)
+raises("idempotency_conflict", r._apply_response, accepted, {**start, "action": "defer"}, received_at_epoch=start["occurred_at_epoch"] + 2, resolved_task=resolved)
+raises("card_already_responded", r._apply_response, accepted, response(current, "defer"), received_at_epoch=start["occurred_at_epoch"] + 2, resolved_task=resolved)
 
 state, resolved = new_resolved_state()
 state, first = prepare_and_publish(state, resolved)
 shrink = response(first, "shrink")
-state = c._apply_response(state, shrink, received_at_epoch=shrink["occurred_at_epoch"] + 1, resolved_task=resolved)
+state = r._apply_response(state, shrink, received_at_epoch=shrink["occurred_at_epoch"] + 1, resolved_task=resolved)
 first_time = state["first_response_at_epoch"]
 state, second = prepare_and_publish(state, resolved)
 second_start = response(second, "start")
-state = c._apply_response(state, second_start, received_at_epoch=second_start["occurred_at_epoch"] + 1, resolved_task=resolved)
+state = r._apply_response(state, second_start, received_at_epoch=second_start["occurred_at_epoch"] + 1, resolved_task=resolved)
 check("aggregate first response remains earliest", state["first_response_at_epoch"] == first_time)
 check("Start time is tracked separately", state["start_at_epoch"] == second_start["occurred_at_epoch"])
 
@@ -415,56 +416,56 @@ print("=== Receipt and delivery evidence precedence ===")
 state, resolved = new_resolved_state()
 state, current = prepare_and_publish(state, resolved)
 posted = c.validate_card_receipt(receipt(current))
-with_receipt = c._record_card_receipt(state, posted, received_at_epoch=posted["posted_at_epoch"] + 1)
+with_receipt = r._record_card_receipt(state, posted, received_at_epoch=posted["posted_at_epoch"] + 1)
 version = with_receipt["state_version"]
-check("exact Receipt replay returns prior state", c._record_card_receipt(with_receipt, posted, received_at_epoch=posted["posted_at_epoch"] + 2) == with_receipt)
+check("exact Receipt replay returns prior state", r._record_card_receipt(with_receipt, posted, received_at_epoch=posted["posted_at_epoch"] + 2) == with_receipt)
 check("Receipt replay does not bump state", with_receipt["state_version"] == version)
-raises("idempotency_conflict", c._record_card_receipt, with_receipt, {**posted, "posted_at_epoch": posted["posted_at_epoch"] + 1}, received_at_epoch=posted["posted_at_epoch"] + 2)
-raises("delivery_evidence_conflict", c._record_delivery_result, with_receipt, card_id=current["card_id"], result="confirmed_not_posted", occurred_at_epoch=posted["posted_at_epoch"] + 3)
+raises("idempotency_conflict", r._record_card_receipt, with_receipt, {**posted, "posted_at_epoch": posted["posted_at_epoch"] + 1}, received_at_epoch=posted["posted_at_epoch"] + 2)
+raises("delivery_evidence_conflict", r._record_delivery_result, with_receipt, card_id=current["card_id"], result="confirmed_not_posted", occurred_at_epoch=posted["posted_at_epoch"] + 3)
 
 state, resolved = new_resolved_state()
 state, current = prepare_and_publish(state, resolved)
-state = c._record_delivery_result(state, card_id=current["card_id"], result="confirmed_not_posted", occurred_at_epoch=current["issued_at_epoch"] + 1)
-state = c._record_card_receipt(state, receipt(current), received_at_epoch=current["issued_at_epoch"] + 3)
+state = r._record_delivery_result(state, card_id=current["card_id"], result="confirmed_not_posted", occurred_at_epoch=current["issued_at_epoch"] + 1)
+state = r._record_card_receipt(state, receipt(current), received_at_epoch=current["issued_at_epoch"] + 3)
 check("valid Receipt overrides earlier non-posted evidence", state["revisions"][0]["delivery_evidence"] == "posted")
 check("contradictory delivery evidence is retained", "delivery_evidence_conflict" in state["revisions"][0]["evidence_issues"])
-expired = c._advance_time(state, now_epoch=current["expires_at_epoch"])
+expired = r._advance_time(state, now_epoch=current["expires_at_epoch"])
 check("posted Card is not classified as not posted", expired["resolution_reason"] == "card_expired_without_response")
 
 state, resolved = new_resolved_state()
 state, first = prepare_and_publish(state, resolved)
 shrink = response(first, "shrink")
-state = c._apply_response(state, shrink, received_at_epoch=shrink["occurred_at_epoch"] + 1, resolved_task=resolved)
+state = r._apply_response(state, shrink, received_at_epoch=shrink["occurred_at_epoch"] + 1, resolved_task=resolved)
 state, second = prepare_and_publish(state, resolved)
-state = c._record_delivery_result(state, card_id=first["card_id"], result="confirmed_not_posted", occurred_at_epoch=second["issued_at_epoch"] + 1)
-expired = c._advance_time(state, now_epoch=second["expires_at_epoch"])
+state = r._record_delivery_result(state, card_id=first["card_id"], result="confirmed_not_posted", occurred_at_epoch=second["issued_at_epoch"] + 1)
+expired = r._advance_time(state, now_epoch=second["expires_at_epoch"])
 check("old revision evidence cannot classify current Card", expired["resolution_reason"] == "card_expired_without_response")
 check("current revision delivery remains none", expired["revisions"][1]["delivery_evidence"] == "none")
 
 print("=== timing and terminal behavior ===")
 late_event = c.validate_stuck_event(stuck(occurred_at_epoch=NOW))
-state = c._new_interaction(late_event, received_at_epoch=NOW + 1)
+state = r._new_interaction(late_event, received_at_epoch=NOW + 1)
 resolved = task()
-state = c._attach_resolved_task(state, resolved, now_epoch=NOW + 2)
+state = r._attach_resolved_task(state, resolved, now_epoch=NOW + 2)
 state, current = prepare_and_publish(state, resolved, base_epoch=NOW + 7100)
 start = response(current, "start", occurred_at_epoch=NOW + 7150)
-state = c._apply_response(state, start, received_at_epoch=NOW + 7151, resolved_task=resolved)
-state = c._advance_time(state, now_epoch=NOW + 7201)
+state = r._apply_response(state, start, received_at_epoch=NOW + 7151, resolved_task=resolved)
+state = r._advance_time(state, now_epoch=NOW + 7201)
 check("request expiry does not interrupt observing Start", state["terminal_status"] is None)
-state = c._advance_time(state, now_epoch=state["observation_due_at_epoch"])
+state = r._advance_time(state, now_epoch=state["observation_due_at_epoch"])
 check("observation completes", state["resolution_reason"] == "start_observation_elapsed")
-raises("terminal_immutable", c._attach_resolved_task, state, resolved, now_epoch=NOW + 8000)
+raises("terminal_immutable", r._attach_resolved_task, state, resolved, now_epoch=NOW + 8000)
 
 state, resolved = new_resolved_state()
 state, current = prepare_and_publish(state, resolved)
 early_claim = response(current, "start", occurred_at_epoch=current["issued_at_epoch"] + 1)
-raises("expired", c._apply_response, state, early_claim, received_at_epoch=current["expires_at_epoch"], resolved_task=resolved)
+raises("expired", r._apply_response, state, early_claim, received_at_epoch=current["expires_at_epoch"], resolved_task=resolved)
 
 print("=== no execution authority ===")
 state, resolved = new_resolved_state()
 state, current = prepare_and_publish(state, resolved)
 start = response(current, "start")
-state = c._apply_response(state, start, received_at_epoch=start["occurred_at_epoch"] + 1, resolved_task=resolved)
+state = r._apply_response(state, start, received_at_epoch=start["occurred_at_epoch"] + 1, resolved_task=resolved)
 serialized = json.dumps(state, default=list)
 for forbidden in (
     '"shell_command"',

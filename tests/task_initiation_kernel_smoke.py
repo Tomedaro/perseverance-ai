@@ -2439,17 +2439,17 @@ from ai_system.task_initiation_private import _make_distinct_resolved_task_for_s
 # 9a: explicit_task_ref
 _t9a = {"source":"explicit_task_ref","task_ref":"Tasks/x.md","label":"X","source_revision":"a"*64}
 _d9a = _make_distinct_resolved_task_for_supersession(_t9a)
-check("27.9a explicit: fingerprint differs", c.task_fingerprint(_t9a) != c.task_fingerprint(_d9a))
+check("27.9a explicit: fingerprint differs", reducer.task_fingerprint(_t9a) != reducer.task_fingerprint(_d9a))
 check("27.9a explicit: original unchanged", _t9a["source_revision"] == "a"*64)
 # 9b: active_session
 _t9b = {"source":"active_session","session_id":"session-A","label":"Task A"}
 _d9b = _make_distinct_resolved_task_for_supersession(_t9b)
-check("27.9b active: fingerprint differs", c.task_fingerprint(_t9b) != c.task_fingerprint(_d9b))
+check("27.9b active: fingerprint differs", reducer.task_fingerprint(_t9b) != reducer.task_fingerprint(_d9b))
 check("27.9b active: original unchanged", _t9b["session_id"] == "session-A")
 # 9c: fallback_description
 _t9c = {"source":"fallback_description","label":"Task X"}
 _d9c = _make_distinct_resolved_task_for_supersession(_t9c)
-check("27.9c fallback: fingerprint differs", c.task_fingerprint(_t9c) != c.task_fingerprint(_d9c))
+check("27.9c fallback: fingerprint differs", reducer.task_fingerprint(_t9c) != reducer.task_fingerprint(_d9c))
 check("27.9c fallback: original unchanged", _t9c["label"] == "Task X")
 # 9d: unsupported source
 raises(_KCE27, _make_distinct_resolved_task_for_supersession, {"source":"bad"})
@@ -2458,7 +2458,7 @@ raises(_KCE27, _make_distinct_resolved_task_for_supersession, {"source":"active_
 # 9f: max-length session_id
 _t9f = {"source":"active_session","session_id":"x"*500,"label":"Test"}
 _d9f = _make_distinct_resolved_task_for_supersession(_t9f)
-check("27.9f max-length session_id: differs", c.task_fingerprint(_t9f) != c.task_fingerprint(_d9f))
+check("27.9f max-length session_id: differs", reducer.task_fingerprint(_t9f) != reducer.task_fingerprint(_d9f))
 check("27.9f max-length: original unchanged", _t9f["session_id"] == "x"*500)
 # 9h: non-64-char explicit revision
 raises(_KCE27, _make_distinct_resolved_task_for_supersession, {"source":"explicit_task_ref","task_ref":"Tasks/x.md","label":"X","source_revision":"short"})
@@ -2476,7 +2476,7 @@ check("27.9m original not mutated", _t9m_orig == _t9m_copy)
 # 9g: max-length fallback label
 _t9g = {"source":"fallback_description","label":"y"*500}
 _d9g = _make_distinct_resolved_task_for_supersession(_t9g)
-check("27.9g max-length label: differs", c.task_fingerprint(_t9g) != c.task_fingerprint(_d9g))
+check("27.9g max-length label: differs", reducer.task_fingerprint(_t9g) != reducer.task_fingerprint(_d9g))
 check("27.9g max-length: original unchanged", _t9g["label"] == "y"*500)
 
 
@@ -3499,7 +3499,7 @@ _c = sqlite3_module.connect(str(_sd / "kernel.sqlite3")); _c.row_factory = sqlit
 _row = _c.execute("SELECT * FROM interactions WHERE event_id=?", (_eid,)).fetchone()
 _agg = _agg_from_db(_row["aggregate_json"], source="corrupt")
 _agg["resolved_task"]["label"] = "Completely different task"
-_new_fp = c.task_fingerprint(_agg["resolved_task"])
+_new_fp = reducer.task_fingerprint(_agg["resolved_task"])
 _agg["task_fingerprint"] = _new_fp
 _agg["revisions"][0]["task_fingerprint"] = _new_fp
 _agg["revisions"][0]["context"]["task_fingerprint"] = _new_fp
@@ -3520,7 +3520,7 @@ _c = sqlite3_module.connect(str(_sd / "kernel.sqlite3")); _c.row_factory = sqlit
 _row = _c.execute("SELECT * FROM interactions WHERE event_id=?", (_eid,)).fetchone()
 _agg = _agg_from_db(_row["aggregate_json"], source="corrupt")
 _agg["resolved_task"]["task_ref"] = "Tasks/other.md"
-_new_fp = c.task_fingerprint(_agg["resolved_task"])
+_new_fp = reducer.task_fingerprint(_agg["resolved_task"])
 _agg["task_fingerprint"] = _new_fp
 _agg["revisions"][0]["task_fingerprint"] = _new_fp
 _agg["revisions"][0]["context"]["task_fingerprint"] = _new_fp
@@ -3539,7 +3539,7 @@ _c = sqlite3_module.connect(str(_sd / "kernel.sqlite3")); _c.row_factory = sqlit
 _row = _c.execute("SELECT * FROM interactions WHERE event_id=?", (_eid,)).fetchone()
 _agg = _agg_from_db(_row["aggregate_json"], source="corrupt")
 _agg["resolved_task"] = {"source":"fallback_description","label":"Fake"}
-_new_fp = c.task_fingerprint(_agg["resolved_task"])
+_new_fp = reducer.task_fingerprint(_agg["resolved_task"])
 _agg["task_fingerprint"] = _new_fp
 _agg["revisions"][0]["task_fingerprint"] = _new_fp
 _agg["revisions"][0]["context"]["task_fingerprint"] = _new_fp
@@ -3558,7 +3558,7 @@ _c = sqlite3_module.connect(str(_sd / "kernel.sqlite3")); _c.row_factory = sqlit
 _row = _c.execute("SELECT * FROM interactions WHERE event_id=?", (_eid,)).fetchone()
 _agg = _agg_from_db(_row["aggregate_json"], source="corrupt")
 _agg["resolved_task"] = {"source":"explicit_task_ref","task_ref":"Tasks/fake.md","label":"Fake","source_revision":_REV_FIXTURE}
-_new_fp = c.task_fingerprint(_agg["resolved_task"])
+_new_fp = reducer.task_fingerprint(_agg["resolved_task"])
 _agg["task_fingerprint"] = _new_fp
 _agg["revisions"][0]["task_fingerprint"] = _new_fp
 _agg["revisions"][0]["context"]["task_fingerprint"] = _new_fp
@@ -3578,7 +3578,7 @@ _c = sqlite3_module.connect(str(_sd / "kernel.sqlite3")); _c.row_factory = sqlit
 _row = _c.execute("SELECT * FROM interactions WHERE event_id=?", (_eid,)).fetchone()
 _agg = _agg_from_db(_row["aggregate_json"], source="corrupt")
 _agg["resolved_task"]["label"] = "Completely different task"
-_new_fp = c.task_fingerprint(_agg["resolved_task"])
+_new_fp = reducer.task_fingerprint(_agg["resolved_task"])
 _agg["task_fingerprint"] = _new_fp
 _agg["revisions"][0]["task_fingerprint"] = _new_fp
 _agg["revisions"][0]["context"]["task_fingerprint"] = _new_fp

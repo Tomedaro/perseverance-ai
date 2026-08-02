@@ -146,11 +146,11 @@
       "nodeids": ["tests/m2_public/test_error_classification.py::test_M2_X01_corruption_exit_code"]
     },
     "M2-X02": {
-      "description": "Busy exit code 6: lock contention returns non-zero exit code",
+      "description": "Busy exit code 6: a real SQLite writer lock returns exactly exit 6",
       "nodeids": ["tests/m2_public/test_error_classification.py::test_M2_X02_busy_exit_code"]
     },
     "M2-X03": {
-      "description": "Storage exit code 7: uninitialized DB returns error exit code",
+      "description": "Storage exit code 7: an uninitialized state directory returns exactly exit 7",
       "nodeids": ["tests/m2_public/test_error_classification.py::test_M2_X03_storage_exit_code"]
     },
     "M2-X04": {
@@ -170,8 +170,8 @@
       "nodeids": ["tests/m2_public/test_error_classification.py::test_M2_X07_relative_path_exit_code"]
     },
     "M2-X08": {
-      "description": "Missing resolution exit code 2: omitted resolution input returns exit 2",
-      "nodeids": ["tests/m2_public/test_error_classification.py::test_M2_X08_missing_resolution_exit_code"]
+      "description": "Explicit unresolved task exit code 4: an explicit task_ref without resolver input is refused with exit 4",
+      "nodeids": ["tests/m2_public/test_error_classification.py::test_M2_X08_explicit_unresolved_task_exit_code"]
     }
   },
   "non_goals": [

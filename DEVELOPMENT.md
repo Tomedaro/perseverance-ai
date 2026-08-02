@@ -100,7 +100,7 @@ nix-shell \
   --run 'bash modules/programs/ai/dev/run-task-initiation-tests.sh --full'
 ```
 
-The current `task_initiation_stateful.py` is a structural/manual state-machine harness, not generated Hypothesis state-machine exploration. Do not cite it as property-based coverage.
+The current `task_initiation_state_machine_structure_smoke.py` is a structural/manual state-machine harness, not generated Hypothesis state-machine exploration. Do not cite it as property-based coverage.
 
 ## Documentation rules
 

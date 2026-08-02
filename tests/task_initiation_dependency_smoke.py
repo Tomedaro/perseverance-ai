@@ -3,7 +3,7 @@
 This test protects ownership boundaries introduced by the maintainability
 refactor: codec functions, reducer transitions, and shared private types must be
 imported from their actual owners rather than indirectly through contracts or
-the SQLite store. Compatibility aliases remain temporarily for existing callers.
+the SQLite store. Reducer operations must not be re-exported through the contracts module.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ PRIVATE_OWNED_NAMES = frozenset({
 })
 
 
-REDUCER_COMPAT_EXPORTS = frozenset({
+REDUCER_OWNED_NAMES = frozenset({
     "resolve_task",
     "task_fingerprint",
     "_reservation_key",
@@ -209,8 +209,22 @@ for path in (private_path, store_path, kernel_path):
         f"{path.name} imports task_initiation_reducer directly",
     )
     check(
-        REDUCER_COMPAT_EXPORTS.isdisjoint(_attribute_names(path, "c")),
+        REDUCER_OWNED_NAMES.isdisjoint(_attribute_names(path, "c")),
         f"{path.name} does not reach reducer operations through contracts",
+    )
+
+for path, alias in (
+    (PROJECT_ROOT / "tests" / "task_initiation_domain_smoke.py", "r"),
+    (PROJECT_ROOT / "tests" / "task_initiation_integrity_smoke.py", "r"),
+    (PROJECT_ROOT / "tests" / "task_initiation_kernel_smoke.py", "reducer"),
+):
+    check(
+        REDUCER_OWNED_NAMES.isdisjoint(_attribute_names(path, "c")),
+        f"{path.name} does not exercise reducer operations through contracts",
+    )
+    check(
+        _imports_module_as(path, "ai_system", "task_initiation_reducer", alias),
+        f"{path.name} imports task_initiation_reducer as {alias}",
     )
 
 contract_defined_functions = {
@@ -219,12 +233,16 @@ contract_defined_functions = {
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
 }
 check(
-    REDUCER_COMPAT_EXPORTS.isdisjoint(contract_defined_functions),
+    REDUCER_OWNED_NAMES.isdisjoint(contract_defined_functions),
     "contracts defines no duplicate reducer implementation",
 )
 check(
-    REDUCER_COMPAT_EXPORTS <= set(reducer.__dict__),
-    "reducer module owns the complete compatibility surface",
+    REDUCER_OWNED_NAMES <= set(reducer.__dict__),
+    "reducer module owns the complete transition surface",
+)
+check(
+    "__getattr__" not in contract_defined_functions,
+    "contracts has no dynamic reducer compatibility export hook",
 )
 
 print("=== runtime identity and compatibility aliases ===")
@@ -236,10 +254,10 @@ for module, label in ((contracts, "contracts"), (private, "private")):
         )
 check(store._sha256 is codec.sha256_hex, "store._sha256 remains a codec compatibility alias")
 
-for name in sorted(REDUCER_COMPAT_EXPORTS):
+for name in sorted(REDUCER_OWNED_NAMES):
     check(
-        getattr(contracts, name) is getattr(reducer, name),
-        f"contracts.{name} lazily aliases reducer.{name}",
+        not hasattr(contracts, name),
+        f"contracts does not expose reducer-owned {name}",
     )
 
 for name in sorted(PRIVATE_OWNED_NAMES):

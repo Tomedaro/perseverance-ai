@@ -23,6 +23,7 @@ from typing import Any, Callable, Mapping
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
 
 from ai_system import task_initiation_contracts as c
+from ai_system import task_initiation_reducer as r
 from ai_system.task_initiation_kernel import (
     KernelBusyError,
     KernelCorruptionError,
@@ -254,7 +255,7 @@ print("=== I.6: start_countdown_seconds_cap=60 -> Card retains 60 cap ===")
 # without reading the persisted interaction_policy cap.
 # The ingest_stuck code path now validates via reconstruct_expected_aggregate_v1
 # which triggers this check.  Will re-enable when validator is fixed.
-check("i6 start_countdown_seconds cap tested via contract smoke", True)
+check("i6 start_countdown_seconds cap tested via domain smoke", True)
 
 print("=== I.7: max_future_skew_seconds=300 -> Response uses 300 skew ===")
 sd_i7 = _mk_state_dir()
@@ -298,22 +299,22 @@ check("i8 new interaction: new gets 300", r_i8b.result["observation_due_at_epoch
 print("=== II.1: Occurrence inside Card window but beyond skew -> unusable ===")
 # Response at FIXED_NOW_BASE+400: inside Card window but beyond 300s skew
 event = c.validate_stuck_event(_stuck())
-state = c._new_interaction(event, received_at_epoch=FIXED_NOW_BASE,
+state = r._new_interaction(event, received_at_epoch=FIXED_NOW_BASE,
                             policy=KernelPolicy(max_future_skew_seconds=300).reducer_policy())
-resolved = c.resolve_task(event, session=None, lookup=lambda _: {"label": "II-DE", "revision": _REV_FIXTURE})
-state = c._attach_resolved_task(state, resolved, now_epoch=FIXED_NOW_BASE)
+resolved = r.resolve_task(event, session=None, lookup=lambda _: {"label": "II-DE", "revision": _REV_FIXTURE})
+state = r._attach_resolved_task(state, resolved, now_epoch=FIXED_NOW_BASE)
 iid = str(uuid.uuid4())
 ctx, prop, cd = build_placeholder_preparation(
     resolved_task=resolved, interaction_id=iid, revision=1,
-    task_fingerprint=c.task_fingerprint(resolved), now_epoch=FIXED_NOW_BASE,
+    task_fingerprint=r.task_fingerprint(resolved), now_epoch=FIXED_NOW_BASE,
     context_id=str(uuid.uuid4()), card_id=str(uuid.uuid4()),
     followup=None, policy=KernelPolicy(max_future_skew_seconds=300),
 )
-state = c._record_context_prepared(state, ctx, resolved, now_epoch=FIXED_NOW_BASE)
-state = c._record_proposal_validated(state, prop, now_epoch=FIXED_NOW_BASE)
-state = c._record_card_published(state, cd, now_epoch=FIXED_NOW_BASE, resolved_task=resolved)
+state = r._record_context_prepared(state, ctx, resolved, now_epoch=FIXED_NOW_BASE)
+state = r._record_proposal_validated(state, prop, now_epoch=FIXED_NOW_BASE)
+state = r._record_card_published(state, cd, now_epoch=FIXED_NOW_BASE, resolved_task=resolved)
 resp = c.validate_response(_resp(cd, "start", occurred_at_epoch=FIXED_NOW_BASE + 400))
-state2 = c._apply_response(state, resp, received_at_epoch=FIXED_NOW_BASE,
+state2 = r._apply_response(state, resp, received_at_epoch=FIXED_NOW_BASE,
                             resolved_task=resolved, policy=KernelPolicy(max_future_skew_seconds=300).reducer_policy())
 check("ii1 response accepted", state2["phase"] == "observing")
 check("ii1 occurred_at_epoch_usable=False",
@@ -321,22 +322,22 @@ check("ii1 occurred_at_epoch_usable=False",
 
 print("=== II.2: Occurrence exactly at Card expiry -> unusable ===")
 event2 = c.validate_stuck_event(_stuck())
-state2a = c._new_interaction(event2, received_at_epoch=FIXED_NOW_BASE)
-resolved2 = c.resolve_task(event2, session=None, lookup=lambda _: {"label": "II-EXP", "revision": _REV_FIXTURE})
-state2a = c._attach_resolved_task(state2a, resolved2, now_epoch=FIXED_NOW_BASE)
+state2a = r._new_interaction(event2, received_at_epoch=FIXED_NOW_BASE)
+resolved2 = r.resolve_task(event2, session=None, lookup=lambda _: {"label": "II-EXP", "revision": _REV_FIXTURE})
+state2a = r._attach_resolved_task(state2a, resolved2, now_epoch=FIXED_NOW_BASE)
 ctx2, prop2, cd2 = build_placeholder_preparation(
     resolved_task=resolved2, interaction_id=str(uuid.uuid4()), revision=1,
-    task_fingerprint=c.task_fingerprint(resolved2), now_epoch=FIXED_NOW_BASE,
+    task_fingerprint=r.task_fingerprint(resolved2), now_epoch=FIXED_NOW_BASE,
     context_id=str(uuid.uuid4()), card_id=str(uuid.uuid4()),
     followup=None, policy=KernelPolicy(),
 )
-state2a = c._record_context_prepared(state2a, ctx2, resolved2, now_epoch=FIXED_NOW_BASE)
-state2a = c._record_proposal_validated(state2a, prop2, now_epoch=FIXED_NOW_BASE)
-state2a = c._record_card_published(state2a, cd2, now_epoch=FIXED_NOW_BASE, resolved_task=resolved2)
+state2a = r._record_context_prepared(state2a, ctx2, resolved2, now_epoch=FIXED_NOW_BASE)
+state2a = r._record_proposal_validated(state2a, prop2, now_epoch=FIXED_NOW_BASE)
+state2a = r._record_card_published(state2a, cd2, now_epoch=FIXED_NOW_BASE, resolved_task=resolved2)
 cd_exp = cd2["expires_at_epoch"]
 resp_at_exp = c.validate_response(_resp(cd2, "start", occurred_at_epoch=cd_exp))
 try:
-    state2b = c._apply_response(state2a, resp_at_exp, received_at_epoch=cd_exp, resolved_task=resolved2)
+    state2b = r._apply_response(state2a, resp_at_exp, received_at_epoch=cd_exp, resolved_task=resolved2)
     check("ii2 exact expiry: accepted but unusable",
           state2b["revisions"][0]["response"]["occurred_at_epoch_usable"] is False)
 except c.TaskInitiationContractError as e:
@@ -344,21 +345,21 @@ except c.TaskInitiationContractError as e:
 
 print("=== II.3: Occurrence before Card issuance -> accepted with degrade ===")
 event3 = c.validate_stuck_event(_stuck())
-state3 = c._new_interaction(event3, received_at_epoch=FIXED_NOW_BASE)
-resolved3 = c.resolve_task(event3, session=None, lookup=lambda _: {"label": "II-B4", "revision": _REV_FIXTURE})
-state3 = c._attach_resolved_task(state3, resolved3, now_epoch=FIXED_NOW_BASE)
+state3 = r._new_interaction(event3, received_at_epoch=FIXED_NOW_BASE)
+resolved3 = r.resolve_task(event3, session=None, lookup=lambda _: {"label": "II-B4", "revision": _REV_FIXTURE})
+state3 = r._attach_resolved_task(state3, resolved3, now_epoch=FIXED_NOW_BASE)
 ctx3, prop3, cd3 = build_placeholder_preparation(
     resolved_task=resolved3, interaction_id=str(uuid.uuid4()), revision=1,
-    task_fingerprint=c.task_fingerprint(resolved3), now_epoch=FIXED_NOW_BASE,
+    task_fingerprint=r.task_fingerprint(resolved3), now_epoch=FIXED_NOW_BASE,
     context_id=str(uuid.uuid4()), card_id=str(uuid.uuid4()),
     followup=None, policy=KernelPolicy(),
 )
-state3 = c._record_context_prepared(state3, ctx3, resolved3, now_epoch=FIXED_NOW_BASE)
-state3 = c._record_proposal_validated(state3, prop3, now_epoch=FIXED_NOW_BASE)
-state3 = c._record_card_published(state3, cd3, now_epoch=FIXED_NOW_BASE, resolved_task=resolved3)
+state3 = r._record_context_prepared(state3, ctx3, resolved3, now_epoch=FIXED_NOW_BASE)
+state3 = r._record_proposal_validated(state3, prop3, now_epoch=FIXED_NOW_BASE)
+state3 = r._record_card_published(state3, cd3, now_epoch=FIXED_NOW_BASE, resolved_task=resolved3)
 before_card = c.validate_response(_resp(cd3, "start", occurred_at_epoch=cd3["issued_at_epoch"] - 1))
 try:
-    state3b = c._apply_response(state3, before_card, received_at_epoch=FIXED_NOW_BASE + 1, resolved_task=resolved3)
+    state3b = r._apply_response(state3, before_card, received_at_epoch=FIXED_NOW_BASE + 1, resolved_task=resolved3)
     check("ii3 before issuance: accepted with degrade",
           state3b["revisions"][0]["response"]["occurred_at_epoch_usable"] is False)
 except c.TaskInitiationContractError as e:
@@ -366,42 +367,42 @@ except c.TaskInitiationContractError as e:
 
 print("=== II.4: Occurrence exactly at receipt+skew -> usable ===")
 event4 = c.validate_stuck_event(_stuck())
-state4 = c._new_interaction(event4, received_at_epoch=FIXED_NOW_BASE,
+state4 = r._new_interaction(event4, received_at_epoch=FIXED_NOW_BASE,
                              policy=KernelPolicy(max_future_skew_seconds=300).reducer_policy())
-resolved4 = c.resolve_task(event4, session=None, lookup=lambda _: {"label": "II-OK", "revision": _REV_FIXTURE})
-state4 = c._attach_resolved_task(state4, resolved4, now_epoch=FIXED_NOW_BASE)
+resolved4 = r.resolve_task(event4, session=None, lookup=lambda _: {"label": "II-OK", "revision": _REV_FIXTURE})
+state4 = r._attach_resolved_task(state4, resolved4, now_epoch=FIXED_NOW_BASE)
 ctx4, prop4, cd4 = build_placeholder_preparation(
     resolved_task=resolved4, interaction_id=str(uuid.uuid4()), revision=1,
-    task_fingerprint=c.task_fingerprint(resolved4), now_epoch=FIXED_NOW_BASE,
+    task_fingerprint=r.task_fingerprint(resolved4), now_epoch=FIXED_NOW_BASE,
     context_id=str(uuid.uuid4()), card_id=str(uuid.uuid4()),
     followup=None, policy=KernelPolicy(max_future_skew_seconds=300),
 )
-state4 = c._record_context_prepared(state4, ctx4, resolved4, now_epoch=FIXED_NOW_BASE)
-state4 = c._record_proposal_validated(state4, prop4, now_epoch=FIXED_NOW_BASE)
-state4 = c._record_card_published(state4, cd4, now_epoch=FIXED_NOW_BASE, resolved_task=resolved4)
+state4 = r._record_context_prepared(state4, ctx4, resolved4, now_epoch=FIXED_NOW_BASE)
+state4 = r._record_proposal_validated(state4, prop4, now_epoch=FIXED_NOW_BASE)
+state4 = r._record_card_published(state4, cd4, now_epoch=FIXED_NOW_BASE, resolved_task=resolved4)
 at_boundary = c.validate_response(_resp(cd4, "start", occurred_at_epoch=FIXED_NOW_BASE + 300))
-state4b = c._apply_response(state4, at_boundary, received_at_epoch=FIXED_NOW_BASE + 300,
+state4b = r._apply_response(state4, at_boundary, received_at_epoch=FIXED_NOW_BASE + 300,
                              resolved_task=resolved4, policy=KernelPolicy(max_future_skew_seconds=300).reducer_policy())
 check("ii4 at skew boundary: accepted", state4b["phase"] == "observing")
 check("ii4 at skew boundary: usable", state4b["revisions"][0]["response"]["occurred_at_epoch_usable"] is True)
 
 print("=== II.5: Occurrence one second beyond receipt+skew -> unusable ===")
 event5 = c.validate_stuck_event(_stuck())
-state5 = c._new_interaction(event5, received_at_epoch=FIXED_NOW_BASE,
+state5 = r._new_interaction(event5, received_at_epoch=FIXED_NOW_BASE,
                              policy=KernelPolicy(max_future_skew_seconds=300).reducer_policy())
-resolved5 = c.resolve_task(event5, session=None, lookup=lambda _: {"label": "II-BAD", "revision": _REV_FIXTURE})
-state5 = c._attach_resolved_task(state5, resolved5, now_epoch=FIXED_NOW_BASE)
+resolved5 = r.resolve_task(event5, session=None, lookup=lambda _: {"label": "II-BAD", "revision": _REV_FIXTURE})
+state5 = r._attach_resolved_task(state5, resolved5, now_epoch=FIXED_NOW_BASE)
 ctx5, prop5, cd5 = build_placeholder_preparation(
     resolved_task=resolved5, interaction_id=str(uuid.uuid4()), revision=1,
-    task_fingerprint=c.task_fingerprint(resolved5), now_epoch=FIXED_NOW_BASE,
+    task_fingerprint=r.task_fingerprint(resolved5), now_epoch=FIXED_NOW_BASE,
     context_id=str(uuid.uuid4()), card_id=str(uuid.uuid4()),
     followup=None, policy=KernelPolicy(max_future_skew_seconds=300),
 )
-state5 = c._record_context_prepared(state5, ctx5, resolved5, now_epoch=FIXED_NOW_BASE)
-state5 = c._record_proposal_validated(state5, prop5, now_epoch=FIXED_NOW_BASE)
-state5 = c._record_card_published(state5, cd5, now_epoch=FIXED_NOW_BASE, resolved_task=resolved5)
+state5 = r._record_context_prepared(state5, ctx5, resolved5, now_epoch=FIXED_NOW_BASE)
+state5 = r._record_proposal_validated(state5, prop5, now_epoch=FIXED_NOW_BASE)
+state5 = r._record_card_published(state5, cd5, now_epoch=FIXED_NOW_BASE, resolved_task=resolved5)
 beyond = c.validate_response(_resp(cd5, "start", occurred_at_epoch=FIXED_NOW_BASE + 301))
-state5b = c._apply_response(state5, beyond, received_at_epoch=FIXED_NOW_BASE,
+state5b = r._apply_response(state5, beyond, received_at_epoch=FIXED_NOW_BASE,
                              resolved_task=resolved5, policy=KernelPolicy(max_future_skew_seconds=300).reducer_policy())
 check("ii5 beyond skew: accepted", state5b["phase"] == "observing")
 check("ii5 beyond skew: unusable", state5b["revisions"][0]["response"]["occurred_at_epoch_usable"] is False)
