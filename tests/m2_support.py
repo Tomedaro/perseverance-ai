@@ -21,6 +21,13 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
 
 from ai_system import task_initiation_contracts as c
+from ai_system.task_initiation_errors import (
+    KernelBusyError,
+    KernelCorruptionError,
+    KernelNotFoundError,
+    KernelRefusalError,
+    KernelStorageError,
+)
 from ai_system.task_initiation_kernel import (
     KernelPolicy,
     OperationResult,
@@ -29,11 +36,6 @@ from ai_system.task_initiation_kernel import (
     load_resolution_input,
 )
 from ai_system.task_initiation_store import (
-    KernelBusyError,
-    KernelCorruptionError,
-    KernelNotFoundError,
-    KernelRefusalError,
-    KernelStorageError,
     TaskInitiationStore,
 )
 

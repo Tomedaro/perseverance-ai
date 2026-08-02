@@ -16,6 +16,13 @@ from typing import Any, BinaryIO, Mapping, Sequence
 
 from ai_system import task_initiation_codec as codec
 from ai_system import task_initiation_contracts as c
+from ai_system.task_initiation_errors import (
+    KernelBusyError,
+    KernelCorruptionError,
+    KernelNotFoundError,
+    KernelRefusalError,
+    KernelStorageError,
+)
 from ai_system.task_initiation_kernel import (
     KernelPolicy,
     OperationResult,
@@ -23,13 +30,6 @@ from ai_system.task_initiation_kernel import (
     TaskInitiationKernel,
     load_resolution_input,
     wall_clock_epoch,
-)
-from ai_system.task_initiation_private import (
-    KernelBusyError,
-    KernelCorruptionError,
-    KernelNotFoundError,
-    KernelRefusalError,
-    KernelStorageError,
 )
 from ai_system.task_initiation_store import default_state_dir
 

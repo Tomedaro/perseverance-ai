@@ -55,6 +55,7 @@ fast_mode() {
     local production_dir="$PROJECT_ROOT/python/ai_system"
     local tests_dir="$PROJECT_ROOT/tests"
 
+    py_compile_check "$production_dir/task_initiation_errors.py"
     py_compile_check "$production_dir/task_initiation_codec.py"
     py_compile_check "$production_dir/task_initiation_contracts.py"
     py_compile_check "$production_dir/task_initiation_reducer.py"
@@ -63,12 +64,14 @@ fast_mode() {
     py_compile_check "$production_dir/task_initiation_kernel.py"
     py_compile_check "$production_dir/task_initiation_cli.py"
     py_compile_check "$tests_dir/task_initiation_test_support.py"
+    py_compile_check "$tests_dir/task_initiation_errors_smoke.py"
     py_compile_check "$tests_dir/task_initiation_codec_smoke.py"
     py_compile_check "$tests_dir/task_initiation_reducer_smoke.py"
     py_compile_check "$tests_dir/task_initiation_domain_smoke.py"
     py_compile_check "$tests_dir/task_initiation_schema_signature_smoke.py"
     py_compile_check "$tests_dir/task_initiation_dependency_smoke.py"
 
+    run_script_test "$tests_dir/task_initiation_errors_smoke.py"
     run_script_test "$tests_dir/task_initiation_codec_smoke.py"
     run_script_test "$tests_dir/task_initiation_reducer_smoke.py"
     run_script_test "$tests_dir/task_initiation_domain_smoke.py"

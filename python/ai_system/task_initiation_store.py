@@ -24,17 +24,18 @@ from typing import Any, Iterator, Mapping, NamedTuple
 from ai_system import task_initiation_codec as codec
 from ai_system import task_initiation_contracts as c
 from ai_system import task_initiation_reducer as r
+from ai_system.task_initiation_errors import (
+    KernelBusyError,
+    KernelCorruptionError,
+    KernelNotFoundError,
+    KernelRefusalError,
+    KernelStorageError,
+)
 from ai_system import task_initiation_private as p
 
 # ---------------------------------------------------------------------------
-# Error classes (re-exported from task_initiation_private)
+# SQLite error translation
 # ---------------------------------------------------------------------------
-
-KernelNotFoundError = p.KernelNotFoundError
-KernelRefusalError = p.KernelRefusalError
-KernelCorruptionError = p.KernelCorruptionError
-KernelBusyError = p.KernelBusyError
-KernelStorageError = p.KernelStorageError
 
 def _translate_sqlite_error(exc: sqlite3.Error) -> Exception:
     """Map sqlite3 errors to kernel exceptions using error codes where available.

@@ -117,7 +117,7 @@ def test_kernel_state_machine() -> None:
 
         @rule()
         def ingest_stuck(self) -> None:
-            from ai_system.task_initiation_kernel import KernelRefusalError
+            from ai_system.task_initiation_errors import KernelRefusalError
             stuck = {
                 "schema_version": "task_initiation_stuck.v1",
                 "event_id": str(uuid.uuid4()),
@@ -137,7 +137,7 @@ def test_kernel_state_machine() -> None:
         def respond_start(self) -> None:
             if not self.cards:
                 return
-            from ai_system.task_initiation_kernel import KernelRefusalError
+            from ai_system.task_initiation_errors import KernelRefusalError
             card = self.cards[0]
             resp = {
                 "schema_version": "task_initiation_response.v1",
@@ -154,7 +154,7 @@ def test_kernel_state_machine() -> None:
 
         @rule()
         def check_database(self) -> None:
-            from ai_system.task_initiation_kernel import KernelCorruptionError
+            from ai_system.task_initiation_errors import KernelCorruptionError
             try:
                 self.kernel.check_database()
             except KernelCorruptionError:

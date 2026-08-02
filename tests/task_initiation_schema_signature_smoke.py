@@ -21,7 +21,7 @@ from ai_system.task_initiation_store import (
     _normalize_schema_sql, _sql_string_literal,
     _SCHEMA_DDL_STATEMENTS,
 )
-from ai_system.task_initiation_private import KernelCorruptionError
+from ai_system.task_initiation_errors import KernelCorruptionError
 
 PASSED = 0
 FAILED = 0

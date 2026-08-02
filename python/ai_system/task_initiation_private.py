@@ -1,9 +1,10 @@
 """Transitional private types and constants shared by store and kernel.
 
-Owns: error classes, InteractionPolicy, policy serialization helpers,
-private key-set constants, and the ValidatedBundle type.
+Owns: InteractionPolicy, policy serialization helpers, private key-set
+constants, reconstruction helpers, and the ValidatedBundle type.
 
-Imports the public contract layer, pure reducer, and dependency-free codec.
+Imports the dependency-free error taxonomy, public contract layer, pure reducer,
+and dependency-free codec.
 Store and kernel import shared private types and helpers directly from this module.
 Store re-exports remain compatibility aliases for existing internal callers
 during the refactor. Do not grow this module into a generic utility sink:
@@ -25,48 +26,7 @@ from ai_system.task_initiation_codec import (
     strict_json_loads as _strict_json_loads,
 )
 
-# ---------------------------------------------------------------------------
-# Error classes
-# ---------------------------------------------------------------------------
-
-
-class KernelNotFoundError(Exception):
-    """Requested resource (interaction, Card, etc.) is absent."""
-
-    def __init__(self, detail: str) -> None:
-        super().__init__(detail)
-        self.detail = detail
-
-
-class KernelRefusalError(Exception):
-    """Deterministic non-persisted refusal (expired, conflict, invalid)."""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
-
-
-class KernelCorruptionError(Exception):
-    """Persistence is malformed, incompatible, or cross-row inconsistent."""
-
-    def __init__(self, detail: str) -> None:
-        super().__init__(detail)
-        self.detail = detail
-
-
-class KernelBusyError(Exception):
-    """Database locked after the configured timeout."""
-
-    pass
-
-
-class KernelStorageError(Exception):
-    """Permission, I/O, or commit failure."""
-
-    def __init__(self, detail: str) -> None:
-        super().__init__(detail)
-        self.detail = detail
-
+from ai_system import task_initiation_errors as error_types
 
 # ---------------------------------------------------------------------------
 # Private key set constants
@@ -232,11 +192,11 @@ def _interaction_policy_from_json(raw: str) -> InteractionPolicy:
     try:
         data = _strict_json_loads(raw)
     except (json.JSONDecodeError, ValueError) as exc:
-        raise KernelCorruptionError(f"interaction policy: invalid JSON: {exc}")
+        raise error_types.KernelCorruptionError(f"interaction policy: invalid JSON: {exc}")
     if not isinstance(data, dict):
-        raise KernelCorruptionError("interaction policy: not a JSON object")
+        raise error_types.KernelCorruptionError("interaction policy: not a JSON object")
     if data.get("policy_version") != "task_initiation_interaction_policy.v1":
-        raise KernelCorruptionError("interaction policy: unsupported version")
+        raise error_types.KernelCorruptionError("interaction policy: unsupported version")
     expected_keys = frozenset({
         "policy_version", "stuck_ttl_seconds", "max_future_skew_seconds",
         "max_card_revisions", "tiny_start_minutes_cap",
@@ -244,12 +204,12 @@ def _interaction_policy_from_json(raw: str) -> InteractionPolicy:
         "context_ttl_seconds", "card_ttl_seconds",
     })
     if set(data.keys()) != expected_keys:
-        raise KernelCorruptionError("interaction policy: key mismatch")
+        raise error_types.KernelCorruptionError("interaction policy: key mismatch")
     for key in data:
         if key == "policy_version":
             continue
         if isinstance(data[key], bool) or not isinstance(data[key], int):
-            raise KernelCorruptionError(f"interaction policy.{key}: must be int, got {type(data[key]).__name__}")
+            raise error_types.KernelCorruptionError(f"interaction policy.{key}: must be int, got {type(data[key]).__name__}")
     for key, min_val in [
         ("stuck_ttl_seconds", 1), ("max_future_skew_seconds", 0),
         ("max_card_revisions", 1), ("tiny_start_minutes_cap", 1),
@@ -257,7 +217,7 @@ def _interaction_policy_from_json(raw: str) -> InteractionPolicy:
         ("context_ttl_seconds", 1), ("card_ttl_seconds", 1),
     ]:
         if data[key] < min_val:
-            raise KernelCorruptionError(f"interaction policy.{key}: must be >= {min_val}, got {data[key]}")
+            raise error_types.KernelCorruptionError(f"interaction policy.{key}: must be >= {min_val}, got {data[key]}")
     result = InteractionPolicy(
         stuck_ttl_seconds=data["stuck_ttl_seconds"],
         max_future_skew_seconds=data["max_future_skew_seconds"],
@@ -270,7 +230,7 @@ def _interaction_policy_from_json(raw: str) -> InteractionPolicy:
     )
     # Require canonical encoding round-trip
     if raw != result.to_canonical_json():
-        raise KernelCorruptionError("interaction policy: not canonical")
+        raise error_types.KernelCorruptionError("interaction policy: not canonical")
     return result
 
 
@@ -291,20 +251,20 @@ def _make_distinct_resolved_task_for_supersession(
     def _require_valid_string(value: Any, field: str) -> str:
         """Require a non-NUL, non-empty, normalized string; raise KernelCorruptionError."""
         if isinstance(value, bool) or not isinstance(value, str):
-            raise KernelCorruptionError(
+            raise error_types.KernelCorruptionError(
                 f"_make_distinct_resolved_task_for_supersession: {field} must be a string, "
                 f"got {type(value).__name__}"
             )
         if "\x00" in value:
-            raise KernelCorruptionError(
+            raise error_types.KernelCorruptionError(
                 f"_make_distinct_resolved_task_for_supersession: {field} contains NUL"
             )
         if c._normalize_text(value) != value or not value:
-            raise KernelCorruptionError(
+            raise error_types.KernelCorruptionError(
                 f"_make_distinct_resolved_task_for_supersession: {field} is not normalized or empty"
             )
         if len(value) > 500:
-            raise KernelCorruptionError(
+            raise error_types.KernelCorruptionError(
                 f"_make_distinct_resolved_task_for_supersession: {field} exceeds 500 chars"
             )
         return value
@@ -312,7 +272,7 @@ def _make_distinct_resolved_task_for_supersession(
     task = copy.deepcopy(dict(original))
     source = task.get("source")
     if source not in _RESOLVED_TASK_VARIANTS:
-        raise KernelCorruptionError(
+        raise error_types.KernelCorruptionError(
             f"_make_distinct_resolved_task_for_supersession: unknown source {source!r}"
         )
 
@@ -327,7 +287,7 @@ def _make_distinct_resolved_task_for_supersession(
             parts.append(f"extra: {sorted(extra)}")
         if missing:
             parts.append(f"missing: {sorted(missing)}")
-        raise KernelCorruptionError(
+        raise error_types.KernelCorruptionError(
             f"_make_distinct_resolved_task_for_supersession: key mismatch for {source}: "
             + "; ".join(parts)
         )
@@ -339,7 +299,7 @@ def _make_distinct_resolved_task_for_supersession(
         _require_valid_string(task.get("label"), "label")
         old_rev = task.get("source_revision")
         if not isinstance(old_rev, str) or len(old_rev) != 64 or not all(c in "0123456789abcdef" for c in old_rev):
-            raise KernelCorruptionError(
+            raise error_types.KernelCorruptionError(
                 f"_make_distinct_resolved_task_for_supersession: invalid source_revision {old_rev!r}"
             )
         # XOR the first byte of the hex revision with 0xff to produce a different valid sha256
@@ -358,13 +318,13 @@ def _make_distinct_resolved_task_for_supersession(
         old_label = task["label"]
         task["label"] = ("b" if old_label[0] == "a" else "a") + old_label[1:]
     else:
-        raise KernelCorruptionError(
+        raise error_types.KernelCorruptionError(
             f"_make_distinct_resolved_task_for_supersession: unsupported source {source!r}"
         )
 
     new_fp = r.task_fingerprint(task)
     if new_fp == original_fp:
-        raise KernelCorruptionError(
+        raise error_types.KernelCorruptionError(
             f"_make_distinct_resolved_task_for_supersession: fingerprint unchanged "
             f"for source {source}"
         )

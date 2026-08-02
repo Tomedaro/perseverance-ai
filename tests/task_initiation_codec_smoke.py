@@ -14,6 +14,10 @@ import task_initiation_test_support as support
 check = support.check
 
 
+def verify(condition: bool, description: str) -> None:
+    support.check(description, condition)
+
+
 def _raises(
     exc_type: type[BaseException],
     fn: Callable[..., Any],
@@ -38,28 +42,28 @@ def _raises(
 print("=== canonical byte representation ===")
 simple = {"b": 2, "a": 1}
 simple_bytes = b'{"a":1,"b":2}'
-check(codec.canonical_json(simple) == simple_bytes, "sorts keys and removes whitespace")
-check(
+verify(codec.canonical_json(simple) == simple_bytes, "sorts keys and removes whitespace")
+verify(
     codec.canonical_json({"a": 1, "b": 2}) == codec.canonical_json(simple),
     "mapping insertion order does not affect bytes",
 )
-check(
+verify(
     codec.payload_sha256(simple)
     == "43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777",
     "payload hash is stable for canonical fixture",
 )
-check(
+verify(
     codec.sha256_hex(simple_bytes) == hashlib.sha256(simple_bytes).hexdigest(),
     "sha256_hex matches hashlib",
 )
 
 unicode_fixture = {"é": "雪", "a": [True, None, 1.5]}
 unicode_bytes = b'{"a":[true,null,1.5],"\\u00e9":"\\u96ea"}'
-check(
+verify(
     codec.canonical_json(unicode_fixture) == unicode_bytes,
     "preserves the existing ASCII-escaped Unicode representation",
 )
-check(
+verify(
     codec.payload_sha256(unicode_fixture)
     == "913ba8dca096baa062b0413c5e1f21920c08c3d6fdfcf218139e271ff5feb38e",
     "Unicode fixture hash is stable",
@@ -70,16 +74,16 @@ for nonfinite in (float("nan"), float("inf"), float("-inf")):
 
 
 print("=== strict decoding ===")
-check(codec.strict_json_loads(simple_bytes) == simple, "decodes canonical bytes")
-check(codec.strict_json_loads('{"a":1}') == {"a": 1}, "decodes text input")
-check(
+verify(codec.strict_json_loads(simple_bytes) == simple, "decodes canonical bytes")
+verify(codec.strict_json_loads('{"a":1}') == {"a": 1}, "decodes text input")
+verify(
     codec.strict_json_loads('{"outer":{"a":1},"items":[1,2]}')
     == {"outer": {"a": 1}, "items": [1, 2]},
     "decodes nested structures",
 )
 
 duplicate = _raises(ValueError, codec.strict_json_loads, '{"a":1,"a":2}')
-check(
+verify(
     duplicate is not None and "duplicate object key" in str(duplicate),
     "duplicate-key error remains descriptive",
 )
@@ -88,18 +92,18 @@ nested_duplicate = _raises(
     codec.strict_json_loads,
     '{"outer":{"a":1,"a":2}}',
 )
-check(
+verify(
     nested_duplicate is not None and "duplicate object key" in str(nested_duplicate),
     "nested duplicate keys are rejected",
 )
 for constant in ("NaN", "Infinity", "-Infinity"):
     exc = _raises(ValueError, codec.strict_json_loads, f'{{"value":{constant}}}')
-    check(
+    verify(
         exc is not None and "non-finite JSON constant rejected" in str(exc),
         f"{constant} rejection remains classified",
     )
 overflow = _raises(ValueError, codec.strict_json_loads, '{"value":1e400}')
-check(
+verify(
     overflow is not None and "non-finite float rejected" in str(overflow),
     "overflowing finite syntax is rejected after float conversion",
 )
@@ -117,8 +121,8 @@ expected_policy = (
     '"start_countdown_seconds_cap":600,"stuck_ttl_seconds":7200,'
     '"tiny_start_minutes_cap":10}'
 )
-check(policy.to_canonical_json() == expected_policy, "default policy bytes remain stable")
-check(
+verify(policy.to_canonical_json() == expected_policy, "default policy bytes remain stable")
+verify(
     private._interaction_policy_from_json(expected_policy).to_canonical_json()
     == expected_policy,
     "policy decode/re-encode remains byte-stable",
@@ -134,7 +138,7 @@ custom_policy = private.InteractionPolicy(
     card_ttl_seconds=90,
 )
 custom_json = custom_policy.to_canonical_json()
-check(
+verify(
     custom_json == codec.canonical_json(json.loads(custom_json)).decode("utf-8"),
     "custom policy uses the shared canonical representation",
 )

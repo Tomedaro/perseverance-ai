@@ -37,10 +37,11 @@ This is the high-level current module map. Detailed review evidence belongs in `
 | `recovery_targets.py` | Recovery target registry/lookup. | Pure configuration helper |
 | `recovery_proposals.py` | Builds deterministic recovery proposal/reasoning records. | Draft/propose |
 | `proposal_gate.py` | Deterministic gate for recovery proposal actions. | Validation only |
+| `task_initiation_errors.py` | Dependency-free expected-failure taxonomy shared by persistence, kernel, and adapters. | Pure error types; no lifecycle dependency |
 | `task_initiation_codec.py` | Strict JSON decoding plus the internal canonical JSON/hash representation used for task-initiation persistence, replay, and integrity. It does not define the public wire format. | Pure representation helper |
 | `task_initiation_contracts.py` | Five stable boundary validators plus the provisional Card Receipt validator. It does not re-export reducer operations. | Pure boundary validation |
 | `task_initiation_reducer.py` | Task resolution/fingerprinting and deterministic private aggregate lifecycle transitions. | Pure lifecycle; no I/O or runtime ownership |
-| `task_initiation_private.py` | Internal errors, persisted interaction policy, aggregate-shape metadata, and compatibility aliases shared by kernel/store boundaries. Transitional internal ownership; do not use as a generic utility sink. | Private internal types/helpers |
+| `task_initiation_private.py` | Persisted interaction policy, aggregate-shape metadata, reconstruction helpers, and private compatibility types shared by kernel/store boundaries. Transitional internal ownership; do not use as a generic utility sink. | Private internal types/helpers |
 | `task_initiation_store.py` | Private XDG-local SQLite aggregate, replay-result, and Card-routing persistence. | Local private state; no public schema. |
 | `task_initiation_kernel.py` | Synchronous deterministic no-model task-initiation lifecycle and reconciliation owner. | Lifecycle/state only; no execution. |
 | `task_initiation_cli.py` | Local JSON test and diagnostic harness for the task-initiation kernel. | Explicit local input/diagnostics. |

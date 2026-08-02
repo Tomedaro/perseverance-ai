@@ -1,9 +1,9 @@
 """Dependency-boundary checks for task-initiation implementation modules.
 
 This test protects ownership boundaries introduced by the maintainability
-refactor: codec functions, reducer transitions, and shared private types must be
-imported from their actual owners rather than indirectly through contracts or
-the SQLite store. Reducer operations must not be re-exported through the contracts module.
+refactor: codec functions, reducer transitions, error classes, and shared
+private types must be imported from their actual owners rather than indirectly
+through contracts or the SQLite store. Reducer operations must not be re-exported through the contracts module.
 """
 
 from __future__ import annotations
@@ -15,25 +15,31 @@ from ai_system import task_initiation_cli as cli
 from ai_system import task_initiation_codec as codec
 from ai_system import task_initiation_contracts as contracts
 from ai_system import task_initiation_kernel as kernel
+from ai_system import task_initiation_errors as errors
 from ai_system import task_initiation_private as private
 from ai_system import task_initiation_reducer as reducer
 from ai_system import task_initiation_store as store
 
 import task_initiation_test_support as support
 
-check = support.check
+
+def verify(condition: bool, description: str) -> None:
+    support.check(description, condition)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 PRIVATE_OWNED_NAMES = frozenset({
     "InteractionPolicy",
+    "ValidatedBundle",
+    "_interaction_policy_from_json",
+    "_interaction_policy_to_json",
+})
+
+ERROR_OWNED_NAMES = frozenset({
     "KernelBusyError",
     "KernelCorruptionError",
     "KernelNotFoundError",
     "KernelRefusalError",
     "KernelStorageError",
-    "ValidatedBundle",
-    "_interaction_policy_from_json",
-    "_interaction_policy_to_json",
 })
 
 
@@ -103,8 +109,8 @@ def _attribute_names(path: Path, owner: str) -> set[str]:
     }
 
 
-print("=== direct private ownership ===")
 codec_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_codec.py"
+errors_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_errors.py"
 contracts_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_contracts.py"
 private_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_private.py"
 reducer_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_reducer.py"
@@ -112,41 +118,70 @@ store_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_store.py"
 kernel_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_kernel.py"
 cli_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_cli.py"
 
+
+print("=== direct error ownership ===")
+errors_tree = ast.parse(errors_path.read_text(encoding="utf-8"), filename=str(errors_path))
+verify(
+    not any(
+        (
+            isinstance(node, ast.Import)
+            and any(alias.name == "ai_system" or alias.name.startswith("ai_system.") for alias in node.names)
+        )
+        or (
+            isinstance(node, ast.ImportFrom)
+            and node.module is not None
+            and (node.module == "ai_system" or node.module.startswith("ai_system."))
+        )
+        for node in ast.walk(errors_tree)
+    ),
+    "errors module has no ai_system dependency",
+)
+for path in (private_path, store_path, kernel_path, cli_path):
+    if path == private_path:
+        verify(
+            _imports_module_as(path, "ai_system", "task_initiation_errors", "error_types"),
+            "private imports the error module directly as error_types",
+        )
+    else:
+        imported = _imports_from(path, "ai_system.task_initiation_errors")
+        verify(ERROR_OWNED_NAMES <= imported, f"{path.name} imports required errors directly")
+    verify(ERROR_OWNED_NAMES.isdisjoint(_imports_from(path, "ai_system.task_initiation_private")),
+           f"{path.name} does not reach errors through private")
+    verify(ERROR_OWNED_NAMES.isdisjoint(_imports_from(path, "ai_system.task_initiation_store")),
+           f"{path.name} does not reach errors through store")
+
+print("=== test error imports target the owner ===")
+for path in (
+    PROJECT_ROOT / "tests" / "m2_support.py",
+    PROJECT_ROOT / "tests" / "task_initiation_acceptance_smoke.py",
+    PROJECT_ROOT / "tests" / "task_initiation_integrity_smoke.py",
+    PROJECT_ROOT / "tests" / "task_initiation_kernel_smoke.py",
+    PROJECT_ROOT / "tests" / "task_initiation_schema_signature_smoke.py",
+    PROJECT_ROOT / "tests" / "task_initiation_state_machine_structure_smoke.py",
+):
+    source = path.read_text(encoding="utf-8")
+    verify(
+        "task_initiation_private import Kernel" not in source
+        and "task_initiation_store import Kernel" not in source,
+        f"{path.name} does not import errors through private/store",
+    )
+
+print("=== direct private ownership ===")
 kernel_private = _imports_from(kernel_path, "ai_system.task_initiation_private")
 kernel_store = _imports_from(kernel_path, "ai_system.task_initiation_store")
-cli_private = _imports_from(cli_path, "ai_system.task_initiation_private")
 cli_store = _imports_from(cli_path, "ai_system.task_initiation_store")
-
-check(
-    PRIVATE_OWNED_NAMES <= kernel_private,
-    "kernel imports all shared private-owned names from task_initiation_private",
-)
-check(
-    PRIVATE_OWNED_NAMES.isdisjoint(kernel_store),
-    "kernel does not import private-owned names through task_initiation_store",
-)
-check(
-    {
-        "KernelBusyError",
-        "KernelCorruptionError",
-        "KernelNotFoundError",
-        "KernelRefusalError",
-        "KernelStorageError",
-    } <= cli_private,
-    "CLI imports shared error classes from task_initiation_private",
-)
-check(
-    PRIVATE_OWNED_NAMES.isdisjoint(cli_store),
-    "CLI does not import private-owned names through task_initiation_store",
-)
-check(
-    cli_store == {"default_state_dir"},
-    "CLI imports only the store-owned default_state_dir from task_initiation_store",
-)
+verify(PRIVATE_OWNED_NAMES <= kernel_private,
+      "kernel imports all shared private-owned names from task_initiation_private")
+verify(PRIVATE_OWNED_NAMES.isdisjoint(kernel_store),
+      "kernel does not import private-owned names through task_initiation_store")
+verify(PRIVATE_OWNED_NAMES.isdisjoint(cli_store),
+      "CLI does not import private-owned names through task_initiation_store")
+verify(cli_store == {"default_state_dir"},
+      "CLI imports only the store-owned default_state_dir from task_initiation_store")
 
 print("=== direct codec ownership ===")
 codec_tree = ast.parse(codec_path.read_text(encoding="utf-8"), filename=str(codec_path))
-check(
+verify(
     not any(
         (
             isinstance(node, ast.Import)
@@ -163,11 +198,11 @@ check(
 )
 
 for path in (store_path, kernel_path, cli_path):
-    check(
+    verify(
         _imports_module_as(path, "ai_system", "task_initiation_codec", "codec"),
         f"{path.name} imports task_initiation_codec directly",
     )
-    check(
+    verify(
         set(CODEC_COMPAT_ALIASES).isdisjoint(_attribute_names(path, "c")),
         f"{path.name} does not reach codec helpers through contracts",
     )
@@ -178,7 +213,7 @@ for path in (contracts_path, private_path):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
-    check(
+    verify(
         set(CODEC_COMPAT_ALIASES).isdisjoint(defined),
         f"{path.name} defines no duplicate codec implementation",
     )
@@ -190,7 +225,7 @@ reducer_import_modules = {
     for node in ast.walk(reducer_tree)
     if isinstance(node, ast.ImportFrom) and node.module is not None
 }
-check(
+verify(
     not any(
         module in {
             "ai_system.task_initiation_private",
@@ -204,11 +239,11 @@ check(
 )
 
 for path in (private_path, store_path, kernel_path):
-    check(
+    verify(
         _imports_module_as(path, "ai_system", "task_initiation_reducer", "r"),
         f"{path.name} imports task_initiation_reducer directly",
     )
-    check(
+    verify(
         REDUCER_OWNED_NAMES.isdisjoint(_attribute_names(path, "c")),
         f"{path.name} does not reach reducer operations through contracts",
     )
@@ -218,11 +253,11 @@ for path, alias in (
     (PROJECT_ROOT / "tests" / "task_initiation_integrity_smoke.py", "r"),
     (PROJECT_ROOT / "tests" / "task_initiation_kernel_smoke.py", "reducer"),
 ):
-    check(
+    verify(
         REDUCER_OWNED_NAMES.isdisjoint(_attribute_names(path, "c")),
         f"{path.name} does not exercise reducer operations through contracts",
     )
-    check(
+    verify(
         _imports_module_as(path, "ai_system", "task_initiation_reducer", alias),
         f"{path.name} imports task_initiation_reducer as {alias}",
     )
@@ -232,15 +267,15 @@ contract_defined_functions = {
     for node in ast.walk(ast.parse(contracts_path.read_text(encoding="utf-8"), filename=str(contracts_path)))
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
 }
-check(
+verify(
     REDUCER_OWNED_NAMES.isdisjoint(contract_defined_functions),
     "contracts defines no duplicate reducer implementation",
 )
-check(
+verify(
     REDUCER_OWNED_NAMES <= set(reducer.__dict__),
     "reducer module owns the complete transition surface",
 )
-check(
+verify(
     "__getattr__" not in contract_defined_functions,
     "contracts has no dynamic reducer compatibility export hook",
 )
@@ -248,38 +283,30 @@ check(
 print("=== runtime identity and compatibility aliases ===")
 for module, label in ((contracts, "contracts"), (private, "private")):
     for compatibility_name, owner_name in CODEC_COMPAT_ALIASES.items():
-        check(
+        verify(
             getattr(module, compatibility_name) is getattr(codec, owner_name),
             f"{label}.{compatibility_name} aliases codec.{owner_name}",
         )
-check(store._sha256 is codec.sha256_hex, "store._sha256 remains a codec compatibility alias")
+verify(store._sha256 is codec.sha256_hex, "store._sha256 remains a codec compatibility alias")
 
 for name in sorted(REDUCER_OWNED_NAMES):
-    check(
+    verify(
         not hasattr(contracts, name),
         f"contracts does not expose reducer-owned {name}",
     )
 
 for name in sorted(PRIVATE_OWNED_NAMES):
-    check(
+    verify(
         getattr(kernel, name) is getattr(private, name),
         f"kernel.{name} preserves identity with private owner",
     )
-    check(
-        getattr(store, name) is getattr(private, name),
-        f"store.{name} remains a compatibility alias",
-    )
 
-for name in (
-    "KernelBusyError",
-    "KernelCorruptionError",
-    "KernelNotFoundError",
-    "KernelRefusalError",
-    "KernelStorageError",
-):
-    check(
-        getattr(cli, name) is getattr(private, name),
-        f"cli.{name} preserves identity with private owner",
-    )
+for name in sorted(ERROR_OWNED_NAMES):
+    verify(not hasattr(private, name), f"private does not re-export error-owned {name}")
+    for module, label in ((kernel, "kernel"), (store, "store"), (cli, "cli")):
+        verify(
+            getattr(module, name) is getattr(errors, name),
+            f"{label}.{name} preserves identity with errors owner",
+        )
 
 support.finish("dependency_smoke")

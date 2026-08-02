@@ -28,14 +28,16 @@ from typing import Any, Callable, Mapping
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
 
 from ai_system import task_initiation_contracts as c
-from ai_system import task_initiation_reducer as reducer
-from ai_system.task_initiation_kernel import (
+from ai_system.task_initiation_errors import (
     KernelBusyError,
     KernelCorruptionError,
     KernelNotFoundError,
-    KernelPolicy,
     KernelRefusalError,
     KernelStorageError,
+)
+from ai_system import task_initiation_reducer as reducer
+from ai_system.task_initiation_kernel import (
+    KernelPolicy,
     ResolutionInput,
     TaskInitiationKernel,
     build_placeholder_preparation,
@@ -555,7 +557,8 @@ _child_code = (
     "import sys, os, json, time\n"
     "from pathlib import Path\n"
     f"sys.path.insert(0, {py_path!r})\n"
-    "from ai_system.task_initiation_kernel import TaskInitiationKernel, KernelRefusalError\n"
+    "from ai_system.task_initiation_kernel import TaskInitiationKernel\n"
+    "from ai_system.task_initiation_errors import KernelRefusalError\n"
     "sd = sys.argv[1]\n"
     "gate_dir = sys.argv[2]\n"
     "child = sys.argv[3]\n"
@@ -2435,7 +2438,8 @@ check("27.8 former active-session failure no longer occurs", r27_1.result["statu
 check("27.8 former fallback failure no longer occurs", r27_3.result["status"] == "superseded")
 
 # --- Test 9: helper source coverage ---
-from ai_system.task_initiation_private import _make_distinct_resolved_task_for_supersession, KernelCorruptionError as _KCE27
+from ai_system.task_initiation_private import _make_distinct_resolved_task_for_supersession
+from ai_system.task_initiation_errors import KernelCorruptionError as _KCE27
 # 9a: explicit_task_ref
 _t9a = {"source":"explicit_task_ref","task_ref":"Tasks/x.md","label":"X","source_revision":"a"*64}
 _d9a = _make_distinct_resolved_task_for_supersession(_t9a)

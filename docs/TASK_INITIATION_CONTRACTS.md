@@ -12,6 +12,8 @@ No service, database, directory, or card projection is created in this milestone
 
 `task_initiation_contracts` does not expose reducer-owned operations. All lifecycle callers and tests import `task_initiation_reducer` directly, so monkeypatching and dependency inspection target the authoritative owner.
 
+`task_initiation_errors.py` owns the expected failure taxonomy without importing contracts, reducer, storage, or orchestration modules. This keeps lower-level schema and persistence code from depending on lifecycle machinery while preserving exact exception identities across store, kernel, CLI, and tests.
+
 ## Internal canonical representation
 
 `task_initiation_codec.py` owns strict JSON decoding and the project-specific canonical JSON bytes used internally for idempotency hashes, persistence, replay comparison, and integrity checking. This does **not** require Tasker or another transport to submit canonically formatted JSON: semantically equivalent input with different whitespace or key order is valid before contract normalization.

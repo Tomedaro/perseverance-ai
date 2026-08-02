@@ -22,13 +22,15 @@ from typing import Any, Callable, Mapping
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
 
 from ai_system import task_initiation_contracts as c
-from ai_system.task_initiation_kernel import (
-    InteractionPolicy,
+from ai_system.task_initiation_errors import (
     KernelCorruptionError,
     KernelNotFoundError,
-    KernelPolicy,
     KernelRefusalError,
     KernelStorageError,
+)
+from ai_system.task_initiation_kernel import (
+    InteractionPolicy,
+    KernelPolicy,
     ResolutionInput,
     TaskInitiationKernel,
     load_resolution_input,

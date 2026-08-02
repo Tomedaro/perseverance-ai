@@ -23,13 +23,15 @@ from typing import Any, Callable, Mapping
 from ai_system import task_initiation_codec as codec
 from ai_system import task_initiation_contracts as c
 from ai_system import task_initiation_reducer as r
-from ai_system.task_initiation_private import (
-    InteractionPolicy,
+from ai_system.task_initiation_errors import (
     KernelBusyError,
     KernelCorruptionError,
     KernelNotFoundError,
     KernelRefusalError,
     KernelStorageError,
+)
+from ai_system.task_initiation_private import (
+    InteractionPolicy,
     ValidatedBundle,
     _interaction_policy_from_json,
     _interaction_policy_to_json,
