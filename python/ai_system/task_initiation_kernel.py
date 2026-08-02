@@ -22,6 +22,7 @@ from typing import Any, Callable, Mapping
 
 from ai_system import task_initiation_codec as codec
 from ai_system import task_initiation_contracts as c
+from ai_system import task_initiation_reducer as r
 from ai_system.task_initiation_private import (
     InteractionPolicy,
     KernelBusyError,
@@ -374,24 +375,24 @@ class TaskInitiationKernel:
                         return OperationResult(result=bundle.validated_result, replay=True)
                     raise KernelRefusalError(f"idempotency_conflict: {event_id}")
                 now = self._clock()
-                state = c._new_interaction(validated, received_at_epoch=now, policy=self._policy.reducer_policy())
+                state = r._new_interaction(validated, received_at_epoch=now, policy=self._policy.reducer_policy())
                 lookup = _build_resolution_lookup(resolution)
                 session = _get_resolution_session(resolution)
-                resolved = c.resolve_task(validated, session=session, lookup=lookup)
-                state = c._attach_resolved_task(state, resolved, now_epoch=now)
+                resolved = r.resolve_task(validated, session=session, lookup=lookup)
+                state = r._attach_resolved_task(state, resolved, now_epoch=now)
                 iid = str(self._id_factory())
                 ctx_id = str(self._id_factory())
                 cd_id = str(self._id_factory())
-                fp = c.task_fingerprint(resolved)
+                fp = r.task_fingerprint(resolved)
                 ctx, prop, cd = build_placeholder_preparation(
                     resolved_task=resolved, interaction_id=iid, revision=1,
                     task_fingerprint=fp, now_epoch=now, context_id=ctx_id, card_id=cd_id,
                     followup=None, policy=self._policy,
                 )
                 rp = self._policy.reducer_policy()
-                state = c._record_context_prepared(state, ctx, resolved, now_epoch=now, policy=rp)
-                state = c._record_proposal_validated(state, prop, now_epoch=now, policy=rp)
-                state = c._record_card_published(state, cd, now_epoch=now, resolved_task=resolved, policy=rp)
+                state = r._record_context_prepared(state, ctx, resolved, now_epoch=now, policy=rp)
+                state = r._record_proposal_validated(state, prop, now_epoch=now, policy=rp)
+                state = r._record_card_published(state, cd, now_epoch=now, resolved_task=resolved, policy=rp)
                 aj = _agg_to_db(state)
                 dl = cd.get("expires_at_epoch")
                 policy_json = _interaction_policy_to_json(
@@ -455,7 +456,7 @@ class TaskInitiationKernel:
                 persisted_policy = persisted_policy_ip.reducer_policy()
                 now = self._clock()
                 eff = max(now, int_row["last_observed_at_epoch"])
-                state = c._advance_time(aggregate, now_epoch=eff, policy=persisted_policy)
+                state = r._advance_time(aggregate, now_epoch=eff, policy=persisted_policy)
                 post_commit_refusal: KernelRefusalError | None = None
                 # --- deadline check ---
                 if state.get("terminal_status") is not None:
@@ -483,8 +484,8 @@ class TaskInitiationKernel:
                     # --- resolve and apply ---
                     lookup = _build_resolution_lookup(resolution)
                     session = _get_resolution_session(resolution)
-                    resolved = c.resolve_task(stuck_payload, session=session, lookup=lookup)
-                    state = c._apply_response(state, validated, received_at_epoch=eff, resolved_task=resolved, policy=persisted_policy)
+                    resolved = r.resolve_task(stuck_payload, session=session, lookup=lookup)
+                    state = r._apply_response(state, validated, received_at_epoch=eff, resolved_task=resolved, policy=persisted_policy)
                     iid = state["interaction_id"]
                     # --- build result ---
                     next_card: dict[str, Any] | None = None
@@ -513,9 +514,9 @@ class TaskInitiationKernel:
                             task_fingerprint=fp, now_epoch=eff, context_id=nctx, card_id=ncd,
                             followup=followup, policy=KernelPolicy(**persisted_policy),
                         )
-                        state = c._record_context_prepared(state, ctx2, resolved, now_epoch=eff, policy=persisted_policy)
-                        state = c._record_proposal_validated(state, prop2, now_epoch=eff, policy=persisted_policy)
-                        state = c._record_card_published(state, cd2, now_epoch=eff, resolved_task=resolved, policy=persisted_policy)
+                        state = r._record_context_prepared(state, ctx2, resolved, now_epoch=eff, policy=persisted_policy)
+                        state = r._record_proposal_validated(state, prop2, now_epoch=eff, policy=persisted_policy)
+                        state = r._record_card_published(state, cd2, now_epoch=eff, resolved_task=resolved, policy=persisted_policy)
                         next_card = cd2
                     # --- persist state and next card before building result ---
                     self._persist_state(conn, state, event_id, eff)
@@ -644,7 +645,7 @@ class TaskInitiationKernel:
                 for row, aggregate in active_owners:
                     eff = max(now, row["last_observed_at_epoch"])
                     persisted_policy = self._load_interaction_policy(conn, row["event_id"])
-                    ns = c._advance_time(aggregate, now_epoch=eff, policy=persisted_policy)
+                    ns = r._advance_time(aggregate, now_epoch=eff, policy=persisted_policy)
                     if ns["state_version"] != aggregate["state_version"]:
                         changed += 1
                         nt = ns.get("terminal_status")

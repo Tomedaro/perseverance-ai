@@ -28,6 +28,7 @@ from typing import Any, Callable, Mapping
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
 
 from ai_system import task_initiation_contracts as c
+from ai_system import task_initiation_reducer as reducer
 from ai_system.task_initiation_kernel import (
     KernelBusyError,
     KernelCorruptionError,
@@ -766,8 +767,8 @@ k16_1 = _mk_kernel(sd16_1)
 k16_1.initialize()
 res16_1 = _make_res_tasks(sd16_1, {"Tasks/f1.md": {"label": "F1", "revision": _REV_FIXTURE}})
 before = _capture_state(k16_1._store)
-_orig_new_interaction = c._new_interaction
-c._new_interaction = _inject_after(_orig_new_interaction, "stuck-fault-1")
+_orig_new_interaction = reducer._new_interaction
+reducer._new_interaction = _inject_after(_orig_new_interaction, "stuck-fault-1")
 try:
     try:
         k16_1.ingest_stuck(_stuck(event_id=str(uuid.uuid4())), resolution=res16_1)
@@ -775,7 +776,7 @@ try:
     except RuntimeError:
         check("stuck fault 1: RuntimeError raised", True)
 finally:
-    c._new_interaction = _orig_new_interaction
+    reducer._new_interaction = _orig_new_interaction
 _assert_state_unchanged(k16_1._store, before, "stuck fault 1")
 
 # Stuck point 2: after _attach_resolved_task
@@ -784,8 +785,8 @@ k16_2 = _mk_kernel(sd16_2)
 k16_2.initialize()
 res16_2 = _make_res_tasks(sd16_2, {"Tasks/f2.md": {"label": "F2", "revision": _REV_FIXTURE}})
 before = _capture_state(k16_2._store)
-_orig_attach = c._attach_resolved_task
-c._attach_resolved_task = _inject_after(_orig_attach, "stuck-fault-2")
+_orig_attach = reducer._attach_resolved_task
+reducer._attach_resolved_task = _inject_after(_orig_attach, "stuck-fault-2")
 try:
     try:
         k16_2.ingest_stuck(_stuck(event_id=str(uuid.uuid4())), resolution=res16_2)
@@ -793,7 +794,7 @@ try:
     except RuntimeError:
         check("stuck fault 2: RuntimeError raised", True)
 finally:
-    c._attach_resolved_task = _orig_attach
+    reducer._attach_resolved_task = _orig_attach
 _assert_state_unchanged(k16_2._store, before, "stuck fault 2")
 
 # Stuck point 3: after Context preparation (build_placeholder_preparation)
@@ -821,8 +822,8 @@ k16_4 = _mk_kernel(sd16_4)
 k16_4.initialize()
 res16_4 = _make_res_tasks(sd16_4, {"Tasks/f4.md": {"label": "F4", "revision": _REV_FIXTURE}})
 before = _capture_state(k16_4._store)
-_orig_rpv = c._record_proposal_validated
-c._record_proposal_validated = _inject_after(_orig_rpv, "stuck-fault-4")
+_orig_rpv = reducer._record_proposal_validated
+reducer._record_proposal_validated = _inject_after(_orig_rpv, "stuck-fault-4")
 try:
     try:
         k16_4.ingest_stuck(_stuck(event_id=str(uuid.uuid4())), resolution=res16_4)
@@ -830,7 +831,7 @@ try:
     except RuntimeError:
         check("stuck fault 4: RuntimeError raised", True)
 finally:
-    c._record_proposal_validated = _orig_rpv
+    reducer._record_proposal_validated = _orig_rpv
 _assert_state_unchanged(k16_4._store, before, "stuck fault 4")
 
 # Stuck point 5: after _record_card_published
@@ -839,8 +840,8 @@ k16_5 = _mk_kernel(sd16_5)
 k16_5.initialize()
 res16_5 = _make_res_tasks(sd16_5, {"Tasks/f5.md": {"label": "F5", "revision": _REV_FIXTURE}})
 before = _capture_state(k16_5._store)
-_orig_rcp = c._record_card_published
-c._record_card_published = _inject_after(_orig_rcp, "stuck-fault-5")
+_orig_rcp = reducer._record_card_published
+reducer._record_card_published = _inject_after(_orig_rcp, "stuck-fault-5")
 try:
     try:
         k16_5.ingest_stuck(_stuck(event_id=str(uuid.uuid4())), resolution=res16_5)
@@ -848,7 +849,7 @@ try:
     except RuntimeError:
         check("stuck fault 5: RuntimeError raised", True)
 finally:
-    c._record_card_published = _orig_rcp
+    reducer._record_card_published = _orig_rcp
 _assert_state_unchanged(k16_5._store, before, "stuck fault 5")
 
 # Stuck point 6: before interaction INSERT
@@ -939,8 +940,8 @@ res_r1 = _make_res_tasks(sd16_r1, {"Tasks/r1.md": {"label": "R1", "revision": _R
 op_r1 = k16_r1.ingest_stuck(_stuck(), resolution=res_r1)
 crd_r1 = op_r1.result["card"]
 before = _capture_state(k16_r1._store)
-_orig_apply_resp = c._apply_response
-c._apply_response = _inject_after(_orig_apply_resp, "response-fault-1")
+_orig_apply_resp = reducer._apply_response
+reducer._apply_response = _inject_after(_orig_apply_resp, "response-fault-1")
 try:
     try:
         k16_r1.respond(_resp(crd_r1, "shrink"), resolution=res_r1)
@@ -948,7 +949,7 @@ try:
     except RuntimeError:
         check("response fault 1: RuntimeError raised", True)
 finally:
-    c._apply_response = _orig_apply_resp
+    reducer._apply_response = _orig_apply_resp
 _assert_state_unchanged(k16_r1._store, before, "response fault 1")
 
 # Response point 2: after next Context preparation (_record_context_prepared in preparing branch)
@@ -959,8 +960,8 @@ res_r2 = _make_res_tasks(sd16_r2, {"Tasks/r2.md": {"label": "R2", "revision": _R
 op_r2 = k16_r2.ingest_stuck(_stuck(), resolution=res_r2)
 crd_r2 = op_r2.result["card"]
 before = _capture_state(k16_r2._store)
-_orig_rcp2 = c._record_context_prepared
-c._record_context_prepared = _inject_after(_orig_rcp2, "response-fault-2")
+_orig_rcp2 = reducer._record_context_prepared
+reducer._record_context_prepared = _inject_after(_orig_rcp2, "response-fault-2")
 try:
     try:
         k16_r2.respond(_resp(crd_r2, "shrink"), resolution=res_r2)
@@ -968,7 +969,7 @@ try:
     except RuntimeError:
         check("response fault 2: RuntimeError raised", True)
 finally:
-    c._record_context_prepared = _orig_rcp2
+    reducer._record_context_prepared = _orig_rcp2
 _assert_state_unchanged(k16_r2._store, before, "response fault 2")
 
 # Response point 3: after next Card publication (_record_card_published in preparing branch)
@@ -979,8 +980,8 @@ res_r3 = _make_res_tasks(sd16_r3, {"Tasks/r3.md": {"label": "R3", "revision": _R
 op_r3 = k16_r3.ingest_stuck(_stuck(), resolution=res_r3)
 crd_r3 = op_r3.result["card"]
 before = _capture_state(k16_r3._store)
-_orig_rcp3 = c._record_card_published
-c._record_card_published = _inject_after(_orig_rcp3, "response-fault-3")
+_orig_rcp3 = reducer._record_card_published
+reducer._record_card_published = _inject_after(_orig_rcp3, "response-fault-3")
 try:
     try:
         k16_r3.respond(_resp(crd_r3, "shrink"), resolution=res_r3)
@@ -988,7 +989,7 @@ try:
     except RuntimeError:
         check("response fault 3: RuntimeError raised", True)
 finally:
-    c._record_card_published = _orig_rcp3
+    reducer._record_card_published = _orig_rcp3
 _assert_state_unchanged(k16_r3._store, before, "response fault 3")
 
 # Response point 4: before aggregate UPDATE

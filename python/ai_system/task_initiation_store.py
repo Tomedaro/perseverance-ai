@@ -23,6 +23,7 @@ from typing import Any, Iterator, Mapping, NamedTuple
 
 from ai_system import task_initiation_codec as codec
 from ai_system import task_initiation_contracts as c
+from ai_system import task_initiation_reducer as r
 from ai_system import task_initiation_private as p
 
 # ---------------------------------------------------------------------------
@@ -1016,7 +1017,7 @@ def _validate_aggregate_v1(
         raise KernelCorruptionError(
             f"interaction {event_id}: task_fingerprint is null"
         )
-    computed = c.task_fingerprint(rt)
+    computed = r.task_fingerprint(rt)
     if tf != computed:
         raise KernelCorruptionError(
             f"interaction {event_id}: task_fingerprint mismatch"
@@ -3225,7 +3226,7 @@ def reconstruct_expected_aggregate_v1(
         c.validate_stuck_event(stuck_payload)
 
         # 2. _new_interaction
-        state: dict[str, Any] = c._new_interaction(
+        state: dict[str, Any] = r._new_interaction(
             stuck_payload, received_at_epoch=received_at, policy=policy_dict,
         )
 
@@ -3239,7 +3240,7 @@ def reconstruct_expected_aggregate_v1(
         # 3. Validate resolved_task shape and fingerprint
         if not isinstance(resolved_task, dict):
             raise KernelCorruptionError("reconstruct_aggregate: resolved_task not a dict")
-        expected_fp = c.task_fingerprint(resolved_task)
+        expected_fp = r.task_fingerprint(resolved_task)
 
         # 4. _attach_resolved_task  (now_epoch = first context generated_at_epoch)
         if not revisions:
@@ -3252,7 +3253,7 @@ def reconstruct_expected_aggregate_v1(
             raise KernelCorruptionError(
                 "reconstruct_aggregate: revision 1 context missing generated_at_epoch"
             )
-        state = c._attach_resolved_task(state, resolved_task, now_epoch=first_ct)
+        state = r._attach_resolved_task(state, resolved_task, now_epoch=first_ct)
 
         # Verify fingerprint matches after attach
         if state.get("task_fingerprint") != expected_fp:
@@ -3291,19 +3292,19 @@ def reconstruct_expected_aggregate_v1(
                 )
 
             # 5a. _record_context_prepared
-            state = c._record_context_prepared(
+            state = r._record_context_prepared(
                 state, rev_ctx, resolved_task, now_epoch=ctx_gen, policy=policy_dict,
             )
             if state.get("terminal_status") is not None:
                 break
             # 5b. _record_proposal_validated
-            state = c._record_proposal_validated(
+            state = r._record_proposal_validated(
                 state, rev_prop, now_epoch=card_issued, policy=policy_dict,
             )
             if state.get("terminal_status") is not None:
                 break
             # 5c. _record_card_published
-            state = c._record_card_published(
+            state = r._record_card_published(
                 state, rev_card, now_epoch=card_issued,
                 resolved_task=resolved_task, policy=policy_dict,
             )
@@ -3341,7 +3342,7 @@ def reconstruct_expected_aggregate_v1(
                     raise KernelCorruptionError(
                         f"reconstruct_aggregate: revision {rev.get('revision')} response missing received_at_epoch"
                     )
-                state = c._apply_response(
+                state = r._apply_response(
                     state, public_response, received_at_epoch=rr_epoch,
                     resolved_task=resolved_task, policy=policy_dict,
                 )
@@ -3364,14 +3365,14 @@ def reconstruct_expected_aggregate_v1(
                 )
             # Construct a different task (different fingerprint) to trigger supersession.
             different_task = p._make_distinct_resolved_task_for_supersession(resolved_task)
-            state = c._apply_response(
+            state = r._apply_response(
                 state, superseding_payload, received_at_epoch=terminal_at_epoch,
                 resolved_task=different_task, policy=policy_dict,
             )
 
         # 7. Advance time if needed
         if state.get("terminal_status") is None and terminal_at_epoch is not None:
-            state = c._advance_time(state, now_epoch=terminal_at_epoch, policy=policy_dict)
+            state = r._advance_time(state, now_epoch=terminal_at_epoch, policy=policy_dict)
 
         return state
 

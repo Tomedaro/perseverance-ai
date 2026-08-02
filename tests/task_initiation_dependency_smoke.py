@@ -1,9 +1,9 @@
 """Dependency-boundary checks for task-initiation implementation modules.
 
-This test protects the first maintainability-refactor slice: shared private
-errors, policy types, and policy codecs are owned by ``task_initiation_private``
-and must not be imported indirectly through the SQLite store.  Store aliases
-remain temporarily for compatibility with existing internal callers.
+This test protects ownership boundaries introduced by the maintainability
+refactor: codec functions, reducer transitions, and shared private types must be
+imported from their actual owners rather than indirectly through contracts or
+the SQLite store. Compatibility aliases remain temporarily for existing callers.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from ai_system import task_initiation_codec as codec
 from ai_system import task_initiation_contracts as contracts
 from ai_system import task_initiation_kernel as kernel
 from ai_system import task_initiation_private as private
+from ai_system import task_initiation_reducer as reducer
 from ai_system import task_initiation_store as store
 
 import task_initiation_test_support as support
@@ -33,6 +34,32 @@ PRIVATE_OWNED_NAMES = frozenset({
     "ValidatedBundle",
     "_interaction_policy_from_json",
     "_interaction_policy_to_json",
+})
+
+
+REDUCER_COMPAT_EXPORTS = frozenset({
+    "resolve_task",
+    "task_fingerprint",
+    "_reservation_key",
+    "_reserve_message",
+    "_require_phase",
+    "_require_pre_card_deadline",
+    "_resolved_task_label",
+    "_earliest_epoch",
+    "_ingest_stuck",
+    "_new_interaction",
+    "_attach_resolved_task",
+    "_supersede_task_changed",
+    "_verify_task_at_gate",
+    "_record_context_prepared",
+    "_record_proposal_validated",
+    "_find_revision",
+    "_current_revision",
+    "_record_card_published",
+    "_record_card_receipt",
+    "_record_delivery_result",
+    "_apply_response",
+    "_advance_time",
 })
 
 CODEC_COMPAT_ALIASES = {
@@ -80,6 +107,7 @@ print("=== direct private ownership ===")
 codec_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_codec.py"
 contracts_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_contracts.py"
 private_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_private.py"
+reducer_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_reducer.py"
 store_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_store.py"
 kernel_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_kernel.py"
 cli_path = PROJECT_ROOT / "python" / "ai_system" / "task_initiation_cli.py"
@@ -155,6 +183,50 @@ for path in (contracts_path, private_path):
         f"{path.name} defines no duplicate codec implementation",
     )
 
+print("=== direct reducer ownership ===")
+reducer_tree = ast.parse(reducer_path.read_text(encoding="utf-8"), filename=str(reducer_path))
+reducer_import_modules = {
+    node.module
+    for node in ast.walk(reducer_tree)
+    if isinstance(node, ast.ImportFrom) and node.module is not None
+}
+check(
+    not any(
+        module in {
+            "ai_system.task_initiation_private",
+            "ai_system.task_initiation_store",
+            "ai_system.task_initiation_kernel",
+            "ai_system.task_initiation_cli",
+        }
+        for module in reducer_import_modules
+    ),
+    "reducer does not depend on private, store, kernel, or CLI layers",
+)
+
+for path in (private_path, store_path, kernel_path):
+    check(
+        _imports_module_as(path, "ai_system", "task_initiation_reducer", "r"),
+        f"{path.name} imports task_initiation_reducer directly",
+    )
+    check(
+        REDUCER_COMPAT_EXPORTS.isdisjoint(_attribute_names(path, "c")),
+        f"{path.name} does not reach reducer operations through contracts",
+    )
+
+contract_defined_functions = {
+    node.name
+    for node in ast.walk(ast.parse(contracts_path.read_text(encoding="utf-8"), filename=str(contracts_path)))
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+}
+check(
+    REDUCER_COMPAT_EXPORTS.isdisjoint(contract_defined_functions),
+    "contracts defines no duplicate reducer implementation",
+)
+check(
+    REDUCER_COMPAT_EXPORTS <= set(reducer.__dict__),
+    "reducer module owns the complete compatibility surface",
+)
+
 print("=== runtime identity and compatibility aliases ===")
 for module, label in ((contracts, "contracts"), (private, "private")):
     for compatibility_name, owner_name in CODEC_COMPAT_ALIASES.items():
@@ -163,6 +235,12 @@ for module, label in ((contracts, "contracts"), (private, "private")):
             f"{label}.{compatibility_name} aliases codec.{owner_name}",
         )
 check(store._sha256 is codec.sha256_hex, "store._sha256 remains a codec compatibility alias")
+
+for name in sorted(REDUCER_COMPAT_EXPORTS):
+    check(
+        getattr(contracts, name) is getattr(reducer, name),
+        f"contracts.{name} lazily aliases reducer.{name}",
+    )
 
 for name in sorted(PRIVATE_OWNED_NAMES):
     check(

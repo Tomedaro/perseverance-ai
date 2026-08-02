@@ -2,13 +2,15 @@
 
 Snapshot date: 2026-07-23.
 
-This document describes the revised Milestone 1 contract candidate set. The Python module `python/ai_system/task_initiation_contracts.py` is authoritative for exact machine constraints (fields, types, validation, and reducer rules). Five stable boundary contracts are candidates for freezing; one provisional Receipt and one deferred Outcome are documented but excluded from the frozen set.
+This document describes the revised Milestone 1 contract candidate set. `python/ai_system/task_initiation_contracts.py` is authoritative for boundary fields, types, and validation. `python/ai_system/task_initiation_reducer.py` is authoritative for task resolution, identity, and private aggregate transition rules. Five stable boundary contracts are candidates for freezing; one provisional Receipt and one deferred Outcome are documented but excluded from the frozen set.
 
 ## Overview
 
 Five stable boundary contracts cover the external message surfaces for the laptop-first task-initiation loop. One private aggregate owns internal lifecycle, state, and correlation without a `schema_version`. The loop begins when a user who already knows their task presses "Stuck" in Tasker. Ordinary software owns the entire lifecycle from ingress through observation; the model is a bounded proposal worker, not the controller.
 
-No service, database, directory, or card projection is created in this milestone. The validators are pure, executable, and dependency-free.
+No service, database, directory, or card projection is created in this milestone. The validators and reducer are pure and executable, with no I/O or runtime authority.
+
+`task_initiation_contracts` temporarily exposes reducer-owned names through lazy compatibility aliases. New production code must import reducer operations directly from `task_initiation_reducer`; the aliases exist only to keep older internal tests and callers stable during the bounded refactor.
 
 ## Internal canonical representation
 

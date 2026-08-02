@@ -95,7 +95,7 @@ These are repository defaults, not proof of the live target-machine configuratio
 - The implementation is decomposed into narrow, testable components.
 
 ## Partial or transitional behavior
-- Milestone 1 task-initiation contracts are frozen (commit `a7bffe6`): five stable boundary validators (stuck, card, response, context, proposal), a documented provisional card_receipt (frozen in Milestone 3), and a private pure aggregate reducer covered by the canonical task-initiation verification gate. Outcome evidence is documented but not implemented (deferred to Milestone 5). Tasker transport/authentication, provider integration, Receipt, Outcome/evaluation, live queues/services, and real-use evidence remain unimplemented.
+- Milestone 1 task-initiation contracts are frozen (commit `a7bffe6`): five stable boundary validators (stuck, card, response, context, proposal), a documented provisional card_receipt (frozen in Milestone 3), and a private pure aggregate reducer now owned by `task_initiation_reducer.py` and covered by the canonical task-initiation verification gate. Outcome evidence is documented but not implemented (deferred to Milestone 5). Tasker transport/authentication, provider integration, Receipt, Outcome/evaluation, live queues/services, and real-use evidence remain unimplemented.
 
 - The deterministic local kernel skeleton is implemented; the repository still lacks Tasker first-loop transport, remote provider adapter, allowlisted production context runtime, Receipt/Outcome evidence, service wiring, and real-use evaluation.
 - Named capabilities exist, but numeric action authority and several default-enabled gates remain transitional.

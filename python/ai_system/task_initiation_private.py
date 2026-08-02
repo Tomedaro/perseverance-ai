@@ -3,8 +3,8 @@
 Owns: error classes, InteractionPolicy, policy serialization helpers,
 private key-set constants, and the ValidatedBundle type.
 
-Imports the public contract layer and the dependency-free codec. Store and
-kernel import shared private types and helpers directly from this module.
+Imports the public contract layer, pure reducer, and dependency-free codec.
+Store and kernel import shared private types and helpers directly from this module.
 Store re-exports remain compatibility aliases for existing internal callers
 during the refactor. Do not grow this module into a generic utility sink:
 aggregate metadata and reconstruction helpers should move to their eventual
@@ -17,6 +17,7 @@ import json
 from typing import Any, Mapping, NamedTuple
 
 from ai_system import task_initiation_contracts as c
+from ai_system import task_initiation_reducer as r
 from ai_system.task_initiation_codec import (
     canonical_json as _canonical_json,
     payload_sha256 as _payload_sha256,
@@ -331,7 +332,7 @@ def _make_distinct_resolved_task_for_supersession(
             + "; ".join(parts)
         )
 
-    original_fp = c.task_fingerprint(task)
+    original_fp = r.task_fingerprint(task)
 
     if source == "explicit_task_ref":
         _require_valid_string(task.get("task_ref"), "task_ref")
@@ -361,7 +362,7 @@ def _make_distinct_resolved_task_for_supersession(
             f"_make_distinct_resolved_task_for_supersession: unsupported source {source!r}"
         )
 
-    new_fp = c.task_fingerprint(task)
+    new_fp = r.task_fingerprint(task)
     if new_fp == original_fp:
         raise KernelCorruptionError(
             f"_make_distinct_resolved_task_for_supersession: fingerprint unchanged "
