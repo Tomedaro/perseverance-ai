@@ -8,7 +8,6 @@ No transport, model, daemon, or task execution.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import math
@@ -21,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from ai_system import task_initiation_codec as codec
 from ai_system import task_initiation_contracts as c
 from ai_system.task_initiation_private import (
     InteractionPolicy,
@@ -148,7 +148,7 @@ def load_resolution_input(path: Path, *, policy: KernelPolicy) -> ResolutionInpu
     finally:
         os.close(fd)
     try:
-        data = c._strict_json_loads(raw.decode("utf-8"))
+        data = codec.strict_json_loads(raw.decode("utf-8"))
     except ValueError as exc:
         raise KernelRefusalError("resolution_input: invalid JSON") from exc
     if not isinstance(data, dict):
@@ -267,7 +267,7 @@ def build_placeholder_preparation(
     }
 
     model_payload = c.api_payload_from_context(context)
-    context["model_content_sha256"] = hashlib.sha256(c._canonical_json(model_payload)).hexdigest()
+    context["model_content_sha256"] = codec.payload_sha256(model_payload)
     context = c.validate_context(context)
 
     # Proposal — clamp estimate to policy.tiny_start_minutes_cap
@@ -361,8 +361,8 @@ class TaskInitiationKernel:
 
     def ingest_stuck(self, stuck: Mapping[str, Any], *, resolution: ResolutionInput | None = None) -> OperationResult:
         validated = c.validate_stuck_event(stuck)
-        pj = c._canonical_json(validated)
-        ph = hashlib.sha256(pj).hexdigest()
+        pj = codec.canonical_json(validated)
+        ph = codec.sha256_hex(pj)
         pjs = pj.decode("utf-8")
         event_id = validated["event_id"]
         try:
@@ -408,7 +408,7 @@ class TaskInitiationKernel:
                              (event_id, iid, aj, state["state_version"], state["phase"], state.get("terminal_status"), dl, now, now, now, policy_json))
                 conn.execute("INSERT INTO card_index (card_id,event_id,revision) VALUES (?,?,?)", (cd_id, event_id, 1))
                 result = _expected_stuck_result(event_id, iid, state, conn)
-                result_json = c._canonical_json(result).decode("utf-8")
+                result_json = codec.canonical_json(result).decode("utf-8")
                 conn.execute("INSERT INTO messages (kind,message_id,payload_sha256,payload_json,event_id,result_json,recorded_at_epoch) VALUES (?,?,?,?,?,?,?)",
                              ("stuck", event_id, ph, pjs, event_id, result_json, now))
                 # --- write-before-commit gate: validate through shared authority ---
@@ -425,8 +425,8 @@ class TaskInitiationKernel:
 
     def respond(self, response: Mapping[str, Any], *, resolution: ResolutionInput | None = None) -> OperationResult:
         validated = c.validate_response(response)
-        pj = c._canonical_json(validated)
-        ph = c._payload_sha256(validated)
+        pj = codec.canonical_json(validated)
+        ph = codec.payload_sha256(validated)
         pjs = pj.decode("utf-8")
         rid = validated["response_id"]
         cid_card = validated["card_id"]
@@ -477,7 +477,7 @@ class TaskInitiationKernel:
                     ).fetchone()
                     if sr is None:
                         raise KernelCorruptionError(f"interaction {event_id}: no Stuck message")
-                    stuck_payload = c._strict_json_loads(sr["payload_json"])
+                    stuck_payload = codec.strict_json_loads(sr["payload_json"])
                     if not isinstance(stuck_payload, dict):
                         raise KernelCorruptionError(f"interaction {event_id}: Stuck payload is not a dict")
                     # --- resolve and apply ---
@@ -525,7 +525,7 @@ class TaskInitiationKernel:
                             (next_card["card_id"], event_id, next_card["revision"]),
                         )
                     result = _expected_response_result(rid, state, conn, payload=validated)
-                    result_json = c._canonical_json(result).decode("utf-8")
+                    result_json = codec.canonical_json(result).decode("utf-8")
                     conn.execute(
                         "INSERT INTO messages (kind,message_id,payload_sha256,payload_json,event_id,result_json,recorded_at_epoch) VALUES (?,?,?,?,?,?,?)",
                         ("response", rid, ph, pjs, event_id, result_json, eff),

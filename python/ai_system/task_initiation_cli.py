@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 from typing import Any, BinaryIO, Mapping, Sequence
 
+from ai_system import task_initiation_codec as codec
 from ai_system import task_initiation_contracts as c
 from ai_system.task_initiation_kernel import (
     KernelPolicy,
@@ -152,7 +153,7 @@ def _bounded_read(stream: BinaryIO, limit: int, *, label: str) -> bytes:
 
 def _parse_json(data: bytes, label: str) -> Any:
     try:
-        return c._strict_json_loads(data.decode("utf-8"))
+        return codec.strict_json_loads(data.decode("utf-8"))
     except (json.JSONDecodeError, ValueError) as exc:
         raise SystemExit(_error(2, f"{label}: invalid JSON"))
 

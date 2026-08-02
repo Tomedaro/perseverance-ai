@@ -1,9 +1,9 @@
 """Private SQLite store for the task-initiation kernel.
 
 Owns: XDG path resolution, permission enforcement, journal-mode control,
-explicit transaction boundaries, exact three-table migration, canonical
-codec, owner-bundle replay validation, proportional corruption checking,
-and read-only health inspection.
+explicit transaction boundaries, exact three-table migration, owner-bundle
+replay validation, proportional corruption checking, and read-only health
+inspection.
 
 No public schema.  No ORM, framework, daemon, queue, or service.
 """
@@ -11,7 +11,6 @@ No public schema.  No ORM, framework, daemon, queue, or service.
 from __future__ import annotations
 
 import errno
-import hashlib
 import json
 import os
 import re
@@ -22,6 +21,7 @@ import uuid
 from contextlib import contextmanager
 from typing import Any, Iterator, Mapping, NamedTuple
 
+from ai_system import task_initiation_codec as codec
 from ai_system import task_initiation_contracts as c
 from ai_system import task_initiation_private as p
 
@@ -519,12 +519,12 @@ def _is_sha256(value: Any) -> bool:
     return isinstance(value, str) and len(value) == 64 and bool(_SHA256_RE.match(value))
 
 
-_sha256 = p._sha256
+_sha256 = codec.sha256_hex
 
 
 def _decode_aggregate_json(raw: str, *, source: str) -> dict[str, Any]:
     try:
-        decoded = c._strict_json_loads(raw)
+        decoded = codec.strict_json_loads(raw)
     except (json.JSONDecodeError, ValueError) as exc:
         raise KernelCorruptionError(f"{source}: invalid aggregate_json: {exc}")
     if not isinstance(decoded, dict):
@@ -550,7 +550,7 @@ def _walk_values(obj: Any) -> Iterator[Any]:
 
 def _decode_message_payload_json(raw: str, *, source: str) -> dict[str, Any]:
     try:
-        decoded = c._strict_json_loads(raw)
+        decoded = codec.strict_json_loads(raw)
     except (json.JSONDecodeError, ValueError) as exc:
         raise KernelCorruptionError(f"{source}: invalid payload_json: {exc}")
     if not isinstance(decoded, dict):
@@ -676,7 +676,7 @@ def _agg_from_db(raw: str, *, source: str) -> dict[str, Any]:
 
 def _agg_to_db(aggregate: Mapping[str, Any]) -> str:
     converted = _convert_evidence_issues(dict(aggregate))
-    canonical_bytes = c._canonical_json(converted)
+    canonical_bytes = codec.canonical_json(converted)
     return canonical_bytes.decode("utf-8")
 
 
@@ -1236,8 +1236,8 @@ def _validate_revision_v1(aggregate: dict[str, Any], *, policy: InteractionPolic
                     f"interaction {event_id} r{rev_num}: occurred_at_epoch_usable must be bool, "
                     f"got {type(oeu).__name__}"
                 )
-            # response_payload_sha256 equals c._payload_sha256(public_response)
-            computed_rps = c._payload_sha256(public_resp)
+            # response_payload_sha256 equals codec.payload_sha256(public_response)
+            computed_rps = codec.payload_sha256(public_resp)
             if rps_val is not None and rps_val != computed_rps:
                 raise KernelCorruptionError(
                     f"interaction {event_id} r{rev_num}: response_payload_sha256 mismatch"
@@ -1346,7 +1346,7 @@ def _validate_revision_v1(aggregate: dict[str, Any], *, policy: InteractionPolic
                     f"interaction {event_id} r{rev_num}: card.tiny_start != proposal.tiny_start"
                 )
             stored_ps = rev.get("proposal_sha256")
-            expected_ps = c._payload_sha256(prop)
+            expected_ps = codec.payload_sha256(prop)
             if stored_ps != expected_ps:
                 raise KernelCorruptionError(
                     f"interaction {event_id} r{rev_num}: proposal_sha256 mismatch"
@@ -2623,7 +2623,7 @@ class TaskInitiationStore:
         # Verify payload_sha256 matches canonical payload_json
         payload = _decode_message_payload_json(row["payload_json"], source=source)
 
-        computed_hash = c._payload_sha256(payload)
+        computed_hash = codec.payload_sha256(payload)
         if computed_hash != row["payload_sha256"]:
             raise KernelCorruptionError(
                 f"{source}: payload_sha256 mismatch"
@@ -2639,7 +2639,7 @@ class TaskInitiationStore:
             raise KernelCorruptionError(f"{source}: invalid payload: {exc}")
 
         # Verify canonical re-encoding matches stored payload_json
-        recanonical = c._canonical_json(payload).decode("utf-8")
+        recanonical = codec.canonical_json(payload).decode("utf-8")
         if recanonical != row["payload_json"]:
             raise KernelCorruptionError(f"{source}: payload not canonical")
         # If we have the aggregate, verify reservation matches
@@ -2658,7 +2658,7 @@ class TaskInitiationStore:
 
         # Verify result_json is valid JSON
         try:
-            result = c._strict_json_loads(row["result_json"])
+            result = codec.strict_json_loads(row["result_json"])
         except (json.JSONDecodeError, ValueError) as exc:
             raise KernelCorruptionError(f"{source}: invalid result_json: {exc}")
         if not isinstance(result, dict):
@@ -2729,7 +2729,7 @@ class TaskInitiationStore:
 
         # Verify payload
         payload = _decode_message_payload_json(message_row["payload_json"], source=source)
-        computed_payload_hash = c._payload_sha256(payload)
+        computed_payload_hash = codec.payload_sha256(payload)
         if computed_payload_hash != message_row["payload_sha256"]:
             raise KernelCorruptionError(f"{source}: payload_sha256 mismatch")
 
@@ -2741,7 +2741,7 @@ class TaskInitiationStore:
 
         # Decode result
         try:
-            result = c._strict_json_loads(message_row["result_json"])
+            result = codec.strict_json_loads(message_row["result_json"])
         except (json.JSONDecodeError, ValueError) as exc:
             raise KernelCorruptionError(f"{source}: invalid result_json: {exc}")
         if not isinstance(result, dict):
@@ -2757,7 +2757,7 @@ class TaskInitiationStore:
         else:
             raise KernelCorruptionError(f"{source}: unknown message kind: {kind}")
 
-        expected_bytes = c._canonical_json(expected)
+        expected_bytes = codec.canonical_json(expected)
         if expected_bytes.decode("utf-8") != message_row["result_json"]:
             raise KernelCorruptionError(
                 f"{source}: result_json not canonical"
@@ -2870,7 +2870,7 @@ class TaskInitiationStore:
             for rr in resp_rows:
                 rid = rr["message_id"]
                 try:
-                    rpay = c._strict_json_loads(rr["payload_json"])
+                    rpay = codec.strict_json_loads(rr["payload_json"])
                 except (json.JSONDecodeError, ValueError):
                     raise KernelCorruptionError(f"load_and_validate_bundle: invalid response payload for {rid}")
                 if isinstance(rpay, dict):
@@ -3332,7 +3332,7 @@ def reconstruct_expected_aggregate_v1(
                     msg_row["payload_json"], source=f"reconstruct response {resp_id}"
                 )
                 # Verify canonical full public payload matches stored payload_sha256
-                if c._payload_sha256(public_response) != msg_row["payload_sha256"]:
+                if codec.payload_sha256(public_response) != msg_row["payload_sha256"]:
                     raise KernelCorruptionError(
                         f"reconstruct_aggregate: response {resp_id} payload_sha256 mismatch"
                     )
@@ -3354,7 +3354,7 @@ def reconstruct_expected_aggregate_v1(
                 superseding_msg["payload_json"], source="reconstruct superseding"
             )
             # Verify canonical full public payload matches stored payload_sha256
-            if c._payload_sha256(superseding_payload) != superseding_msg["payload_sha256"]:
+            if codec.payload_sha256(superseding_payload) != superseding_msg["payload_sha256"]:
                 raise KernelCorruptionError(
                     "reconstruct_aggregate: superseding payload_sha256 mismatch"
                 )

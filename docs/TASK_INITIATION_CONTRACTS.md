@@ -10,6 +10,12 @@ Five stable boundary contracts cover the external message surfaces for the lapto
 
 No service, database, directory, or card projection is created in this milestone. The validators are pure, executable, and dependency-free.
 
+## Internal canonical representation
+
+`task_initiation_codec.py` owns strict JSON decoding and the project-specific canonical JSON bytes used internally for idempotency hashes, persistence, replay comparison, and integrity checking. This does **not** require Tasker or another transport to submit canonically formatted JSON: semantically equivalent input with different whitespace or key order is valid before contract normalization.
+
+The canonical representation is not RFC 8785/JCS and is not a public boundary schema. Once real persisted task-initiation data exists, changing these bytes or their hashing rules requires an explicit storage migration or version change.
+
 ## Stable candidates
 
 | Schema | Boundary | Owner | Role |

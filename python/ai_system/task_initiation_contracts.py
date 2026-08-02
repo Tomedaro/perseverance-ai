@@ -13,10 +13,15 @@ and remain overrideable runtime policy rather than schema identity.
 from __future__ import annotations
 
 import copy
-import hashlib
-import json
 import re
 from typing import Any, Literal, Mapping
+
+from ai_system.task_initiation_codec import (
+    canonical_json as _canonical_json,
+    payload_sha256 as _payload_sha256,
+    sha256_hex as _sha256,
+    strict_json_loads as _strict_json_loads,
+)
 
 from ai_system.obsidian_contracts import (
     DIRECT_EXECUTION_FIELDS,
@@ -160,50 +165,6 @@ _ABSOLUTE_PATH_RE = re.compile(
     r"|(?<![\w])~/(?:[^\s,;)\]\"']+)"
     r"|(?<![\w])~(?![-\w])"
 )
-
-
-def _sha256(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def _canonical_json(data: Mapping[str, Any]) -> bytes:
-    return json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
-
-
-def _strict_json_loads(raw: str | bytes) -> Any:
-    """Decode JSON rejecting duplicate keys, NaN/Infinity, non-finite floats.
-
-    Raises ``ValueError`` (not TaskInitiationContractError) so persistence,
-    resolution, and CLI callers can map the same pure failure to their own
-    error class.
-    """
-    if isinstance(raw, bytes):
-        raw = raw.decode("utf-8")
-
-    def _object_pairs_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        seen: set[str] = set()
-        result: dict[str, Any] = {}
-        for key, value in pairs:
-            if key in seen:
-                raise ValueError(f"duplicate object key: {key!r}")
-            seen.add(key)
-            result[key] = value
-        return result
-
-    def _parse_constant(constant: str) -> Any:
-        raise ValueError(f"non-finite JSON constant rejected: {constant}")
-
-    def _parse_float(raw_float: str) -> float:
-        v = float(raw_float)
-        if v != v or v in (float("inf"), float("-inf")):
-            raise ValueError(f"non-finite float rejected: {raw_float}")
-        return v
-
-    return json.loads(raw, object_pairs_hook=_object_pairs_hook, parse_constant=_parse_constant, parse_float=_parse_float)
-
-
-def _payload_sha256(data: Mapping[str, Any]) -> str:
-    return _sha256(_canonical_json(data))
 
 
 def _normalize_text(value: str) -> str:

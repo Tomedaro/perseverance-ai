@@ -1,12 +1,14 @@
-"""Neutral module for private types and constants shared by store and kernel.
+"""Transitional private types and constants shared by store and kernel.
 
 Owns: error classes, InteractionPolicy, policy serialization helpers,
-private key-set constants, canonical encoding helpers, and the
-ValidatedBundle type.
+private key-set constants, and the ValidatedBundle type.
 
-Imports only from contracts.  Store and kernel import shared private types
-and helpers directly from this module.  Store re-exports remain compatibility
-aliases for existing internal callers during the refactor.
+Imports the public contract layer and the dependency-free codec. Store and
+kernel import shared private types and helpers directly from this module.
+Store re-exports remain compatibility aliases for existing internal callers
+during the refactor. Do not grow this module into a generic utility sink:
+aggregate metadata and reconstruction helpers should move to their eventual
+integrity owner in later bounded slices.
 """
 
 from __future__ import annotations
@@ -15,6 +17,12 @@ import json
 from typing import Any, Mapping, NamedTuple
 
 from ai_system import task_initiation_contracts as c
+from ai_system.task_initiation_codec import (
+    canonical_json as _canonical_json,
+    payload_sha256 as _payload_sha256,
+    sha256_hex as _sha256,
+    strict_json_loads as _strict_json_loads,
+)
 
 # ---------------------------------------------------------------------------
 # Error classes
@@ -57,28 +65,6 @@ class KernelStorageError(Exception):
     def __init__(self, detail: str) -> None:
         super().__init__(detail)
         self.detail = detail
-
-
-# ---------------------------------------------------------------------------
-# Canonical encoding helpers
-# ---------------------------------------------------------------------------
-
-
-def _sha256(data: bytes) -> str:
-    import hashlib
-    return hashlib.sha256(data).hexdigest()
-
-
-def _canonical_json(data: Mapping[str, Any]) -> bytes:
-    return c._canonical_json(data)
-
-
-def _payload_sha256(data: Mapping[str, Any]) -> str:
-    return c._payload_sha256(data)
-
-
-def _strict_json_loads(raw: str | bytes) -> Any:
-    return c._strict_json_loads(raw)
 
 
 # ---------------------------------------------------------------------------
@@ -181,7 +167,7 @@ class InteractionPolicy:
         self.card_ttl_seconds = card_ttl_seconds
 
     def to_canonical_json(self) -> str:
-        return json.dumps({
+        return _canonical_json({
             "policy_version": self.policy_version,
             "stuck_ttl_seconds": self.stuck_ttl_seconds,
             "max_future_skew_seconds": self.max_future_skew_seconds,
@@ -191,7 +177,7 @@ class InteractionPolicy:
             "observation_seconds": self.observation_seconds,
             "context_ttl_seconds": self.context_ttl_seconds,
             "card_ttl_seconds": self.card_ttl_seconds,
-        }, sort_keys=True, separators=(",", ":"))
+        }).decode("utf-8")
 
     def reducer_policy(self) -> dict[str, int]:
         return {
