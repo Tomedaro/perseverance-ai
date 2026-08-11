@@ -39,6 +39,18 @@ modules/programs/ai/dev/run-smoke.sh
 
 Runs Python syntax checks and the AI smoke suite.
 
+### Task-initiation baseline
+
+```bash
+AI_DIR=/path/to/vault/AI \
+modules/programs/ai/dev/run-task-initiation-baseline.sh --pretty
+```
+
+Reads the existing task-initiation kernel database and optional immutable Card
+Receipt evidence to derive pre-Outcome mechanical latency/action/revision
+metrics. It is read-only and omits task labels unless
+`--include-task-labels` is explicitly supplied.
+
 ### Live AI check
 
 ```bash

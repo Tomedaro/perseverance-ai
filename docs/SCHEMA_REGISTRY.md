@@ -1,6 +1,6 @@
 # Schema registry
 
-Snapshot date: 2026-07-23.
+Snapshot date: 2026-08-10.
 
 This registry inventories versioned protocol identifiers currently present in source. It is documentation, not generated validation code. Exact fields and constraints remain authoritative in the producing/validating modules.
 
@@ -83,7 +83,7 @@ Status legend:
 
 ## Task-initiation first-loop schemas
 
-Review date: 2026-07-23. Five stable boundary contracts are candidates for Milestone 1 freezing. One provisional Receipt and one deferred Outcome are documented but excluded from the frozen set. Internal records (error, idempotency, interaction, run, queue, transition) are unversioned private data structures without `schema_version` or registry entries.
+Review date: 2026-08-10. Six stable boundary contracts are frozen for the first loop, including Card Receipt v1 after core live transport evidence. Outcome remains deferred to Milestone 5. Internal records (error, idempotency, interaction, run, queue, transition) are unversioned private data structures without `schema_version` or registry entries.
 
 | Schema | Status | Primary owner(s) | Role |
 | --- | --- | --- | --- |
@@ -92,19 +92,14 @@ Review date: 2026-07-23. Five stable boundary contracts are candidates for Miles
 | `task_initiation_response.v1` | current | `task_initiation_contracts` | Minimal user action evidence; accepted before Receipt, first-response-wins. |
 | `task_initiation_context.v1` | current | `task_initiation_contracts` | Local disclosure/audit manifest with derived minimal API payload (`model_content_sha256`). |
 | `task_initiation_proposal.v1` | current | `task_initiation_contracts` | Semantic-only blocker + tiny-start output; passes deterministic direct-execution safety gate. |
-
-### Provisional boundary contract (excluded from frozen set)
-
-| Schema | Status | Primary owner(s) | Role |
-| --- | --- | --- | --- |
-| `task_initiation_card_receipt.v1` | provisional/implemented in disabled transport spike | `task_initiation_contracts`, `task-initiation-bridge` | Tasker notification-posted evidence; validated and recorded outside kernel state without closing the actionable Card, with exact shape frozen only after live posting/replay tests. |
+| `task_initiation_card_receipt.v1` | current/frozen | `task_initiation_contracts`, `task-initiation-bridge` | One successful Card-notification posting occurrence for a Card; transport-only, replay-safe by Receipt ID, and non-closing. |
 
 ### Transport projections and evidence
 
 | Schema | Status | Primary owner(s) | Role |
 | --- | --- | --- | --- |
-| `task_initiation_bridge_status.v1` | current local projection/disabled by default | `task-initiation-bridge` | Last one-shot queue scan counts and operational status in local bridge state; not synchronized and not lifecycle authority. |
-| `task_initiation_transport_event.v1` | provisional evidence | `task-initiation-bridge` | Idempotent synchronized Receipt evidence plus local append-only operational diagnostics; not authoritative kernel state. |
+| `task_initiation_bridge_status.v1` | current local projection/opt-in runtime | `task-initiation-bridge` | Last one-shot queue scan counts and operational status in local bridge state; not synchronized and not lifecycle authority. |
+| `task_initiation_transport_event.v1` | current private evidence wrapper | `task-initiation-bridge` | Idempotent synchronized frozen Receipt evidence plus local append-only operational diagnostics; not authoritative kernel state or a public boundary contract. |
 
 ## Missing future schemas
 

@@ -15,10 +15,10 @@ Status values: **current**, **transitional**, **legacy**, **planned**, **evidenc
 | `AI/inbox/from-phone/events/*.json` | current telemetry | Tasker/phone telemetry | `phone-bridge` | Passive phone telemetry; not intentional commands. |
 | `AI/inbox/from-phone/processed/YYYY-MM-DD/*` | current | `phone-bridge` | diagnostics | Processed phone telemetry archive. |
 | `AI/inbox/from-phone/failed/YYYY-MM-DD/*` | current | `phone-bridge` | diagnostics | Rejected/failed telemetry archive. |
-| `AI/inbox/task-initiation/stuck/<event_id>.json` | spike/current-disabled | Tasker | `task-initiation-bridge` | Immutable intentional Stuck request; not passive telemetry or `action.v1`. |
-| `AI/inbox/task-initiation/responses/<response_id>.json` | spike/current-disabled | Tasker | `task-initiation-bridge` | Immutable Start/Shrink/Blocked/Defer response evidence. |
-| `AI/inbox/task-initiation/receipts/<receipt_id>.json` | provisional spike/current-disabled | Tasker | `task-initiation-bridge` | Notification-posted evidence; shape remains provisional pending live tests. |
-| `AI/inbox/task-initiation/{processed,failed}/<kind>/YYYY-MM-DD/*` | spike/current-disabled | `task-initiation-bridge` | diagnostics/humans | Source-preserving transport archives. |
+| `AI/inbox/task-initiation/stuck/<event_id>.json` | current opt-in | Tasker | `task-initiation-bridge` | Immutable intentional Stuck request; not passive telemetry or `action.v1`. |
+| `AI/inbox/task-initiation/responses/<response_id>.json` | current opt-in | Tasker | `task-initiation-bridge` | Immutable Start/Shrink/Blocked/Defer response evidence. |
+| `AI/inbox/task-initiation/receipts/<receipt_id>.json` | current opt-in | Tasker | `task-initiation-bridge` | Frozen Card Receipt v1: one successful notification-post occurrence for a Card; non-closing. |
+| `AI/inbox/task-initiation/{processed,failed}/<kind>/YYYY-MM-DD/*` | current opt-in | `task-initiation-bridge` | diagnostics/humans | Source-preserving transport archives. |
 | `AI/inbox/from-desktop/events/*.json` | current | desktop/coach producers | context/diagnostics | Desktop event evidence. |
 | `AI/inbox/obsidian/messages/*.json` | current | Obsidian ingress | intent/proposal processors | Bounded Obsidian intents/messages. |
 | `AI/inbox/obsidian/actions/*.json` | current | Obsidian review controls | proposal action/approval bridge | Approve/reject/revise records; not the live action queue. |
@@ -32,8 +32,8 @@ Status values: **current**, **transitional**, **legacy**, **planned**, **evidenc
 | `AI/outbox/to-phone/current-nudge.{json,md}` | current projection | Current phone-facing nudge. |
 | `AI/outbox/to-phone/current-question.{json,md}` | current projection | Current phone-facing question. |
 | `AI/outbox/to-phone/interaction-state.json` | current projection | Materialized phone interaction state. |
-| `AI/outbox/to-phone/task-initiation/cards/<card_id>.json` | spike/current-disabled projection | The single active Tasker Card; immutable kernel-owned content. |
-| `AI/outbox/to-phone/task-initiation/cards-closed/<card_id>.json` | spike/current-disabled archive | Answered or expired Cards removed from the active phone queue; Receipt evidence does not close a Card. |
+| `AI/outbox/to-phone/task-initiation/cards/<card_id>.json` | current opt-in projection | The single active Tasker Card; immutable kernel-owned content. |
+| `AI/outbox/to-phone/task-initiation/cards-closed/<card_id>.json` | current opt-in archive | Answered or expired Cards removed from the active phone queue; Receipt evidence does not close a Card. |
 | `AI/outbox/to-desktop/*` | current/adapter-specific | Desktop-facing artifacts. |
 | `AI/outbox/to-obsidian/current-proposal.{json,md}` | current | Latest reviewable proposal. |
 | `AI/outbox/to-obsidian/proposals/*` | current | Proposal history/artifacts. |
@@ -97,23 +97,23 @@ A validation result is not an apply result.
 
 ## Task-initiation first-loop paths
 
-Authoritative transactional state remains laptop-local, outside the synchronized Obsidian vault. The disabled-by-default Milestone 3 spike uses the vault only for immutable Tasker transport and phone-facing projection.
+Authoritative transactional state remains laptop-local, outside the synchronized Obsidian vault. The opt-in Tasker/Syncthing adapter uses the vault only for immutable transport and phone-facing projection; repository default remains disabled as a fail-safe.
 
 | Path | Status | Contract/content | Writer | Reader and authority |
 | --- | --- | --- | --- | --- |
 | `$XDG_STATE_HOME/perseverance-ai/task-initiation/` | current authoritative | private SQLite kernel state | task-initiation kernel | kernel and local diagnostics only; never synchronized |
-| `$XDG_STATE_HOME/perseverance-ai/task-initiation-bridge/status.json` | spike/current-disabled local projection | last transport scan result | bridge | local diagnostics only; never synchronized |
-| `$XDG_STATE_HOME/perseverance-ai/task-initiation-bridge/events/YYYY-MM-DD.jsonl` | spike/current-disabled local diagnostics | operational transport failures | bridge | local-only troubleshooting; never synchronized or authoritative |
-| `AI/inbox/task-initiation/stuck/<event_id>.json` | spike/current-disabled | exact `task_initiation_stuck.v1` with phone-captured description | Tasker | self-contained offline ingress; stable ID replay; no late session rebinding |
-| `AI/inbox/task-initiation/responses/<response_id>.json` | spike/current-disabled | exact `task_initiation_response.v1` | Tasker | bridge ingress; first-response-wins in kernel |
-| `AI/inbox/task-initiation/receipts/<receipt_id>.json` | provisional spike/current-disabled | provisional `task_initiation_card_receipt.v1` | Tasker | transport evidence only; not yet kernel-persisted |
-| `AI/outbox/to-phone/task-initiation/cards/<card_id>.json` | spike/current-disabled | exact `task_initiation_card.v1` | bridge | Tasker display/response only; one active file |
-| `AI/outbox/to-phone/task-initiation/cards-closed/<card_id>.json` | spike/current-disabled | exact answered or expired prior Card | bridge | replay suppression, phone cancellation projection, and diagnosis; late Receipt remains separate evidence |
-| `AI/events/task-initiation-transport/receipts/<receipt_id>.json` | provisional evidence | idempotent Receipt transport event | bridge | diagnostics; `kernel_persisted: false` |
+| `$XDG_STATE_HOME/perseverance-ai/task-initiation-bridge/status.json` | current opt-in local projection | last transport scan result | bridge | local diagnostics only; never synchronized |
+| `$XDG_STATE_HOME/perseverance-ai/task-initiation-bridge/events/YYYY-MM-DD.jsonl` | current opt-in local diagnostics | operational transport failures | bridge | local-only troubleshooting; never synchronized or authoritative |
+| `AI/inbox/task-initiation/stuck/<event_id>.json` | current opt-in | exact `task_initiation_stuck.v1` with phone-captured description | Tasker | self-contained offline ingress; stable ID replay; no late session rebinding |
+| `AI/inbox/task-initiation/responses/<response_id>.json` | current opt-in | exact `task_initiation_response.v1` | Tasker | bridge ingress; first-response-wins in kernel |
+| `AI/inbox/task-initiation/receipts/<receipt_id>.json` | current opt-in | frozen `task_initiation_card_receipt.v1` | Tasker | one successful Card-notification posting occurrence for a Card; transport-only and non-closing |
+| `AI/outbox/to-phone/task-initiation/cards/<card_id>.json` | current opt-in | exact `task_initiation_card.v1` | bridge | Tasker display/response only; one active file |
+| `AI/outbox/to-phone/task-initiation/cards-closed/<card_id>.json` | current opt-in | exact answered or expired prior Card | bridge | replay suppression, phone cancellation projection, and diagnosis; late Receipt remains separate evidence |
+| `AI/events/task-initiation-transport/receipts/<receipt_id>.json` | current Receipt evidence wrapper | idempotent frozen Receipt v1 transport event | bridge | diagnostics/baseline input; `kernel_persisted: false`; never lifecycle authority |
 
 Do not create a mutable `current-card.json`: immutable opaque-ID files make replay and Syncthing conflict handling explicit. Do not reuse `AI/inbox/actions`, `AI/inbox/from-phone/events`, `current-nudge.json`, or `interaction-state.json` for authoritative first-loop state.
 
-Milestone 3 is not complete until the target phone proves offline retention, reconnect ordering, notification posting, callbacks, exact replay, Android/Tasker restart, expiry/cancellation, and clock behavior.
+Core Milestone 3 transport is accepted after real Stuck → Card → Receipt → Start → closed-Card evidence. Remaining offline/reboot/response-variant/expiry-presentation hardening is a pre-Milestone-6 gate and must not be silently treated as verified.
 
 ## Action queue rules
 

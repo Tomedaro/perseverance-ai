@@ -1,0 +1,15 @@
+{
+  "artifact": "PerseveranceTaskInitiation",
+  "status": "core-live-accepted-roundtrip-pending",
+  "tasker_version": "6.7.6-beta",
+  "artifact_version": "1.1.2-observable",
+  "source_file": "PerseveranceTaskInitiation-Operational-6.7.6-beta-v1.1.2-observable.prj.xml",
+  "expected_tasks": 15,
+  "expected_profiles": 3,
+  "expected_scenes": 1,
+  "source_sha256": "f00e0900257b0cbc671834ae9a0d9cfb3cd49588bc10d49b70d8226e13612deb",
+  "round_trip_verified": false,
+  "live_core_round_trip_verified": true,
+  "repository_bridge_state": "safe-default-off",
+  "compatibility_change": "shell-backed tri-state Card enumeration plus explicit scanner observability and scan-first Open Card recovery"
+}

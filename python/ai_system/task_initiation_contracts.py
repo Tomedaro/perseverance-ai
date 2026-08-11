@@ -1,7 +1,7 @@
 """Pure contract candidates for the task-initiation first loop.
 
-This module defines exactly five stable boundary validators and one provisional
-Receipt validator (absent from the frozen set). The private pure aggregate
+This module defines exactly six stable boundary validators, including the
+Card Receipt frozen after Milestone 3 live transport evidence. The private pure aggregate
 reducer lives in ``task_initiation_reducer``. No I/O, service, database,
 transport, or kernel runtime lives here.
 
@@ -112,7 +112,7 @@ SCHEMA_RESPONSE = "task_initiation_response.v1"
 SCHEMA_CONTEXT = "task_initiation_context.v1"
 SCHEMA_PROPOSAL = "task_initiation_proposal.v1"
 
-_SCHEMA_CARD_RECEIPT = "task_initiation_card_receipt.v1"
+SCHEMA_CARD_RECEIPT = "task_initiation_card_receipt.v1"
 
 ALL_SCHEMA_VERSIONS: frozenset[str] = frozenset({
     SCHEMA_STUCK,
@@ -120,6 +120,7 @@ ALL_SCHEMA_VERSIONS: frozenset[str] = frozenset({
     SCHEMA_RESPONSE,
     SCHEMA_CONTEXT,
     SCHEMA_PROPOSAL,
+    SCHEMA_CARD_RECEIPT,
 })
 
 _TASK_INITIATION_EXTRA_FORBIDDEN: frozenset[str] = frozenset({
@@ -866,14 +867,14 @@ def _validate_proposal_policy(
 
 
 def validate_card_receipt(value: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate provisional notification-posted evidence."""
+    """Validate frozen notification-posted evidence."""
     v = dict(value)
     _check_unknown_fields(
         v, frozenset({"schema_version", "receipt_id", "card_id", "posted_at_epoch"})
     )
-    _require_literal(v.get("schema_version"), "schema_version", _SCHEMA_CARD_RECEIPT)
+    _require_literal(v.get("schema_version"), "schema_version", SCHEMA_CARD_RECEIPT)
     return {
-        "schema_version": _SCHEMA_CARD_RECEIPT,
+        "schema_version": SCHEMA_CARD_RECEIPT,
         "receipt_id": _require_uuid4(v.get("receipt_id"), "receipt_id"),
         "card_id": _require_uuid4(v.get("card_id"), "card_id"),
         "posted_at_epoch": _require_epoch(v.get("posted_at_epoch"), "posted_at_epoch"),

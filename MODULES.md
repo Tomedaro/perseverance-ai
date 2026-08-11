@@ -10,7 +10,7 @@ This is the high-level current module map. Detailed review evidence belongs in `
 | `vault-bridge` | Creates the AI vault directory skeleton and seed policy/control files. | Local-state initialization | Also creates `TaskNotes/AI`; seeded text still reflects the older `proposed-tasks` surface. |
 | `action-bridge` | Processes the canonical live action queue. | High/live action | Uses validation, capabilities, journals, idempotency, stable-file checks, and manual review; TaskNotes promotion actions are disabled. |
 | `phone-bridge` | Ingests passive phone telemetry and updates phone-facing state/logs. | Medium/local state | Intentional commands belong in `AI/inbox/actions`, not the telemetry inbox. |
-| `task-initiation-bridge` | Disabled-by-default Syncthing/Obsidian transport spike for Tasker Stuck, Response, provisional Receipt, and Card files. | Medium/kernel adapter | Keeps SQLite local, uses self-contained immutable ingress, keeps Receipt separate from Card closure, exposes one active phone Card, and requires real-device validation before Milestone 3 is complete. |
+| `task-initiation-bridge` | Opt-in Syncthing/Obsidian transport adapter for Tasker Stuck, Response, frozen Card Receipt v1, and Card files. | Medium/kernel adapter | Core real-device path accepted; SQLite stays local, Receipt stays non-closing transport evidence, and repository default remains off. Pre-trial offline/reboot hardening remains. |
 | `dialog-bridge` | Desktop question/notification adapter. | Medium | Queues `answer_question`; its timer is disabled by default. |
 | `session-manager` | Session lifecycle and control-file compiler. | Medium | Writes session/control state and supports explicit session actions. |
 | `coach-daemon` | Immediate desktop coaching/context loop. | Medium | Enabled by default; has freshness/grace/cooldown controls. |
@@ -40,13 +40,14 @@ This is the high-level current module map. Detailed review evidence belongs in `
 | `proposal_gate.py` | Deterministic gate for recovery proposal actions. | Validation only |
 | `task_initiation_errors.py` | Dependency-free expected-failure taxonomy shared by persistence, kernel, and adapters. | Pure error types; no lifecycle dependency |
 | `task_initiation_codec.py` | Strict JSON decoding plus the internal canonical JSON/hash representation used for task-initiation persistence, replay, and integrity. It does not define the public wire format. | Pure representation helper |
-| `task_initiation_contracts.py` | Five stable boundary validators plus the provisional Card Receipt validator. It does not re-export reducer operations. | Pure boundary validation |
+| `task_initiation_contracts.py` | Six frozen boundary validators, including Card Receipt v1. It does not re-export reducer operations. | Pure boundary validation |
 | `task_initiation_reducer.py` | Task resolution/fingerprinting and deterministic private aggregate lifecycle transitions. | Pure lifecycle; no I/O or runtime ownership |
 | `task_initiation_private.py` | Persisted interaction policy, aggregate-shape metadata, reconstruction helpers, and private compatibility types shared by kernel/store boundaries. Transitional internal ownership; do not use as a generic utility sink. | Private internal types/helpers |
 | `task_initiation_schema.py` | Authoritative SQLite version, DDL, canonical structural signature, and production schema validation. | Pure schema authority; no paths, connections, transactions, rows, or lifecycle. |
 | `task_initiation_store.py` | Private XDG-local SQLite paths, connections, transactions, aggregate/replay persistence, and Card routing. Delegates schema definition and validation to `task_initiation_schema.py`. | Local private state; no public schema. |
 | `task_initiation_kernel.py` | Synchronous deterministic no-model task-initiation lifecycle and reconciliation owner. | Lifecycle/state only; no execution. |
 | `task_initiation_cli.py` | Local JSON test and diagnostic harness for the task-initiation kernel. | Explicit local input/diagnostics. |
+| `task_initiation_baseline.py` | Read-only pre-Outcome mechanical baseline report from validated kernel state plus optional immutable Receipt evidence; labels redacted by default. | Read/derive only; not Outcome authority. |
 | `io_utils.py` | Atomic JSON/text writes and JSONL append helper. | Utility; side effect depends on caller |
 | `queue.py` | Stable queue-file discovery and unique moves. | Utility; local queue mutation |
 | `status.py`, `time_utils.py` | Shared status and time normalization. | Pure/helper |

@@ -6,31 +6,41 @@ This file tracks unresolved questions that materially affect architecture, safet
 
 None.
 
-The previous five architecture gates were resolved by `docs/adr/0008-laptop-task-initiation-kernel.md`:
+ADR 0008 and subsequent accepted decisions establish:
 
 - a deterministic laptop-side kernel owns the first-loop lifecycle;
 - the first product loop addresses inability to start an already-known task;
-- Tasker is the first required interaction adapter;
+- Tasker/Syncthing is the first interaction transport adapter;
 - one API provider is used first behind a narrow adapter;
 - context begins with a local allowlist;
 - the newer Obsidian proposal chain is canonical for future durable proposals;
 - real TaskNotes apply is deferred;
-- the older Ollama planner is legacy/specialist rather than the canonical kernel.
+- the older Ollama planner is legacy/specialist rather than the canonical kernel;
+- Card Receipt v1 is frozen as one successful notification-post occurrence for the current single-phone surface; the earliest valid occurrence is first-known presentation evidence;
+- deterministic baseline + provider shadow mode precede user-facing model proposals.
 
 ## Non-blocking implementation selections
 
 These choices should be made during the corresponding roadmap milestone and recorded when selected. They do not reopen ADR 0008 unless they change its boundaries:
 
-1. Which first API provider/model satisfies structured-output, latency, cost, and privacy requirements?
-2. Which authenticated private transport should Tasker use to reach the laptop on the target network?
-3. What trial thresholds justify retaining, redesigning, or stopping the loop after the initial evaluation period?
+1. Which first API provider/model satisfies structured-output, latency, cost, reliability, and privacy requirements?
+2. What exact request/token/latency/retry/cost budgets should the first provider use, and what shadow-eval threshold justifies enabling model proposals over the deterministic baseline?
+3. Which producers supply micro-action completion, ten-minute engagement, subjective friction, wrong-task, and privacy-correction evidence in Milestone 5? Evidence precedence, finalization timing, retention, and report consumers must be decided before a stable Outcome schema exists.
+4. What trial thresholds justify retaining, redesigning, or stopping the loop after the initial real-use period?
 
-4. Milestone 3 Receipt proof: can Tasker reliably emit and replay posted_at_epoch on the target platform? Does Receipt need device/notification-instance identity? If reliable posting evidence is unavailable, do not freeze Receipt and do not claim posting-anchored metrics.
+## Pre-trial transport hardening
 
-5. Milestone 4 provider boundary: which first API provider/model satisfies structured-output, latency, cost, and privacy requirements? Default provider payload remains semantic disclosed_facts only; provenance/omissions stay local unless a reviewed provider requirement proves otherwise.
+These are operational gates before Milestone 6, not architecture blockers for Milestone 4:
 
-6. Milestone 5 Outcome freeze: which producers supply micro-action completion, ten-minute engagement, subjective friction, wrong-task/privacy correction? Evidence precedence, finalization timing, and retention/report consumer must be decided before a stable Outcome schema exists.
+- exact no-edit Tasker export normalization for `1.1.2-observable`;
+- live Shrink/Blocked/Defer callback evidence;
+- offline response retention and reconnect ordering;
+- Tasker-process restart and Android reboot/storage-ready recovery;
+- local expiry presentation cleanup and response acceptance/rejection feedback;
+- bounded multi-Card response suppression;
+- Tasker-side input bounds and post-dialog expiry checks;
+- retention/pruning for synchronized transport archives.
 
 ## Clock synchronization
 
-Milestone 3 Tasker integration must demonstrate that Tasker and laptop clocks remain synchronized within the configured skew allowance (currently 300 seconds). Unreliable device clocks are a known risk; live validation is deferred to Milestone 3. If clock drift exceeds the allowance in practice, the skew tolerance or synchronization mechanism must be chosen before Milestone 3 exit.
+The core live path produced phone/laptop timestamps consistent with the current skew policy, so clock uncertainty no longer blocks Milestone 4. Clock drift remains a pre-trial reliability concern: if target-device drift exceeds the configured allowance (currently 300 seconds), adjust the runtime policy or synchronization mechanism before Milestone 6 rather than changing boundary-schema identity.

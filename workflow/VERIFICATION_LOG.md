@@ -156,3 +156,68 @@ This file records local verification evidence for AI companion project changes.
   - Live services, Tasker, model/provider calls, live vault mutation, and NixOS rebuilds were not exercised.
 - Human notes:
   - The broad `flake.lock` update predates this verification work; `nix-shell -p` does not rewrite the lock file.
+
+## 2026-08-10 17:28 - Accept core Tasker transport and preserve pre-Outcome baseline
+
+- Change:
+  - Recorded the real-device core Tasker/Syncthing round trip as sufficient to unblock Milestone 4 while keeping unrun reliability cases explicit.
+  - Froze `task_initiation_card_receipt.v1` as one successful Card-notification posting occurrence for a Card; Receipt remains transport-only and non-closing. Distinct Receipt IDs for the same Card are valid independent posting evidence; device/surface attribution is not part of v1.
+  - Added a read-only `task_initiation_baseline` reporter for mechanical timing/action evidence without defining or freezing `task_initiation_outcome.v1`.
+  - Promoted the observable Tasker `1.1.2` candidate and restored the repository integration default for `taskInitiationBridge` to fail-safe off; a live host must opt in explicitly.
+  - Updated roadmap/current-state/protocol/registry/evaluation docs to put bounded context first, then one provider in shadow mode before any model-generated Card becomes user-facing.
+- Commands run in the reconstructed review repository:
+  - `python3 -m py_compile <all Python files under modules/programs/ai/python, modules/programs/ai/tests, and modules/programs/ai/task-initiation-bridge>`
+  - `bash modules/programs/ai/dev/run-task-initiation-tests.sh --fast`
+  - `python3 -u modules/programs/ai/tests/task_initiation_kernel_smoke.py`
+  - `python3 -u modules/programs/ai/tests/task_initiation_acceptance_smoke.py`
+  - `python3 -u modules/programs/ai/tests/task_initiation_integrity_smoke.py`
+  - `python3 -u modules/programs/ai/tests/task_initiation_bridge_smoke.py`
+  - `python3 -u modules/programs/ai/tests/task_initiation_tasker_project_smoke.py`
+  - XML parse of `task-initiation-bridge/tasker/operational/candidate/PerseveranceTaskInitiation-Operational-6.7.6-beta-v1.1.2-observable.prj.xml`
+  - `node --check` on all 14 embedded Tasker JavaScriptlets
+  - SHA-256 comparison between the Tasker candidate and its manifest
+  - `git diff --check -- modules/programs/ai`
+  - `bash modules/programs/ai/dev/llm/check-ai-docs.sh`
+  - `bash modules/programs/ai/dev/llm/check-llm-patch.sh`
+- Result:
+  - Task-initiation fast suite: errors 26, codec 29, reducer 56, domain 82, schema signature 71, dependency boundary 124, operational Tasker 80, baseline 18; all passed.
+  - Kernel smoke: 575 passed.
+  - Acceptance smoke: 146 passed.
+  - Integrity/corruption smoke: 83 passed.
+  - Laptop Tasker/Syncthing bridge: 23 scenarios passed.
+  - Tasker calibration/Scene project: 29 passed.
+  - Operational Tasker XML parsed; all 14 embedded JavaScriptlets passed `node --check`; manifest SHA-256 matched `f00e0900257b0cbc671834ae9a0d9cfb3cd49588bc10d49b70d8226e13612deb`.
+  - AI diff whitespace and patch-safety checks passed. Markdown-link checks passed. The known-typo scanner emitted a pre-existing SQLite compatibility-keyword false-positive warning; the flagged source line is unchanged by this patch.
+- Failures:
+  - The review environment does not provide Nix, so Nix evaluation/rebuild was not run here.
+  - `hypothesis` is not installed in the review environment, so the `--full` state-machine harness was not rerun. The independent deterministic kernel/acceptance/integrity suites above passed.
+- Follow-up:
+  - Before the two-week Milestone 6 trial, obtain a no-edit Tasker export of the accepted `1.1.2-observable` project and clear or explicitly waive the remaining live Shrink/Blocked/Defer, offline/reconnect, restart/reboot, expiry-presentation, input-bound, response-suppression, and retention/pruning checks.
+  - Milestone 4 should begin with the production allowlisted context builder, then one narrow API adapter in shadow mode. Do not add a second model queue, multi-provider router, broad vault RAG, or model execution authority.
+- Human-provided target-device evidence:
+  - A fresh Stuck request reached the laptop (`processed_stuck: 1`), produced Card `40999224-d3a6-485c-a5ef-2083affe6baf`, returned to the phone and produced a Receipt (`processed_receipts: 1`).
+  - Pressing Start produced `processed_responses: 1`; the active Card directory became empty and the same Card appeared under `cards-closed/`.
+  - Historical August 5 evidence also showed Stuck processing, Receipt processing, and later expiry reconciliation. These commands/output were supplied from the target machine by the user and were not independently rerun in the review container.
+
+## 2026-08-10 - Independent M3 checkpoint double-check
+
+- Recheck scope:
+  - independently re-extracted the supplied `ai(42).zip`, the audited scanner-fix archive, and the M3 checkpoint package;
+  - verified the original M3 patch application base rather than assuming it;
+  - re-ran the fast task-initiation gate plus bridge and Tasker project smoke tests;
+  - re-checked the operational XML and all embedded JavaScriptlets;
+  - reviewed baseline timing semantics against the documented Outcome latency formulas and clock domains.
+- Corrections made:
+  - the earlier `M3-Core-Baseline.patch` is **incremental on top of the audited scanner-fix repository tree** and does not apply directly to the original supplied `ai(42).zip` tree; a cumulative repository-root patch is now generated and verified separately;
+  - baseline reporting now includes same-laptop `request_received -> card_issue` latency and same-phone `card_post -> Start` latency; cross-device trigger/transport timing remains explicitly diagnostic unless clock synchronization is known;
+  - the baseline smoke now verifies that report collection does not change the kernel database bytes;
+  - stale documentation calling Receipt provisional or the laptop kernel future was corrected; contract/registry snapshot dates were advanced to 2026-08-10.
+- Recheck results:
+  - fast gate: errors 26, codec 29, reducer 56, domain 82, schema signature 71, dependency boundary 124, operational Tasker 80, baseline 23; all passed;
+  - bridge: 23 scenarios passed;
+  - Tasker calibration/Scene project: 29 passed;
+  - operational XML parsed and all 14 embedded JavaScriptlets passed `node --check`;
+  - candidate XML SHA-256 remained `f00e0900257b0cbc671834ae9a0d9cfb3cd49588bc10d49b70d8226e13612deb`;
+  - Markdown link checker passed; only the unchanged known SQLite compatibility-keyword warning remained.
+- Not re-run in this independent pass:
+  - the long kernel/acceptance/integrity suites and Hypothesis state machine. Core kernel/reducer code was unchanged by the double-check corrections; the earlier checkpoint verification remains the recorded evidence for those suites, and the target NixOS machine should still run the authoritative `--full` gate before commit.

@@ -184,7 +184,7 @@ def _make_res_tasks(sd: Path, tasks_dict: dict[str, dict[str, str]]) -> Resoluti
 # ===========================================================================
 
 print("=== 1. existing domain core unchanged ===")
-check("five frozen schemas", len(c.ALL_SCHEMA_VERSIONS) == 5)
+check("six frozen schemas", len(c.ALL_SCHEMA_VERSIONS) == 6)
 check("contracts importable", True)
 
 print("=== 2. state directory and initialization ===")

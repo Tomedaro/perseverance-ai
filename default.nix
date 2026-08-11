@@ -141,13 +141,13 @@
   };
 
   ###########################################################################
-  # Task-initiation Tasker/Syncthing transport spike
+  # Task-initiation Tasker/Syncthing transport adapter
   ###########################################################################
 
   my.ai.taskInitiationBridge = {
     # Enable only after the Tasker queue paths and notification profile are
     # configured on the real phone.
-    enable = lib.mkDefault true;
+    enable = lib.mkDefault false;
     aiDir = lib.mkDefault config.my.ai.core.aiDir;
     enablePath = lib.mkDefault true;
     enableTimer = lib.mkDefault true;

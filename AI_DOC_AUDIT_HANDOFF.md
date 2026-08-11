@@ -1,6 +1,6 @@
 # AI documentation handoff
 
-Snapshot date: 2026-07-22.
+Snapshot date: 2026-08-10.
 
 ## Status
 
@@ -42,15 +42,17 @@ bounded context
 - Named action capabilities exist; numeric authority remains transitional.
 - Interaction/outcome modules exist; a canonical learning loop does not.
 - The older Ollama planner and newer Obsidian proposal chain coexist in code; ADR 0008 selects the newer chain for future durable proposals.
-- The API-model direction and laptop-first task-initiation kernel are accepted in ADR 0008 but not implemented.
-- Thirty smoke-test files pass in the reconstructed archive environment; target-machine verification remains separate.
+- The deterministic task-initiation kernel and core Tasker/Syncthing real-device transport are implemented; Card Receipt v1 is frozen. Production allowlisted context, remote provider/shadow mode, Outcome evidence, and product validation remain.
+- Mechanical smoke coverage remains broad; target-machine evidence now exists for the core Stuck → Card → Receipt → Start → closed-Card path. Unrun phone hardening cases remain explicitly separate.
 
 ## Accepted next direction
 
-ADR 0008 resolves the blocking architecture gate for the first loop:
+ADR 0008 plus the 2026-08-10 decisions resolve the blocking architecture gate and core transport boundary for the first loop:
 
 - deterministic laptop-side kernel;
-- Tasker-triggered initiation support for an already-known task;
+- Tasker-triggered initiation support for an already-known task, with core live transport accepted;
+- frozen single-phone Card Receipt v1 evidence;
+- deterministic baseline and provider shadow mode before user-facing model proposals;
 - one API provider behind a narrow adapter;
 - allowlisted remote context;
 - bounded queueing and expiry;

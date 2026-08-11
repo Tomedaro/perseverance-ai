@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Syncthing/Obsidian transport spike for the task-initiation kernel.
+"""Syncthing/Obsidian transport adapter for the task-initiation kernel.
 
-Phone/Tasker owns immutable Stuck, Response, and provisional Receipt files in
+Phone/Tasker owns immutable Stuck, Response, and frozen Card Receipt v1 files in
 vault inbox queues.  This bridge owns queue validation, kernel invocation,
 immutable Card publication, and processed/failed archival.
 
 The kernel database remains XDG-local and is never synchronized through the
-Obsidian vault.  Receipt handling is deliberately transport-only until live
-Tasker evidence is strong enough to freeze its semantics in the kernel.
+Obsidian vault.  Card Receipt v1 is frozen as single-phone notification-post evidence but
+remains deliberately transport-only and outside authoritative kernel state.
 """
 
 from __future__ import annotations
@@ -516,7 +516,7 @@ def _process_stuck(path: Path, kernel: TaskInitiationKernel) -> None:
     event_id = _validate_filename(path, payload.get("event_id"), "event_id")
     if payload.get("task_ref") is not None:
         raise PermanentQueueError(
-            "task_ref is not supported by the Tasker transport spike"
+            "task_ref is not supported by the Tasker transport adapter"
         )
     description = payload.get("task_description")
     if not isinstance(description, str) or not description.strip():
@@ -548,7 +548,7 @@ def _process_response(path: Path, kernel: TaskInitiationKernel) -> None:
     try:
         operation = kernel.respond(payload, resolution=transport_resolution())
         # A valid Response proves that the phone saw this Card even if the
-        # provisional Receipt has not synchronized yet.  Free the one-Card
+        # Card Receipt has not synchronized yet.  Free the one-Card
         # transport slot before publishing a follow-up revision.
         _retire_card(payload["card_id"])
         next_card = operation.result.get("next_card")

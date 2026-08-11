@@ -64,6 +64,7 @@ fast_mode() {
     py_compile_check "$production_dir/task_initiation_store.py"
     py_compile_check "$production_dir/task_initiation_kernel.py"
     py_compile_check "$production_dir/task_initiation_cli.py"
+    py_compile_check "$production_dir/task_initiation_baseline.py"
     py_compile_check "$tests_dir/task_initiation_test_support.py"
     py_compile_check "$tests_dir/task_initiation_errors_smoke.py"
     py_compile_check "$tests_dir/task_initiation_codec_smoke.py"
@@ -71,6 +72,8 @@ fast_mode() {
     py_compile_check "$tests_dir/task_initiation_domain_smoke.py"
     py_compile_check "$tests_dir/task_initiation_schema_signature_smoke.py"
     py_compile_check "$tests_dir/task_initiation_dependency_smoke.py"
+    py_compile_check "$tests_dir/task_initiation_tasker_operational_smoke.py"
+    py_compile_check "$tests_dir/task_initiation_baseline_smoke.py"
 
     run_script_test "$tests_dir/task_initiation_errors_smoke.py"
     run_script_test "$tests_dir/task_initiation_codec_smoke.py"
@@ -78,6 +81,8 @@ fast_mode() {
     run_script_test "$tests_dir/task_initiation_domain_smoke.py"
     run_script_test "$tests_dir/task_initiation_schema_signature_smoke.py"
     run_script_test "$tests_dir/task_initiation_dependency_smoke.py"
+    run_script_test "$tests_dir/task_initiation_tasker_operational_smoke.py"
+    run_script_test "$tests_dir/task_initiation_baseline_smoke.py"
 }
 
 full_mode() {

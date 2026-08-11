@@ -239,7 +239,7 @@ def prepare_and_publish(
 
 
 print("=== inventory and structural validation ===")
-check("five frozen schemas", len(c.ALL_SCHEMA_VERSIONS) == 5)
+check("six frozen schemas", len(c.ALL_SCHEMA_VERSIONS) == 6)
 for schema in (
     c.SCHEMA_STUCK,
     c.SCHEMA_CARD,
@@ -248,7 +248,7 @@ for schema in (
     c.SCHEMA_PROPOSAL,
 ):
     check(f"{schema} frozen", schema in c.ALL_SCHEMA_VERSIONS)
-check("receipt remains provisional", "task_initiation_card_receipt.v1" not in c.ALL_SCHEMA_VERSIONS)
+check("receipt is frozen", c.SCHEMA_CARD_RECEIPT in c.ALL_SCHEMA_VERSIONS)
 check("outcome remains absent", not hasattr(c, "validate_outcome"))
 
 raw_card = card(uid())

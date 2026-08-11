@@ -1,0 +1,991 @@
+<TaskerData sr="" dvi="1" tv="6.7.6-beta">
+	<dmetric>1080.0,2400.0</dmetric>
+	<Profile sr="prof47" ve="2">
+		<cdate>1785916429976</cdate>
+		<clp>true</clp>
+		<edate>1785780000000</edate>
+		<flags>8</flags>
+		<id>47</id>
+		<mid0>44</mid0>
+		<nme>PAI TI Device Booted</nme>
+		<Event sr="con0" ve="2">
+			<code>411</code>
+			<pri>0</pri>
+		</Event>
+	</Profile>
+	<Profile sr="prof48" ve="2">
+		<cdate>1785916429977</cdate>
+		<clp>true</clp>
+		<edate>1785780000000</edate>
+		<flags>8</flags>
+		<id>48</id>
+		<mid0>38</mid0>
+		<nme>PAI TI Notification Clicked</nme>
+		<Event sr="con0" ve="2">
+			<code>2000</code>
+			<pri>0</pri>
+			<App sr="arg0"/>
+			<Str sr="arg1" ve="3">AI: Take one small step</Str>
+		</Event>
+	</Profile>
+	<Profile sr="prof49" ve="2">
+		<cdate>1785916429977</cdate>
+		<clp>true</clp>
+		<edate>1785780000000</edate>
+		<flags>8</flags>
+		<id>49</id>
+		<mid0>35</mid0>
+		<nme>PAI TI Card Directory Changed</nme>
+		<Event sr="con0" ve="2">
+			<code>222</code>
+			<pri>0</pri>
+			<Str sr="arg0" ve="3">%PaiTiRoot/outbox/to-phone/task-initiation/cards</Str>
+			<Str sr="arg1" ve="3"/>
+		</Event>
+	</Profile>
+	<Project sr="proj0" ve="2">
+		<cdate>1785780000000</cdate>
+		<id>a2b954f1-f0f3-452b-8746-94f67aa3d420</id>
+		<name>Perseverance Task Initiation</name>
+		<pids>48,47,49</pids>
+		<psort>ActiveAlpha</psort>
+		<scenes>PAI TI Card</scenes>
+		<tids>46,44,35,39,34,37,40,45,38,33,42,36,41,32,43</tids>
+	</Project>
+	<Scene sr="scenePAI TI Card">
+		<cdate>1785780000000</cdate>
+		<edate>1785780000000</edate>
+		<heightLand>-1</heightLand>
+		<heightPort>-1</heightPort>
+		<lj>H4sIAAAAAAAC/8VV247aMBD9lchS33jYbpEq8QYs1SLRFjWoLxVCTjyQEY6NbIddFvHvndyIuURlV6p4wp5jZs6ZW/bMaO1Yb8/cbgOsxwb6lXUYCjo6XBRgh8UJSmFAsd6f48OhllmqvLcRj9fC6A2ZEm3wTSvHZV/iSqWgXP4P+gFD8BaMw5hAY7hawTmcaoFLBGP9cN9QyhDfgB06DVeKuDI6UyLnqKU2ZLSZWfKY3s29lxdkY25EK9HQceNaeYYbci8GO3pg6YhqRcbP3TbihWMC+WUmbpQyzAmiAvOMq8T/05QLkYfPnUu6P3ZJ9fVqzeDVefJhB5HRL2RxOdBjP3+MgvB7fzIJwtloWtmLfJO2Lx6njcGUm51P48y343a9kDwC2bj/NOU4wyElfUboqfvHr557rcK6fq0BUFlnstihVudxZqh2ga3K50voXovxmxvkVJCbQl0TM76Aa00P79TkMIVFgso1YfqRzlzQBBtSdzihX1RgIdZK2A9K/FXUvQ5c1XNRdoM3Dzf0/EPLahhkzml/2vyKePMFW/L+zJWQxczsWXI8k7MCPRmlWGK8LlqcFzk/AUNwhdhIQj669TGfEkpgGIOCfl2pLZdZDpW8vNw8oU3R2gnfUe7zFTI/+EN6oSsxqNaesPp+f2Ulk39Im7e2Rdli/70xIqnjNYgmg4Oj4e4prLl9vD0ELIsPWqXtqbreXVnJ6x29cbasYqktNLqG1bV1+XRYxC2MKmH7SlAjnD5wS1yVskRJhfVosULOo2DTYYqnhar+OJiNg3wfssNf7Y3Wq70IAAA=</lj>
+		<nme>PAI TI Card</nme>
+		<widthLand>-1</widthLand>
+		<widthPort>-1</widthPort>
+	</Scene>
+	<Task sr="task32">
+		<cdate>1785780000000</cdate>
+		<edate>1785916457002</edate>
+		<id>32</id>
+		<nme>PAI TI Setup</nme>
+		<pri>100</pri>
+		<Action sr="act0" ve="7">
+			<code>129</code>
+			<Str sr="arg0" ve="3">function value(name) { var v = global(name); return (typeof v === 'undefined' || v === null) ? '' : String(v); }
+function uuidv4() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    var r = Math.random() * 16 | 0;
+    var v = c === 'x' ? r : (r &amp; 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
+function shQuote(v) { return "'" + String(v).replace(/'/g, "'\"'\"'") + "'"; }
+function ensureDir(path) {
+  var out = shell('mkdir -p ' + shQuote(path) + ' &amp;&amp; printf PAI_DIR_OK', false, 10);
+  return typeof out !== 'undefined' &amp;&amp; String(out).indexOf('PAI_DIR_OK') &gt;= 0;
+}
+function publishJson(queueDir, id, payload) {
+  if (!ensureDir(queueDir)) return false;
+  var finalPath = queueDir + '/' + id + '.json';
+  var partialPath = queueDir + '/.' + id + '.json.partial';
+  if (!writeFile(partialPath, JSON.stringify(payload), false)) return false;
+  var cmd = 'if [ -e ' + shQuote(finalPath) + ' ]; then exit 17; fi; ' +
+            'mv ' + shQuote(partialPath) + ' ' + shQuote(finalPath) + ' &amp;&amp; printf PAI_OK';
+  var out = shell(cmd, false, 10);
+  if (typeof out === 'undefined' || String(out).indexOf('PAI_OK') &lt; 0) {
+    deleteFile(partialPath, 0, false);
+    return false;
+  }
+  return true;
+}
+function readyRoot() {
+  if (value('PaiTiReady') !== '1') { flashLong('Task initiation is not configured. Run PAI TI Setup.'); return ''; }
+  var root = value('PaiTiRoot').replace(/\/+$/, '');
+  if (!root) { flashLong('Missing PaiTiRoot. Run PAI TI Setup.'); return ''; }
+  return root;
+}
+
+var previous = value('PaiTiRoot');
+var root = prompt('Select the synchronized Obsidian AI folder. Paste its absolute Android path.', previous);
+if (root === null) exit();
+root = String(root).trim().replace(/\/+$/, '');
+if (!root) { flashLong('No folder selected'); exit(); }
+var dirs = [
+  'inbox/task-initiation/stuck', 'inbox/task-initiation/responses',
+  'inbox/task-initiation/receipts', 'outbox/to-phone/task-initiation/cards',
+  'outbox/to-phone/task-initiation/cards-closed'
+];
+for (var n=0; n&lt;dirs.length; n++) {
+  if (!ensureDir(root + '/' + dirs[n])) {
+    flashLong('Cannot create/read: ' + dirs[n]); exit();
+  }
+}
+var probeId = 'setup-' + uuidv4();
+var probeDir = root + '/inbox/task-initiation/.setup-probe';
+if (!ensureDir(probeDir)) { flashLong('Cannot create setup probe'); exit(); }
+if (!publishJson(probeDir, probeId, {probe:true, created_at_epoch:Math.floor(Date.now()/1000)})) {
+  flashLong('Atomic write test failed. Check Tasker file access.'); exit();
+}
+deleteFile(probeDir + '/' + probeId + '.json', 0, false);
+setGlobal('PaiTiRoot', root);
+setGlobal('PaiTiReady', '1');
+setGlobal('PaiTiVersion', '1.1.2-observable');
+setGlobal('PaiTiNotificationTitle', 'AI: Take one small step');
+setGlobal('PaiTiNotificationCategory', 'AI Task Initiation');
+setGlobal('PaiTiSceneAction', '');
+setGlobal('PaiTiResponseBusy', '0');
+setGlobal('PaiTiReceiptCardId', '');
+enableProfile('PAI TI Card Directory Changed', false);
+enableProfile('PAI TI Card Directory Changed', true);
+flashLong('Task initiation configured. Add PAI TI Queue Stuck to a Quick Settings tile, then run PAI TI Self Test.');
+performTask('PAI TI Scan Cards', 100, '', '', '', false, false, '', false);</Str>
+			<Str sr="arg1" ve="3"/>
+			<Int sr="arg2" val="1"/>
+			<Int sr="arg3" val="45"/>
+		</Action>
+	</Task>
+	<Task sr="task33">
+		<cdate>1785780000000</cdate>
+		<edate>1785916473590</edate>
+		<id>33</id>
+		<nme>PAI TI Self Test</nme>
+		<pri>100</pri>
+		<Action sr="act0" ve="7">
+			<code>129</code>
+			<Str sr="arg0" ve="3">function value(name) { var v = global(name); return (typeof v === 'undefined' || v === null) ? '' : String(v); }
+function uuidv4() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    var r = Math.random() * 16 | 0;
+    var v = c === 'x' ? r : (r &amp; 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
+function shQuote(v) { return "'" + String(v).replace(/'/g, "'\"'\"'") + "'"; }
+function ensureDir(path) {
+  var out = shell('mkdir -p ' + shQuote(path) + ' &amp;&amp; printf PAI_DIR_OK', false, 10);
+  return typeof out !== 'undefined' &amp;&amp; String(out).indexOf('PAI_DIR_OK') &gt;= 0;
+}
+function publishJson(queueDir, id, payload) {
+  if (!ensureDir(queueDir)) return false;
+  var finalPath = queueDir + '/' + id + '.json';
+  var partialPath = queueDir + '/.' + id + '.json.partial';
+  if (!writeFile(partialPath, JSON.stringify(payload), false)) return false;
+  var cmd = 'if [ -e ' + shQuote(finalPath) + ' ]; then exit 17; fi; ' +
+            'mv ' + shQuote(partialPath) + ' ' + shQuote(finalPath) + ' &amp;&amp; printf PAI_OK';
+  var out = shell(cmd, false, 10);
+  if (typeof out === 'undefined' || String(out).indexOf('PAI_OK') &lt; 0) {
+    deleteFile(partialPath, 0, false);
+    return false;
+  }
+  return true;
+}
+function readyRoot() {
+  if (value('PaiTiReady') !== '1') { flashLong('Task initiation is not configured. Run PAI TI Setup.'); return ''; }
+  var root = value('PaiTiRoot').replace(/\/+$/, '');
+  if (!root) { flashLong('Missing PaiTiRoot. Run PAI TI Setup.'); return ''; }
+  return root;
+}
+
+var root = value('PaiTiRoot').replace(/\/+$/, '');
+var lines=[]; function result(label,ok,detail){ lines.push((ok?'PASS  ':'FAIL  ')+label+(detail?' — '+detail:'')); }
+result('Ready flag', value('PaiTiReady')==='1', value('PaiTiReady'));
+result('Root configured', !!root, root);
+var required=['inbox/task-initiation/stuck','inbox/task-initiation/responses','inbox/task-initiation/receipts','outbox/to-phone/task-initiation/cards','outbox/to-phone/task-initiation/cards-closed'];
+for (var x=0;x&lt;required.length;x++) {
+  var p=root+'/'+required[x];
+  var state=shell('if [ -d '+shQuote(p)+' ] &amp;&amp; [ -r '+shQuote(p)+' ] &amp;&amp; [ -w '+shQuote(p)+' ] &amp;&amp; [ -x '+shQuote(p)+' ]; then printf PAI_DIR_OK; else printf PAI_DIR_BAD; fi',false,10);
+  result(required[x], typeof state!=='undefined' &amp;&amp; String(state).indexOf('PAI_DIR_OK')&gt;=0, '');
+}
+var atomic=false;
+if (root) {
+  var id='selftest-'+uuidv4(), dir=root+'/inbox/task-initiation/.setup-probe';
+  atomic=publishJson(dir,id,{probe:true});
+  if (atomic) deleteFile(dir+'/'+id+'.json',0,false);
+}
+result('Atomic queue publication',atomic,'');
+result('Project version',value('PaiTiVersion')==='1.1.2-observable',value('PaiTiVersion'));
+result('Current Card state',true,value('PaiTiCardId')||'none');
+popup('PAI TI Self Test', lines.join('\n'), false, '', '', 90);</Str>
+			<Str sr="arg1" ve="3"/>
+			<Int sr="arg2" val="1"/>
+			<Int sr="arg3" val="45"/>
+		</Action>
+	</Task>
+	<Task sr="task34">
+		<cdate>1785780000000</cdate>
+		<edate>1785916484339</edate>
+		<id>34</id>
+		<nme>PAI TI Queue Stuck</nme>
+		<pri>100</pri>
+		<Action sr="act0" ve="7">
+			<code>129</code>
+			<Str sr="arg0" ve="3">function value(name) { var v = global(name); return (typeof v === 'undefined' || v === null) ? '' : String(v); }
+function uuidv4() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    var r = Math.random() * 16 | 0;
+    var v = c === 'x' ? r : (r &amp; 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
+function shQuote(v) { return "'" + String(v).replace(/'/g, "'\"'\"'") + "'"; }
+function ensureDir(path) {
+  var out = shell('mkdir -p ' + shQuote(path) + ' &amp;&amp; printf PAI_DIR_OK', false, 10);
+  return typeof out !== 'undefined' &amp;&amp; String(out).indexOf('PAI_DIR_OK') &gt;= 0;
+}
+function publishJson(queueDir, id, payload) {
+  if (!ensureDir(queueDir)) return false;
+  var finalPath = queueDir + '/' + id + '.json';
+  var partialPath = queueDir + '/.' + id + '.json.partial';
+  if (!writeFile(partialPath, JSON.stringify(payload), false)) return false;
+  var cmd = 'if [ -e ' + shQuote(finalPath) + ' ]; then exit 17; fi; ' +
+            'mv ' + shQuote(partialPath) + ' ' + shQuote(finalPath) + ' &amp;&amp; printf PAI_OK';
+  var out = shell(cmd, false, 10);
+  if (typeof out === 'undefined' || String(out).indexOf('PAI_OK') &lt; 0) {
+    deleteFile(partialPath, 0, false);
+    return false;
+  }
+  return true;
+}
+function readyRoot() {
+  if (value('PaiTiReady') !== '1') { flashLong('Task initiation is not configured. Run PAI TI Setup.'); return ''; }
+  var root = value('PaiTiRoot').replace(/\/+$/, '');
+  if (!root) { flashLong('Missing PaiTiRoot. Run PAI TI Setup.'); return ''; }
+  return root;
+}
+
+var root=readyRoot(); if(!root) exit();
+var description='';
+try {
+  var session=JSON.parse(readFile(root+'/state/session/current.json'));
+  if(session &amp;&amp; session.status==='active' &amp;&amp; typeof session.task==='string') description=session.task.trim();
+} catch(e) {}
+if(!description) {
+  description=prompt('What are you trying to do?', '');
+  if(description===null) exit();
+  description=String(description).trim();
+}
+if(!description){ flashLong('A task description is required'); exit(); }
+var id=uuidv4();
+var payload={schema_version:'task_initiation_stuck.v1',event_id:id,source:'tasker',occurred_at_epoch:Math.floor(Date.now()/1000),task_ref:null,task_description:description};
+if(!publishJson(root+'/inbox/task-initiation/stuck',id,payload)){ flashLong('Could not queue Stuck'); exit(); }
+flash('Stuck request queued');</Str>
+			<Str sr="arg1" ve="3"/>
+			<Int sr="arg2" val="1"/>
+			<Int sr="arg3" val="45"/>
+		</Action>
+	</Task>
+	<Task sr="task35">
+		<cdate>1785780000000</cdate>
+		<edate>1785916679356</edate>
+		<id>35</id>
+		<nme>PAI TI Scan Cards</nme>
+		<pri>100</pri>
+		<Action sr="act0" ve="7">
+			<code>129</code>
+			<Str sr="arg0" ve="3">function value(name) { var v = global(name); return (typeof v === 'undefined' || v === null) ? '' : String(v); }
+function uuidv4() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    var r = Math.random() * 16 | 0;
+    var v = c === 'x' ? r : (r &amp; 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
+function shQuote(v) { return "'" + String(v).replace(/'/g, "'\"'\"'") + "'"; }
+function ensureDir(path) {
+  var out = shell('mkdir -p ' + shQuote(path) + ' &amp;&amp; printf PAI_DIR_OK', false, 10);
+  return typeof out !== 'undefined' &amp;&amp; String(out).indexOf('PAI_DIR_OK') &gt;= 0;
+}
+function publishJson(queueDir, id, payload) {
+  if (!ensureDir(queueDir)) return false;
+  var finalPath = queueDir + '/' + id + '.json';
+  var partialPath = queueDir + '/.' + id + '.json.partial';
+  if (!writeFile(partialPath, JSON.stringify(payload), false)) return false;
+  var cmd = 'if [ -e ' + shQuote(finalPath) + ' ]; then exit 17; fi; ' +
+            'mv ' + shQuote(partialPath) + ' ' + shQuote(finalPath) + ' &amp;&amp; printf PAI_OK';
+  var out = shell(cmd, false, 10);
+  if (typeof out === 'undefined' || String(out).indexOf('PAI_OK') &lt; 0) {
+    deleteFile(partialPath, 0, false);
+    return false;
+  }
+  return true;
+}
+function readyRoot() {
+  if (value('PaiTiReady') !== '1') { flashLong('Task initiation is not configured. Run PAI TI Setup.'); return ''; }
+  var root = value('PaiTiRoot').replace(/\/+$/, '');
+  if (!root) { flashLong('Missing PaiTiRoot. Run PAI TI Setup.'); return ''; }
+  return root;
+}
+
+var root=readyRoot(); if(!root) exit();
+setGlobal('PaiTiLastScanEpoch',String(Math.floor(Date.now()/1000)));
+var dir=root+'/outbox/to-phone/task-initiation/cards';
+var listed=shell(
+  'D='+shQuote(dir)+'; '+
+  'if [ ! -d "$D" ]; then printf PAI_DIR_MISSING; '+
+  'elif [ ! -r "$D" ] || [ ! -x "$D" ]; then printf PAI_DIR_UNREADABLE; '+
+  'else printf "PAI_DIR_OK\n"; '+
+  'for P in "$D"/*; do '+
+  'if [ -e "$P" ] || [ -L "$P" ]; then printf "%s\n" "$P"; fi; '+
+  'done; fi',
+  false,
+  10
+);
+var listedText=(typeof listed==='undefined' || listed===null)?'':String(listed);
+if(listedText.indexOf('PAI_DIR_OK')!==0){
+  setGlobal('PaiTiCardStatus','Card directory unavailable');
+  flashLong('Task initiation: Card directory unavailable; current state preserved');
+  exit();
+}
+var paths=listedText.split('\n');
+paths.shift();
+paths=paths.map(function(p){return String(p).trim();}).filter(function(p){return !!p;});
+var jsonPaths=paths.filter(function(p){var n=p.substring(p.lastIndexOf('/')+1); return n.endsWith('.json') &amp;&amp; n.charAt(0)!=='.';});
+var valid=jsonPaths.filter(function(p){var n=p.substring(p.lastIndexOf('/')+1); return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.json$/.test(n);});
+function clearCard(){ setGlobal('PaiTiCardId','');setGlobal('PaiTiCardTask','');setGlobal('PaiTiCardInstruction','');setGlobal('PaiTiCardCountdown','');setGlobal('PaiTiCardExpires','');setGlobal('PaiTiCardStatus','No active Card'); }
+if(jsonPaths.length===0){
+  clearCard();
+  setGlobal('PaiTiCardStatus','No JSON Card; entries='+String(paths.length));
+  performTask('PAI TI Cancel Card UI',100,'','','',false,false,'',false);
+  flashLong('Task initiation: no JSON Card in the phone-local directory (entries '+paths.length+')');
+  exit();
+}
+if(paths.length!==1 || jsonPaths.length!==1 || valid.length!==1){ clearCard(); setGlobal('PaiTiCardStatus','Invalid Card directory'); performTask('PAI TI Cancel Card UI',100,'','','',false,false,'',false); flashLong('Task initiation: invalid, conflicting, or multiple Card files'); exit(); }
+try {
+  var p=valid[0], name=p.substring(p.lastIndexOf('/')+1), kind=shell('if [ -f '+shQuote(p)+' ] &amp;&amp; [ ! -L '+shQuote(p)+' ]; then printf PAI_FILE_OK; else printf PAI_FILE_BAD; fi',false,10);
+  if(typeof kind==='undefined' || String(kind).indexOf('PAI_FILE_OK')&lt;0) throw new Error('Card entry is not a regular file');
+  var card=JSON.parse(readFile(p)), now=Math.floor(Date.now()/1000);
+  if(!card || card.schema_version!=='task_initiation_card.v1' || card.card_id+'.json'!==name || typeof card.task_label!=='string' || !card.tiny_start || typeof card.tiny_start.instruction!=='string' || typeof card.start_countdown_seconds!=='number' || typeof card.expires_at_epoch!=='number') throw new Error('invalid Card');
+  var closed=root+'/outbox/to-phone/task-initiation/cards-closed/'+card.card_id+'.json';
+  var closedState=shell('if [ -f '+shQuote(closed)+' ] &amp;&amp; [ ! -L '+shQuote(closed)+' ]; then printf PAI_CLOSED; else printf PAI_OPEN; fi',false,10);
+  if(typeof closedState!=='undefined' &amp;&amp; String(closedState).indexOf('PAI_CLOSED')&gt;=0){
+    clearCard();
+    setGlobal('PaiTiCardStatus','Card already closed');
+    performTask('PAI TI Cancel Card UI',100,'','','',false,false,'',false);
+    flashLong('Task initiation: Card already has a closed marker');
+    exit();
+  }
+  if(card.expires_at_epoch&lt;=now){
+    var expiredBy=now-card.expires_at_epoch;
+    clearCard();
+    setGlobal('PaiTiCardStatus','Card expired '+String(expiredBy)+'s ago');
+    performTask('PAI TI Cancel Card UI',100,'','','',false,false,'',false);
+    flashLong('Task initiation: Card expired '+expiredBy+' seconds ago. Queue a fresh Stuck request.');
+    exit();
+  }
+  setGlobal('PaiTiCardId',card.card_id); setGlobal('PaiTiCardTask',card.task_label); setGlobal('PaiTiCardInstruction',card.tiny_start.instruction); setGlobal('PaiTiCardCountdown',String(card.start_countdown_seconds)); setGlobal('PaiTiCardExpires',String(card.expires_at_epoch)); setGlobal('PaiTiCardStatus','Active');
+  if(value('PaiTiRespondedCardId')===card.card_id){
+    setGlobal('PaiTiCardStatus','Card already answered locally');
+    performTask('PAI TI Cancel Card UI',100,'','','',false,false,'',false);
+    flashLong('Task initiation: this Card was already answered on the phone');
+    exit();
+  }
+  if(value('PaiTiRespondedCardId') &amp;&amp; value('PaiTiRespondedCardId')!==card.card_id) setGlobal('PaiTiRespondedCardId','');
+  performTask('PAI TI Notify Card',100,'','','',false,false,'',false);
+} catch(e){
+  var message=(e &amp;&amp; e.message)?String(e.message):String(e);
+  clearCard();
+  setGlobal('PaiTiCardStatus','Invalid Card: '+message);
+  performTask('PAI TI Cancel Card UI',100,'','','',false,false,'',false);
+  flashLong('Task initiation: could not validate Card — '+message);
+}</Str>
+			<Str sr="arg1" ve="3"/>
+			<Int sr="arg2" val="1"/>
+			<Int sr="arg3" val="45"/>
+		</Action>
+	</Task>
+	<Task sr="task36">
+		<cdate>1785780000000</cdate>
+		<edate>1785916579550</edate>
+		<id>36</id>
+		<nme>PAI TI Notify Card</nme>
+		<pri>100</pri>
+		<Action sr="act0" ve="7">
+			<code>523</code>
+			<Str sr="arg0" ve="3">AI: Take one small step</Str>
+			<Str sr="arg1" ve="3">%PaiTiCardTask
+%PaiTiCardInstruction
+Tap notification to Start</Str>
+			<Str sr="arg10" ve="3"/>
+			<Str sr="arg11" ve="3">AI Task Initiation</Str>
+			<Str sr="arg12" ve="3"/>
+			<Int sr="arg13" val="0"/>
+			<Str sr="arg14" ve="3"/>
+			<Str sr="arg15" ve="3"/>
+			<Img sr="arg2" ve="2">
+				<nme>mw_action_lightbulb</nme>
+			</Img>
+			<Int sr="arg3" val="0"/>
+			<Int sr="arg4" val="1"/>
+			<Int sr="arg5" val="4"/>
+			<Int sr="arg6" val="0"/>
+			<Int sr="arg7" val="0"/>
+			<Int sr="arg8" val="0"/>
+			<Str sr="arg9" ve="3"/>
+			<ListElementItem sr="item0">
+				<label>Shrink</label>
+				<Action sr="action" ve="7">
+					<code>130</code>
+					<Str sr="arg0" ve="3">PAI TI Respond Shrink</Str>
+					<Int sr="arg1">
+						<var>%priority</var>
+					</Int>
+					<Int sr="arg10" val="1"/>
+					<Str sr="arg2" ve="3"/>
+					<Str sr="arg3" ve="3"/>
+					<Str sr="arg4" ve="3"/>
+					<Int sr="arg5" val="0"/>
+					<Int sr="arg6" val="0"/>
+					<Str sr="arg7" ve="3"/>
+					<Int sr="arg8" val="0"/>
+					<Int sr="arg9" val="0"/>
+				</Action>
+				<Img sr="icon" ve="2">
+					<nme>mw_navigation_unfold_less</nme>
+				</Img>
+			</ListElementItem>
+			<ListElementItem sr="item1">
+				<label>Blocked</label>
+				<Action sr="action" ve="7">
+					<code>130</code>
+					<Str sr="arg0" ve="3">PAI TI Respond Blocked</Str>
+					<Int sr="arg1">
+						<var>%priority</var>
+					</Int>
+					<Int sr="arg10" val="1"/>
+					<Str sr="arg2" ve="3"/>
+					<Str sr="arg3" ve="3"/>
+					<Str sr="arg4" ve="3"/>
+					<Int sr="arg5" val="0"/>
+					<Int sr="arg6" val="0"/>
+					<Str sr="arg7" ve="3"/>
+					<Int sr="arg8" val="0"/>
+					<Int sr="arg9" val="0"/>
+				</Action>
+				<Img sr="icon" ve="2">
+					<nme>mw_alert_error</nme>
+				</Img>
+			</ListElementItem>
+			<ListElementItem sr="item2">
+				<label>Defer</label>
+				<Action sr="action" ve="7">
+					<code>130</code>
+					<Str sr="arg0" ve="3">PAI TI Respond Defer</Str>
+					<Int sr="arg1">
+						<var>%priority</var>
+					</Int>
+					<Int sr="arg10" val="1"/>
+					<Str sr="arg2" ve="3"/>
+					<Str sr="arg3" ve="3"/>
+					<Str sr="arg4" ve="3"/>
+					<Int sr="arg5" val="0"/>
+					<Int sr="arg6" val="0"/>
+					<Str sr="arg7" ve="3"/>
+					<Int sr="arg8" val="0"/>
+					<Int sr="arg9" val="0"/>
+				</Action>
+				<Img sr="icon" ve="2">
+					<nme>mw_action_schedule</nme>
+				</Img>
+			</ListElementItem>
+		</Action>
+		<Action sr="act1" ve="7">
+			<code>129</code>
+			<Str sr="arg0" ve="3">function value(name) { var v = global(name); return (typeof v === 'undefined' || v === null) ? '' : String(v); }
+function uuidv4() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    var r = Math.random() * 16 | 0;
+    var v = c === 'x' ? r : (r &amp; 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
+function shQuote(v) { return "'" + String(v).replace(/'/g, "'\"'\"'") + "'"; }
+function ensureDir(path) {
+  var out = shell('mkdir -p ' + shQuote(path) + ' &amp;&amp; printf PAI_DIR_OK', false, 10);
+  return typeof out !== 'undefined' &amp;&amp; String(out).indexOf('PAI_DIR_OK') &gt;= 0;
+}
+function publishJson(queueDir, id, payload) {
+  if (!ensureDir(queueDir)) return false;
+  var finalPath = queueDir + '/' + id + '.json';
+  var partialPath = queueDir + '/.' + id + '.json.partial';
+  if (!writeFile(partialPath, JSON.stringify(payload), false)) return false;
+  var cmd = 'if [ -e ' + shQuote(finalPath) + ' ]; then exit 17; fi; ' +
+            'mv ' + shQuote(partialPath) + ' ' + shQuote(finalPath) + ' &amp;&amp; printf PAI_OK';
+  var out = shell(cmd, false, 10);
+  if (typeof out === 'undefined' || String(out).indexOf('PAI_OK') &lt; 0) {
+    deleteFile(partialPath, 0, false);
+    return false;
+  }
+  return true;
+}
+function readyRoot() {
+  if (value('PaiTiReady') !== '1') { flashLong('Task initiation is not configured. Run PAI TI Setup.'); return ''; }
+  var root = value('PaiTiRoot').replace(/\/+$/, '');
+  if (!root) { flashLong('Missing PaiTiRoot. Run PAI TI Setup.'); return ''; }
+  return root;
+}
+
+var root=readyRoot(); if(!root) exit();
+var cardId=value('PaiTiCardId'); if(!cardId) exit();
+if(value('PaiTiReceiptCardId')===cardId) exit();
+var id=uuidv4(); var payload={schema_version:'task_initiation_card_receipt.v1',receipt_id:id,card_id:cardId,posted_at_epoch:Math.floor(Date.now()/1000)};
+if(!publishJson(root+'/inbox/task-initiation/receipts',id,payload)){ flashLong('Could not queue Card Receipt'); exit(); }
+setGlobal('PaiTiReceiptCardId',cardId);</Str>
+			<Str sr="arg1" ve="3"/>
+			<Int sr="arg2" val="1"/>
+			<Int sr="arg3" val="45"/>
+		</Action>
+	</Task>
+	<Task sr="task37">
+		<cdate>1785780000000</cdate>
+		<edate>1785916543112</edate>
+		<id>37</id>
+		<nme>PAI TI Open Card</nme>
+		<pri>100</pri>
+		<Action sr="act0" ve="7">
+			<code>129</code>
+			<Str sr="arg0" ve="3">function value(name) { var v = global(name); return (typeof v === 'undefined' || v === null) ? '' : String(v); }
+function uuidv4() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    var r = Math.random() * 16 | 0;
+    var v = c === 'x' ? r : (r &amp; 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
+function shQuote(v) { return "'" + String(v).replace(/'/g, "'\"'\"'") + "'"; }
+function ensureDir(path) {
+  var out = shell('mkdir -p ' + shQuote(path) + ' &amp;&amp; printf PAI_DIR_OK', false, 10);
+  return typeof out !== 'undefined' &amp;&amp; String(out).indexOf('PAI_DIR_OK') &gt;= 0;
+}
+function publishJson(queueDir, id, payload) {
+  if (!ensureDir(queueDir)) return false;
+  var finalPath = queueDir + '/' + id + '.json';
+  var partialPath = queueDir + '/.' + id + '.json.partial';
+  if (!writeFile(partialPath, JSON.stringify(payload), false)) return false;
+  var cmd = 'if [ -e ' + shQuote(finalPath) + ' ]; then exit 17; fi; ' +
+            'mv ' + shQuote(partialPath) + ' ' + shQuote(finalPath) + ' &amp;&amp; printf PAI_OK';
+  var out = shell(cmd, false, 10);
+  if (typeof out === 'undefined' || String(out).indexOf('PAI_OK') &lt; 0) {
+    deleteFile(partialPath, 0, false);
+    return false;
+  }
+  return true;
+}
+function readyRoot() {
+  if (value('PaiTiReady') !== '1') { flashLong('Task initiation is not configured. Run PAI TI Setup.'); return ''; }
+  var root = value('PaiTiRoot').replace(/\/+$/, '');
+  if (!root) { flashLong('Missing PaiTiRoot. Run PAI TI Setup.'); return ''; }
+  return root;
+}
+
+var root=readyRoot(); if(!root) exit();
+performTask('PAI TI Scan Cards',100,'','','',false,false,'',false);
+var id=value('PaiTiCardId'), exp=parseInt(value('PaiTiCardExpires')||'0',10), now=Math.floor(Date.now()/1000);
+if(!id || !exp || exp&lt;=now || value('PaiTiRespondedCardId')===id){
+  flashLong('No actionable Card — '+(value('PaiTiCardStatus')||'unknown status'));
+  exit();
+}
+setGlobal('PaiTiSceneAction','');
+performTask('PAI TI Scene Host',100,'','','',false,false,'',false);</Str>
+			<Str sr="arg1" ve="3"/>
+			<Int sr="arg2" val="1"/>
+			<Int sr="arg3" val="45"/>
+		</Action>
+	</Task>
+	<Task sr="task38">
+		<cdate>1785780000000</cdate>
+		<edate>1785780000000</edate>
+		<id>38</id>
+		<nme>PAI TI Respond Start</nme>
+		<pri>100</pri>
+		<Action sr="act0" ve="7">
+			<code>129</code>
+			<Str sr="arg0" ve="3">function value(name) { var v = global(name); return (typeof v === 'undefined' || v === null) ? '' : String(v); }
+function uuidv4() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    var r = Math.random() * 16 | 0;
+    var v = c === 'x' ? r : (r &amp; 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
+function shQuote(v) { return "'" + String(v).replace(/'/g, "'\"'\"'") + "'"; }
+function ensureDir(path) {
+  var out = shell('mkdir -p ' + shQuote(path) + ' &amp;&amp; printf PAI_DIR_OK', false, 10);
+  return typeof out !== 'undefined' &amp;&amp; String(out).indexOf('PAI_DIR_OK') &gt;= 0;
+}
+function publishJson(queueDir, id, payload) {
+  if (!ensureDir(queueDir)) return false;
+  var finalPath = queueDir + '/' + id + '.json';
+  var partialPath = queueDir + '/.' + id + '.json.partial';
+  if (!writeFile(partialPath, JSON.stringify(payload), false)) return false;
+  var cmd = 'if [ -e ' + shQuote(finalPath) + ' ]; then exit 17; fi; ' +
+            'mv ' + shQuote(partialPath) + ' ' + shQuote(finalPath) + ' &amp;&amp; printf PAI_OK';
+  var out = shell(cmd, false, 10);
+  if (typeof out === 'undefined' || String(out).indexOf('PAI_OK') &lt; 0) {
+    deleteFile(partialPath, 0, false);
+    return false;
+  }
+  return true;
+}
+function readyRoot() {
+  if (value('PaiTiReady') !== '1') { flashLong('Task initiation is not configured. Run PAI TI Setup.'); return ''; }
+  var root = value('PaiTiRoot').replace(/\/+$/, '');
+  if (!root) { flashLong('Missing PaiTiRoot. Run PAI TI Setup.'); return ''; }
+  return root;
+}
+
+var root=readyRoot(); if(!root) exit();
+if(value('PaiTiResponseBusy')==='1'){ flash('Response already being saved'); exit(); }
+setGlobal('PaiTiResponseBusy','1');
+var cardId=value('PaiTiCardId'); var exp=parseInt(value('PaiTiCardExpires')||'0',10); var now=Math.floor(Date.now()/1000);
+if(!cardId || !exp || exp&lt;=now){ setGlobal('PaiTiResponseBusy','0'); flashLong('This Card is no longer actionable'); performTask('PAI TI Scan Cards',100,'','','',false,false,'',false); exit(); }
+if(value('PaiTiRespondedCardId')===cardId){ setGlobal('PaiTiResponseBusy','0'); flash('Response already queued'); exit(); }
+var detail=null;
+
+
+if(cardId!==value('PaiTiCardId')){ setGlobal('PaiTiResponseBusy','0'); flashLong('Card changed while responding'); exit(); }
+var id=uuidv4(); var payload={schema_version:'task_initiation_response.v1',response_id:id,card_id:cardId,action:'start',detail:detail,occurred_at_epoch:Math.floor(Date.now()/1000)};
+if(!publishJson(root+'/inbox/task-initiation/responses',id,payload)){ setGlobal('PaiTiResponseBusy','0'); flashLong('Could not queue Response'); exit(); }
+setGlobal('PaiTiRespondedCardId',cardId); setGlobal('PaiTiCardStatus','Response queued; waiting for synchronization'); setGlobal('PaiTiResponseBusy','0');
+performTask('PAI TI Cancel Card UI',100,'','','',false,false,'',false); flash('Response queued');</Str>
+			<Str sr="arg1" ve="3"/>
+			<Int sr="arg2" val="1"/>
+			<Int sr="arg3" val="45"/>
+		</Action>
+	</Task>
+	<Task sr="task39">
+		<cdate>1785780000000</cdate>
+		<edate>1785780000000</edate>
+		<id>39</id>
+		<nme>PAI TI Respond Shrink</nme>
+		<pri>100</pri>
+		<Action sr="act0" ve="7">
+			<code>129</code>
+			<Str sr="arg0" ve="3">function value(name) { var v = global(name); return (typeof v === 'undefined' || v === null) ? '' : String(v); }
+function uuidv4() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    var r = Math.random() * 16 | 0;
+    var v = c === 'x' ? r : (r &amp; 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
+function shQuote(v) { return "'" + String(v).replace(/'/g, "'\"'\"'") + "'"; }
+function ensureDir(path) {
+  var out = shell('mkdir -p ' + shQuote(path) + ' &amp;&amp; printf PAI_DIR_OK', false, 10);
+  return typeof out !== 'undefined' &amp;&amp; String(out).indexOf('PAI_DIR_OK') &gt;= 0;
+}
+function publishJson(queueDir, id, payload) {
+  if (!ensureDir(queueDir)) return false;
+  var finalPath = queueDir + '/' + id + '.json';
+  var partialPath = queueDir + '/.' + id + '.json.partial';
+  if (!writeFile(partialPath, JSON.stringify(payload), false)) return false;
+  var cmd = 'if [ -e ' + shQuote(finalPath) + ' ]; then exit 17; fi; ' +
+            'mv ' + shQuote(partialPath) + ' ' + shQuote(finalPath) + ' &amp;&amp; printf PAI_OK';
+  var out = shell(cmd, false, 10);
+  if (typeof out === 'undefined' || String(out).indexOf('PAI_OK') &lt; 0) {
+    deleteFile(partialPath, 0, false);
+    return false;
+  }
+  return true;
+}
+function readyRoot() {
+  if (value('PaiTiReady') !== '1') { flashLong('Task initiation is not configured. Run PAI TI Setup.'); return ''; }
+  var root = value('PaiTiRoot').replace(/\/+$/, '');
+  if (!root) { flashLong('Missing PaiTiRoot. Run PAI TI Setup.'); return ''; }
+  return root;
+}
+
+var root=readyRoot(); if(!root) exit();
+if(value('PaiTiResponseBusy')==='1'){ flash('Response already being saved'); exit(); }
+setGlobal('PaiTiResponseBusy','1');
+var cardId=value('PaiTiCardId'); var exp=parseInt(value('PaiTiCardExpires')||'0',10); var now=Math.floor(Date.now()/1000);
+if(!cardId || !exp || exp&lt;=now){ setGlobal('PaiTiResponseBusy','0'); flashLong('This Card is no longer actionable'); performTask('PAI TI Scan Cards',100,'','','',false,false,'',false); exit(); }
+if(value('PaiTiRespondedCardId')===cardId){ setGlobal('PaiTiResponseBusy','0'); flash('Response already queued'); exit(); }
+var detail=null;
+detail=prompt('What would make this easier?', '');
+if(detail===null){ setGlobal('PaiTiResponseBusy','0'); exit(); } detail=String(detail).trim(); if(!detail){ setGlobal('PaiTiResponseBusy','0'); flashLong('A short detail is required'); exit(); }
+if(cardId!==value('PaiTiCardId')){ setGlobal('PaiTiResponseBusy','0'); flashLong('Card changed while responding'); exit(); }
+var id=uuidv4(); var payload={schema_version:'task_initiation_response.v1',response_id:id,card_id:cardId,action:'shrink',detail:detail,occurred_at_epoch:Math.floor(Date.now()/1000)};
+if(!publishJson(root+'/inbox/task-initiation/responses',id,payload)){ setGlobal('PaiTiResponseBusy','0'); flashLong('Could not queue Response'); exit(); }
+setGlobal('PaiTiRespondedCardId',cardId); setGlobal('PaiTiCardStatus','Response queued; waiting for synchronization'); setGlobal('PaiTiResponseBusy','0');
+performTask('PAI TI Cancel Card UI',100,'','','',false,false,'',false); flash('Response queued');</Str>
+			<Str sr="arg1" ve="3"/>
+			<Int sr="arg2" val="1"/>
+			<Int sr="arg3" val="45"/>
+		</Action>
+	</Task>
+	<Task sr="task40">
+		<cdate>1785780000000</cdate>
+		<edate>1785780000000</edate>
+		<id>40</id>
+		<nme>PAI TI Respond Blocked</nme>
+		<pri>100</pri>
+		<Action sr="act0" ve="7">
+			<code>129</code>
+			<Str sr="arg0" ve="3">function value(name) { var v = global(name); return (typeof v === 'undefined' || v === null) ? '' : String(v); }
+function uuidv4() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    var r = Math.random() * 16 | 0;
+    var v = c === 'x' ? r : (r &amp; 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
+function shQuote(v) { return "'" + String(v).replace(/'/g, "'\"'\"'") + "'"; }
+function ensureDir(path) {
+  var out = shell('mkdir -p ' + shQuote(path) + ' &amp;&amp; printf PAI_DIR_OK', false, 10);
+  return typeof out !== 'undefined' &amp;&amp; String(out).indexOf('PAI_DIR_OK') &gt;= 0;
+}
+function publishJson(queueDir, id, payload) {
+  if (!ensureDir(queueDir)) return false;
+  var finalPath = queueDir + '/' + id + '.json';
+  var partialPath = queueDir + '/.' + id + '.json.partial';
+  if (!writeFile(partialPath, JSON.stringify(payload), false)) return false;
+  var cmd = 'if [ -e ' + shQuote(finalPath) + ' ]; then exit 17; fi; ' +
+            'mv ' + shQuote(partialPath) + ' ' + shQuote(finalPath) + ' &amp;&amp; printf PAI_OK';
+  var out = shell(cmd, false, 10);
+  if (typeof out === 'undefined' || String(out).indexOf('PAI_OK') &lt; 0) {
+    deleteFile(partialPath, 0, false);
+    return false;
+  }
+  return true;
+}
+function readyRoot() {
+  if (value('PaiTiReady') !== '1') { flashLong('Task initiation is not configured. Run PAI TI Setup.'); return ''; }
+  var root = value('PaiTiRoot').replace(/\/+$/, '');
+  if (!root) { flashLong('Missing PaiTiRoot. Run PAI TI Setup.'); return ''; }
+  return root;
+}
+
+var root=readyRoot(); if(!root) exit();
+if(value('PaiTiResponseBusy')==='1'){ flash('Response already being saved'); exit(); }
+setGlobal('PaiTiResponseBusy','1');
+var cardId=value('PaiTiCardId'); var exp=parseInt(value('PaiTiCardExpires')||'0',10); var now=Math.floor(Date.now()/1000);
+if(!cardId || !exp || exp&lt;=now){ setGlobal('PaiTiResponseBusy','0'); flashLong('This Card is no longer actionable'); performTask('PAI TI Scan Cards',100,'','','',false,false,'',false); exit(); }
+if(value('PaiTiRespondedCardId')===cardId){ setGlobal('PaiTiResponseBusy','0'); flash('Response already queued'); exit(); }
+var detail=null;
+detail=prompt('What is blocking you?', '');
+if(detail===null){ setGlobal('PaiTiResponseBusy','0'); exit(); } detail=String(detail).trim(); if(!detail){ setGlobal('PaiTiResponseBusy','0'); flashLong('A short detail is required'); exit(); }
+if(cardId!==value('PaiTiCardId')){ setGlobal('PaiTiResponseBusy','0'); flashLong('Card changed while responding'); exit(); }
+var id=uuidv4(); var payload={schema_version:'task_initiation_response.v1',response_id:id,card_id:cardId,action:'blocked',detail:detail,occurred_at_epoch:Math.floor(Date.now()/1000)};
+if(!publishJson(root+'/inbox/task-initiation/responses',id,payload)){ setGlobal('PaiTiResponseBusy','0'); flashLong('Could not queue Response'); exit(); }
+setGlobal('PaiTiRespondedCardId',cardId); setGlobal('PaiTiCardStatus','Response queued; waiting for synchronization'); setGlobal('PaiTiResponseBusy','0');
+performTask('PAI TI Cancel Card UI',100,'','','',false,false,'',false); flash('Response queued');</Str>
+			<Str sr="arg1" ve="3"/>
+			<Int sr="arg2" val="1"/>
+			<Int sr="arg3" val="45"/>
+		</Action>
+	</Task>
+	<Task sr="task41">
+		<cdate>1785780000000</cdate>
+		<edate>1785780000000</edate>
+		<id>41</id>
+		<nme>PAI TI Respond Defer</nme>
+		<pri>100</pri>
+		<Action sr="act0" ve="7">
+			<code>129</code>
+			<Str sr="arg0" ve="3">function value(name) { var v = global(name); return (typeof v === 'undefined' || v === null) ? '' : String(v); }
+function uuidv4() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    var r = Math.random() * 16 | 0;
+    var v = c === 'x' ? r : (r &amp; 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
+function shQuote(v) { return "'" + String(v).replace(/'/g, "'\"'\"'") + "'"; }
+function ensureDir(path) {
+  var out = shell('mkdir -p ' + shQuote(path) + ' &amp;&amp; printf PAI_DIR_OK', false, 10);
+  return typeof out !== 'undefined' &amp;&amp; String(out).indexOf('PAI_DIR_OK') &gt;= 0;
+}
+function publishJson(queueDir, id, payload) {
+  if (!ensureDir(queueDir)) return false;
+  var finalPath = queueDir + '/' + id + '.json';
+  var partialPath = queueDir + '/.' + id + '.json.partial';
+  if (!writeFile(partialPath, JSON.stringify(payload), false)) return false;
+  var cmd = 'if [ -e ' + shQuote(finalPath) + ' ]; then exit 17; fi; ' +
+            'mv ' + shQuote(partialPath) + ' ' + shQuote(finalPath) + ' &amp;&amp; printf PAI_OK';
+  var out = shell(cmd, false, 10);
+  if (typeof out === 'undefined' || String(out).indexOf('PAI_OK') &lt; 0) {
+    deleteFile(partialPath, 0, false);
+    return false;
+  }
+  return true;
+}
+function readyRoot() {
+  if (value('PaiTiReady') !== '1') { flashLong('Task initiation is not configured. Run PAI TI Setup.'); return ''; }
+  var root = value('PaiTiRoot').replace(/\/+$/, '');
+  if (!root) { flashLong('Missing PaiTiRoot. Run PAI TI Setup.'); return ''; }
+  return root;
+}
+
+var root=readyRoot(); if(!root) exit();
+if(value('PaiTiResponseBusy')==='1'){ flash('Response already being saved'); exit(); }
+setGlobal('PaiTiResponseBusy','1');
+var cardId=value('PaiTiCardId'); var exp=parseInt(value('PaiTiCardExpires')||'0',10); var now=Math.floor(Date.now()/1000);
+if(!cardId || !exp || exp&lt;=now){ setGlobal('PaiTiResponseBusy','0'); flashLong('This Card is no longer actionable'); performTask('PAI TI Scan Cards',100,'','','',false,false,'',false); exit(); }
+if(value('PaiTiRespondedCardId')===cardId){ setGlobal('PaiTiResponseBusy','0'); flash('Response already queued'); exit(); }
+var detail=null;
+
+
+if(cardId!==value('PaiTiCardId')){ setGlobal('PaiTiResponseBusy','0'); flashLong('Card changed while responding'); exit(); }
+var id=uuidv4(); var payload={schema_version:'task_initiation_response.v1',response_id:id,card_id:cardId,action:'defer',detail:detail,occurred_at_epoch:Math.floor(Date.now()/1000)};
+if(!publishJson(root+'/inbox/task-initiation/responses',id,payload)){ setGlobal('PaiTiResponseBusy','0'); flashLong('Could not queue Response'); exit(); }
+setGlobal('PaiTiRespondedCardId',cardId); setGlobal('PaiTiCardStatus','Response queued; waiting for synchronization'); setGlobal('PaiTiResponseBusy','0');
+performTask('PAI TI Cancel Card UI',100,'','','',false,false,'',false); flash('Response queued');</Str>
+			<Str sr="arg1" ve="3"/>
+			<Int sr="arg2" val="1"/>
+			<Int sr="arg3" val="45"/>
+		</Action>
+	</Task>
+	<Task sr="task42">
+		<cdate>1785780000000</cdate>
+		<edate>1785780000000</edate>
+		<id>42</id>
+		<nme>PAI TI Cancel Card UI</nme>
+		<pri>100</pri>
+		<Action sr="act0" ve="7">
+			<code>779</code>
+			<Str sr="arg0" ve="3">AI: Take one small step</Str>
+			<Int sr="arg1" val="0"/>
+		</Action>
+	</Task>
+	<Task sr="task43">
+		<cdate>1785780000000</cdate>
+		<edate>1785780000000</edate>
+		<id>43</id>
+		<nme>PAI TI Diagnostics</nme>
+		<pri>100</pri>
+		<Action sr="act0" ve="7">
+			<code>129</code>
+			<Str sr="arg0" ve="3">function value(name) { var v = global(name); return (typeof v === 'undefined' || v === null) ? '' : String(v); }
+function uuidv4() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    var r = Math.random() * 16 | 0;
+    var v = c === 'x' ? r : (r &amp; 0x3 | 0x8);
+    return v.toString(16);
+  });
+}
+function shQuote(v) { return "'" + String(v).replace(/'/g, "'\"'\"'") + "'"; }
+function ensureDir(path) {
+  var out = shell('mkdir -p ' + shQuote(path) + ' &amp;&amp; printf PAI_DIR_OK', false, 10);
+  return typeof out !== 'undefined' &amp;&amp; String(out).indexOf('PAI_DIR_OK') &gt;= 0;
+}
+function publishJson(queueDir, id, payload) {
+  if (!ensureDir(queueDir)) return false;
+  var finalPath = queueDir + '/' + id + '.json';
+  var partialPath = queueDir + '/.' + id + '.json.partial';
+  if (!writeFile(partialPath, JSON.stringify(payload), false)) return false;
+  var cmd = 'if [ -e ' + shQuote(finalPath) + ' ]; then exit 17; fi; ' +
+            'mv ' + shQuote(partialPath) + ' ' + shQuote(finalPath) + ' &amp;&amp; printf PAI_OK';
+  var out = shell(cmd, false, 10);
+  if (typeof out === 'undefined' || String(out).indexOf('PAI_OK') &lt; 0) {
+    deleteFile(partialPath, 0, false);
+    return false;
+  }
+  return true;
+}
+function readyRoot() {
+  if (value('PaiTiReady') !== '1') { flashLong('Task initiation is not configured. Run PAI TI Setup.'); return ''; }
+  var root = value('PaiTiRoot').replace(/\/+$/, '');
+  if (!root) { flashLong('Missing PaiTiRoot. Run PAI TI Setup.'); return ''; }
+  return root;
+}
+
+var root=value('PaiTiRoot').replace(/\/+$/,'');
+function count(path){
+  var x=shell(
+    'D='+shQuote(path)+'; '+
+    'if [ ! -d "$D" ] || [ ! -r "$D" ] || [ ! -x "$D" ]; then printf PAI_UNAVAILABLE; '+
+    'else N=0; for P in "$D"/*; do if [ -e "$P" ] || [ -L "$P" ]; then N=$((N+1)); fi; done; printf "%s" "$N"; fi',
+    false,
+    10
+  );
+  if(typeof x==='undefined' || String(x).indexOf('PAI_UNAVAILABLE')&gt;=0) return 'unavailable';
+  return String(x).trim() || '0';
+}
+var now=Math.floor(Date.now()/1000), exp=parseInt(value('PaiTiCardExpires')||'0',10);
+var lines=[
+ 'Ready: '+value('PaiTiReady'), 'Version: '+value('PaiTiVersion'), 'Root: '+root,
+ 'Last scan epoch: '+(value('PaiTiLastScanEpoch')||'none'),
+ 'Card ID: '+(value('PaiTiCardId')||'none'), 'Card status: '+(value('PaiTiCardStatus')||'unknown'),
+ 'Card expiry remaining: '+(exp?String(exp-now)+'s':'none'),
+ 'Response busy: '+value('PaiTiResponseBusy'), 'Receipt Card: '+(value('PaiTiReceiptCardId')||'none'), 'Locally answered: '+(value('PaiTiRespondedCardId')||'none')
+];
+if(root){lines.push('Stuck queued: '+count(root+'/inbox/task-initiation/stuck'));lines.push('Responses queued: '+count(root+'/inbox/task-initiation/responses'));lines.push('Receipts queued: '+count(root+'/inbox/task-initiation/receipts'));lines.push('Active Card entries: '+count(root+'/outbox/to-phone/task-initiation/cards'));}
+popup('PAI TI Diagnostics',lines.join('\n'),false,'','',120);</Str>
+			<Str sr="arg1" ve="3"/>
+			<Int sr="arg2" val="1"/>
+			<Int sr="arg3" val="45"/>
+		</Action>
+	</Task>
+	<Task sr="task44">
+		<cdate>1785780000000</cdate>
+		<edate>1785780000000</edate>
+		<id>44</id>
+		<nme>PAI TI Boot Scan</nme>
+		<pri>100</pri>
+		<Action sr="act0" ve="7">
+			<code>129</code>
+			<Str sr="arg0" ve="3">if(global('PaiTiReady')!=='1') exit();
+wait(15000);
+performTask('PAI TI Scan Cards',100,'','','',false,false,'',false);</Str>
+			<Str sr="arg1" ve="3"/>
+			<Int sr="arg2" val="1"/>
+			<Int sr="arg3" val="45"/>
+		</Action>
+	</Task>
+	<Task sr="task45">
+		<cdate>1785780000000</cdate>
+		<edate>1785780000000</edate>
+		<id>45</id>
+		<nme>PAI TI Safe Mode</nme>
+		<pri>100</pri>
+		<Action sr="act0" ve="7">
+			<code>129</code>
+			<Str sr="arg0" ve="3">setGlobal('PaiTiReady','0'); setGlobal('PaiTiCardStatus','Safe mode'); performTask('PAI TI Cancel Card UI',100,'','','',false,false,'',false); flashLong('Task initiation safe mode enabled. Run PAI TI Setup to re-enable.');</Str>
+			<Str sr="arg1" ve="3"/>
+			<Int sr="arg2" val="1"/>
+			<Int sr="arg3" val="45"/>
+		</Action>
+	</Task>
+	<Task sr="task46">
+		<cdate>1785780000000</cdate>
+		<edate>1785780000000</edate>
+		<id>46</id>
+		<nme>PAI TI Scene Host</nme>
+		<pri>100</pri>
+		<Action sr="act0" ve="7">
+			<code>479</code>
+			<Bundle sr="arg0">
+				<Vals sr="val">
+					<net.dinglisch.android.tasker.RELEVANT_VARIABLES>&lt;StringArray sr=""/&gt;</net.dinglisch.android.tasker.RELEVANT_VARIABLES>
+					<net.dinglisch.android.tasker.RELEVANT_VARIABLES-type>[Ljava.lang.String;</net.dinglisch.android.tasker.RELEVANT_VARIABLES-type>
+				</Vals>
+			</Bundle>
+			<Str sr="arg1" ve="3">PAI TI Card</Str>
+			<Str sr="arg10" ve="3"/>
+			<Str sr="arg11" ve="3"/>
+			<Int sr="arg12" val="0"/>
+			<Int sr="arg13" val="1"/>
+			<Int sr="arg14" val="1"/>
+			<Str sr="arg15" ve="3"/>
+			<Int sr="arg16" val="1"/>
+			<Str sr="arg2" ve="3">pai-ti-card-v1</Str>
+			<Str sr="arg3" ve="3">Dialog</Str>
+			<Str sr="arg4" ve="3"/>
+			<Str sr="arg5" ve="3"/>
+			<Str sr="arg6" ve="3"/>
+			<Str sr="arg7" ve="3"/>
+			<Int sr="arg8" val="0"/>
+			<Str sr="arg9" ve="3"/>
+		</Action>
+		<Action sr="act1" ve="7">
+			<code>129</code>
+			<Str sr="arg0" ve="3">var action=global('PaiTiSceneAction'); setGlobal('PaiTiSceneAction','');
+if(action==='start') performTask('PAI TI Respond Start',100,'','','',false,false,'',false);
+else if(action==='shrink') performTask('PAI TI Respond Shrink',100,'','','',false,false,'',false);
+else if(action==='blocked') performTask('PAI TI Respond Blocked',100,'','','',false,false,'',false);
+else if(action==='defer') performTask('PAI TI Respond Defer',100,'','','',false,false,'',false);</Str>
+			<Str sr="arg1" ve="3"/>
+			<Int sr="arg2" val="1"/>
+			<Int sr="arg3" val="45"/>
+		</Action>
+	</Task>
+</TaskerData>

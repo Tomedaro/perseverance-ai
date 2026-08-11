@@ -1,6 +1,6 @@
 # Current state
 
-Snapshot date: 2026-08-02.
+Snapshot date: 2026-08-10.
 
 This file records what is true in the repository now. It separates implemented behavior, partial behavior, runtime defaults, unresolved architecture, and planned work. Code and tests remain authoritative when this file drifts.
 
@@ -61,6 +61,7 @@ intent
 - Owner-only Response reconciliation: `respond` reconciles only the Card owner; explicit fixture-free `reconcile` advances all nonterminal interaction deadlines.
 - Deterministic no-model placeholder worker produces validated Context, Proposal, and Card.
 - Redacted seven-command CLI (`python -m ai_system.task_initiation_cli`): `init`, `ingest-stuck`, `show`, `list-active`, `respond`, `reconcile`, `check-db`.
+- Read-only pre-Outcome baseline reporter (`python -m ai_system.task_initiation_baseline`) derives mechanical trigger/post/response/Start latency and action/revision counts from validated kernel state plus optional immutable Receipt events; task labels are omitted by default. It does not define or persist `task_initiation_outcome.v1`.
 - Expected task-initiation failures use one dependency-free taxonomy in `task_initiation_errors.py`; persistence, kernel, and CLI import the same class identities directly.
 - Verified through the canonical task-initiation full gate, including deterministic lifecycle, corruption/integrity, schema-signature, dependency-boundary, manifest-backed public acceptance, and bounded generated Hypothesis state-machine checks. Exact command evidence belongs in `workflow/VERIFICATION_LOG.md`. No NixOS rebuild, systemd service, phone, model/provider, live vault mutation, or remote call was exercised.
 
@@ -78,7 +79,7 @@ The top-level Nix composition currently expresses these defaults:
 - `llm-planner` enabled but its timer disabled;
 - `dialog-bridge` enabled but its timer disabled;
 - `recovery-trigger` disabled;
-- `task-initiation-bridge` implemented as a transport spike but disabled pending target-phone setup and evidence;
+- `task-initiation-bridge` is implemented and core live transport is accepted; repository default remains disabled so each live host opts in explicitly;
 - `intervention-outcomes` timer enabled;
 - `coach-daemon`, phone bridge, Anki bridge, session manager, action bridge, and recovery manager enabled;
 - action authority level remains `2` as a transitional coarse guard;
@@ -98,9 +99,9 @@ These are repository defaults, not proof of the live target-machine configuratio
 - The implementation is decomposed into narrow, testable components.
 
 ## Partial or transitional behavior
-- Milestone 1 task-initiation contracts are frozen (commit `a7bffe6`): five stable boundary validators (stuck, card, response, context, proposal), a provisional card_receipt validator awaiting live confirmation, and a private pure aggregate reducer owned by `task_initiation_reducer.py` and covered by the canonical task-initiation verification gate. Outcome evidence is documented but not implemented (deferred to Milestone 5).
+- Task-initiation boundary contracts now have six frozen validators: Stuck, Card, Response, Context, Proposal, and Card Receipt v1. Card Receipt was frozen after core real-device transport evidence as one successful Card-notification posting occurrence for a Card; distinct Receipt IDs may represent independent re-posts. It remains transport-only and non-closing. Outcome evidence is still deferred to Milestone 5.
 
-- The deterministic local kernel skeleton is implemented. A disabled-by-default `task-initiation-bridge` now provides the first Syncthing/Obsidian transport spike: immutable Tasker Stuck/Response/Receipt inboxes, phone-captured self-contained task descriptions, immutable Card projection, one-active-phone-Card serialization, timer-driven expiry reconciliation, retry/path service wiring, and processed/failed/closed archives. It has mechanical tests but no target-phone evidence yet, so Milestone 3 remains in progress and Receipt is not frozen. Remote provider integration, allowlisted production context, Outcome/evaluation, and real-use evidence remain unimplemented.
+- The deterministic local kernel skeleton plus Tasker/Syncthing transport have passed the core real-device path: phone Stuck publication, Syncthing ingress, bridge processing, Card projection back to the phone, notification Receipt, Start Response, and Card retirement. The shell-backed `1.1.2-observable` scanner removed the earlier `/false` failure and exposes normal scanner exit states. Exact export normalization and several offline/reboot/response-variant hardening cases remain before the real-use trial, but they no longer block Milestone 4. Remote provider integration, production context assembly, Outcome evidence, and real-use evaluation remain unimplemented.
 - Named capabilities exist, but numeric action authority and several default-enabled gates remain transitional.
 - TaskNotes apply validation exists; real apply, atomic mutation, conflict recovery, and authoritative apply journaling do not.
 - Two proposal families still coexist in code. ADR 0008 selects the newer Obsidian proposal/approval/task-draft chain as the direction for future durable proposals and treats the older `llm-planner`/`AI/proposed-tasks` surface as legacy/specialist compatibility pending adaptation or retirement.
@@ -123,7 +124,7 @@ ADR 0008 accepts a narrow first product loop and target runtime:
 - real TaskNotes apply is not required for the first loop;
 - success is evaluated through start behavior, meaningful engagement, friction, and burden.
 
-This direction is partially implemented. The deterministic local kernel and a disabled-by-default Syncthing/Tasker transport spike exist, but the transport has not passed target-phone/offline/reboot tests and the provisional Receipt semantics are not frozen. The repository still lacks a remote provider adapter, allowlisted production context runtime, Outcome evidence, and real-use evaluation.
+This direction is partially implemented. The deterministic local kernel and core target-phone Syncthing/Tasker transport path now work, Card Receipt v1 is frozen, and the safe repository default remains off. Pre-trial phone hardening is still open. The repository still lacks the production allowlisted context runtime, remote provider adapter/shadow mode, Outcome evidence, and real-use evaluation.
 
 ## Model runtime status
 

@@ -106,3 +106,35 @@ Consequences:
 - The local placeholder worker is deterministic and makes no model call.
 - Tasker transport/authentication, Receipt, model/provider work, TaskNotes mutation, Outcome/evaluation, and service wiring remain later milestones.
 - Milestone 2 is not marked complete until human review.
+
+## 2026-08-10 - Accept core Tasker transport and freeze Card Receipt v1
+
+Status: accepted
+
+Decision:
+Treat the observed real-device Stuck → Card → Receipt → Start → closed-Card path as sufficient to unblock Milestone 4. Freeze `task_initiation_card_receipt.v1` with exactly `receipt_id`, `card_id`, and `posted_at_epoch`, meaning one successful Card-notification posting occurrence for a Card. Multiple distinct Receipt IDs for the same Card are valid evidence occurrences; the earliest valid posting is the first-known presentation time. The current Tasker adapter normally emits at most one Receipt per Card. Keep Receipt transport-only and non-closing. Keep the repository bridge default off; live hosts opt in explicitly.
+
+Why:
+The real phone/laptop path has demonstrated the core transport boundary, including recovery from the earlier Tasker `/false` scanner failure. Continuing to block bounded-context/model work on every phone reliability edge case would over-invest in adapter mechanics before proving the AI proposal adds value. At the same time, claiming unrun offline/reboot cases as verified would weaken the project's evidence discipline.
+
+Consequences:
+- Card Receipt v1 joins the frozen boundary set; Outcome remains deferred.
+- Exact export normalization, Shrink/Blocked/Defer live evidence, offline/reboot recovery, local expiry presentation, and other phone hardening become a pre-Milestone-6 gate rather than a Milestone-4 blocker.
+- Device/surface identity is not added to v1. Re-posts of the same Card may use additional Receipt IDs without widening the schema; requirements that need attribution to a particular device/surface require a new version or separate transport metadata.
+- The current Tasker adapter does not execute the Card countdown. Any future countdown remains local and side-effect-free.
+
+## 2026-08-10 - Preserve deterministic baseline and use provider shadow mode first
+
+Status: accepted
+
+Decision:
+Before remote model proposals become user-facing, collect a read-only mechanical baseline from existing kernel state plus immutable Card Receipt evidence, then run the first provider in shadow mode against the deterministic proposal worker.
+
+Why:
+Mechanical correctness and product usefulness are different questions. Keeping deterministic proposals user-facing during initial API evaluation makes it possible to measure whether the model actually improves tiny-start quality without simultaneously changing the intervention being evaluated.
+
+Consequences:
+- `task_initiation_baseline.py` derives timing/action/revision evidence without defining `task_initiation_outcome.v1`.
+- Task labels are omitted from baseline output by default.
+- Milestone 4 begins with the production allowlisted context builder, then one narrow provider and budgets, then shadow evaluation.
+- No second durable model-request queue, broad vault browsing, multi-provider framework, or runtime agent harness is introduced without demonstrated need.

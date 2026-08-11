@@ -1,13 +1,13 @@
 # task-initiation-bridge
 
-First real-device transport spike for the laptop-owned task-initiation kernel.
+Opt-in real-device transport adapter for the laptop-owned task-initiation kernel.
 
 The existing Obsidian vault is synchronized by Syncthing. Tasker writes
 immutable JSON messages into the vault; the laptop bridge invokes the local
 SQLite kernel and writes one active Card JSON file back into the synchronized
 vault.
 
-The module is disabled by default until the phone profile has been tested.
+The module is disabled by default as a fail-safe deployment default. A host that uses the live Tasker adapter must opt in explicitly.
 
 ## Ownership and paths
 
@@ -71,12 +71,12 @@ or already answered notification.
 
 Implemented:
 
-- immutable Stuck, Response, and provisional Receipt queues;
+- immutable Stuck, Response, and frozen Card Receipt v1 queues;
 - self-contained Stuck task descriptions captured on the phone at press time;
 - exact kernel replay without duplicate Card publication;
 - one active phone Card at a time;
 - first-response-wins through the existing kernel;
-- provisional notification Receipt evidence without changing Card lifecycle;
+- frozen notification Receipt v1 evidence without changing Card lifecycle;
 - timer-driven expiry reconciliation;
 - replay repair for Receipt reservation/evidence;
 - processed/failed/closed archives;
@@ -90,12 +90,12 @@ Not implemented or frozen:
 - TaskNotes `task_ref` lookup;
 - model/provider calls;
 - kernel persistence of Receipt;
-- final Receipt semantics;
+- kernel persistence of Receipt (not required for the pre-Outcome baseline);
 - multiple simultaneous notifications;
 - Outcome/evaluation metrics;
 - retention/pruning for synchronized archives.
 
-Receipt remains transport evidence with `kernel_persisted: false`.
+Receipt v1 remains transport evidence with `kernel_persisted: false`. Its frozen meaning is one successful Card-notification posting occurrence for a Card. Distinct Receipt IDs for the same Card are valid independent posting evidence, while the current Tasker adapter normally emits at most one per Card. Device/surface identity is intentionally absent; attribution to a particular device or surface would require a new version or separate transport metadata rather than silently widening v1.
 
 The kernel uses receipt time as the authoritative Card-expiry boundary. A
 Response may be queued while the phone is offline, but it must reach the laptop
@@ -107,13 +107,13 @@ phone timestamp is earlier. This spike does not change that safety policy.
 The vault initializer creates all transport directories. Rebuild once before
 creating the Tasker profiles so the directories synchronize to Android.
 
-Keep the bridge disabled while building Tasker:
+The repository default is disabled. Enable it explicitly on a host only when the Tasker adapter is configured:
 
 ```nix
 my.ai.taskInitiationBridge.enable = false;
 ```
 
-After Tasker is configured, enable it:
+Live host override:
 
 ```nix
 my.ai.taskInitiationBridge.enable = true;
@@ -382,7 +382,7 @@ var ok = publishJson(
 if (!ok) flashLong('Could not queue Card Receipt');
 ```
 
-Each successful Notify invocation gets a fresh Receipt ID. Reusing one ID with a new timestamp would be an idempotency conflict. Receipt is provisional posting evidence and must not cancel the notification.
+Each successful Notify invocation gets a fresh Receipt ID. Reusing one ID with a new timestamp would be an idempotency conflict. Receipt v1 is posting evidence and must not cancel the notification. The current operational Tasker project emits at most one Receipt per Card; exact replay is idempotent.
 
 ### 3. Response tasks
 

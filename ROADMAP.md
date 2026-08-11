@@ -44,7 +44,7 @@ Accepted boundaries:
 
 ## Milestone 1 - freeze boundary contracts, defer internal records  [COMPLETE]
 
-Status: complete (commit `a7bffe6`). Five stable boundary contract validators, one private aggregate reducer, and pure smoke tests covering all lifecycle and ordering scenarios. Receipt remains provisional (Milestone 3); Outcome remains deferred (Milestone 5).
+Status: complete (commit `a7bffe6`). The original five boundary contracts were frozen there; Card Receipt v1 was subsequently frozen after Milestone 3 core live transport evidence. Outcome remains deferred to Milestone 5.
 
 Verification: 249 focused checks, 31/31 smoke files passing, documentation checks clean, patch-safety checks clean.
 
@@ -56,9 +56,9 @@ Define five stable boundary contract candidates:
 - `task_initiation_context.v1` — local disclosure/audit manifest with a derived minimal API payload;
 - `task_initiation_proposal.v1` — semantic-only blocker and tiny-start output.
 
-Document as provisional (not in frozen set):
+Later Milestone 3 freeze:
 
-- `task_initiation_card_receipt.v1` — Tasker notification-posted evidence; exact shape validated by live test in Milestone 3.
+- `task_initiation_card_receipt.v1` — one successful Card-notification posting occurrence for a Card; transport-only and non-closing.
 
 Document as deferred (not implemented):
 
@@ -86,39 +86,50 @@ Implement the smallest deterministic local runtime capable of:
 Do not add general autonomous tool loops, multi-agent orchestration, or durable-workflow frameworks.
 
 Exit condition: a synthetic `Stuck` event reaches a deterministic Card and Response lifecycle through restart, replay, concurrency, corruption, and deadline tests without transport or a model.
-## Milestone 3 - add the Tasker transport and queue  [IN PROGRESS]
+## Milestone 3 - add the Tasker transport and queue  [CORE COMPLETE]
 
-Repository status: a disabled-by-default Syncthing/Obsidian transport spike now implements self-contained immutable Stuck/Response/provisional Receipt queues, immutable Card projection, one-active-phone-Card serialization, Receipt evidence that does not close an actionable Card, timer-driven expiry removal, processed/failed/closed archives, and path plus timer activation. This is mechanical implementation only; the target-phone, offline, reboot, expiry, cancellation, callback, and clock tests below remain the acceptance authority.
+Core transport status: accepted on the target Tasker `6.7.6-beta` phone and laptop. The observed path includes phone Stuck publication, Syncthing delivery, `processed_stuck=1`, Card projection back to the phone, notification Receipt, Start Response, `processed_responses=1`, and retirement of the same Card into `cards-closed/`. The shell-backed scanner removed the earlier `/false` failure and the observable revision makes normal scanner exit branches diagnosable.
 
-Implement one Tasker entry point and one response surface:
+The repository keeps `taskInitiationBridge.enable = false` as the safe default. A live host opts in explicitly.
 
-- a `Stuck` widget/action;
-- authenticated delivery to the laptop over an approved private transport;
-- local Tasker queue when the laptop is unreachable;
-- visible queued/cancelled/expired states;
-- bounded retry with stable event IDs;
-- notification card rendering with `Start`, `Shrink`, `Blocked`, and `Defer`.
+`task_initiation_card_receipt.v1` is frozen as one successful Card-notification posting occurrence for a Card. Receipt never closes a Card or grants authority. Distinct Receipt IDs for the same Card are valid independent posting evidence; the earliest valid posting is the first-known presentation time. The current Tasker adapter normally emits at most one Receipt per Card. Device/surface attribution, if later required, needs a new contract version or separate transport metadata rather than silently widening v1.
 
-Finalize the provisional `task_initiation_card_receipt.v1` shape after a live test verifies whether Tasker can reliably emit and replay `posted_at_epoch`, and whether Receipt needs device/notification-instance identity. Validate that the bounded Tasker countdown has no prohibited side effects (no TaskNotes write, no action.v1 emission, no session/recovery mutation, no app/URI launch).
+The current phone adapter does **not** execute a countdown. `start_countdown_seconds` remains bounded authorization in the Card contract only. Any future countdown implementation must stay local and side-effect-free: no TaskNotes write, no `action.v1`, no session/recovery mutation, and no app/URI launch.
 
-Exit condition: phone-to-laptop delivery, offline queueing, replay protection, expiry, cancellation, and button callbacks pass live tests on the target devices; Receipt shape is frozen or posting-anchored metrics are explicitly abandoned; bounded countdown is proven safe.
+The following reliability/product hardening remains required before Milestone 6, but no longer blocks Milestone 4 model/context work:
+
+- exact no-edit Tasker export/semantic normalization of the accepted `1.1.2-observable` revision;
+- live Shrink, Blocked, and Defer callback evidence;
+- offline response retention/reconnect ordering;
+- Tasker-process restart and Android reboot/storage-ready recovery;
+- local expiry presentation cleanup and response-acceptance/rejection feedback;
+- bounded multi-Card response-suppression state;
+- Tasker-side input-length and post-dialog expiry checks;
+- retention/pruning policy for synchronized processed/failed/closed evidence.
+
+Exit condition for **core M3** is satisfied. The pre-trial hardening list above must be cleared or explicitly waived with evidence before Milestone 6 begins.
 
 ## Milestone 4 - add bounded context and one API model worker
 
-Implement:
+Before the provider affects user-facing Cards, preserve the deterministic baseline. A read-only baseline reporter may derive mechanical evidence already available from the kernel plus frozen Receipt events (request-receipt→issue, trigger→post, post→response, post→Start, trigger→Start, action/revision counts; cross-device clock diagnostics are labeled separately). This is **not** `task_initiation_outcome.v1` and must not freeze Outcome semantics early.
 
-- a narrow provider interface with one configured API provider;
-- local secret ownership;
-- schema-enforced model output;
-- request, token, latency, retry, and estimated-cost budgets;
-- an allowlisted context builder using only the current task/description, allowed project summary, last session capsule, recent outcomes, and explicitly helper-accessible material;
-- no whole-vault browsing by the model;
-- API-unavailable queueing with expiry and supersession;
-- deterministic fallback behavior for invalid or unsafe model output.
+Implement in this order:
 
-The worker may classify the initiation barrier and propose one tiny starting action. It may not choose a different task, create a durable commitment, or execute external actions.
+1. production allowlisted context builder and privacy/adversarial tests;
+2. one narrow provider interface with one configured remote API provider;
+3. local secret ownership plus request/token/latency/retry/estimated-cost budgets;
+4. schema-enforced `task_initiation_proposal.v1` output and deterministic safety gate;
+5. provider **shadow mode** that records/evaluates model proposals while deterministic proposals remain user-facing;
+6. realistic/adversarial evaluation corpus comparing deterministic and model proposals;
+7. conditional user-facing model proposals only after the worker earns the change, with deterministic fallback for unavailable/invalid/unsafe output.
 
-Exit condition: recorded test cases produce schema-valid, bounded, relevant proposals without unauthorized context or authority expansion.
+The context builder may use only code-allowlisted material: current task/description, allowed project summary, last session capsule, bounded recent interaction/outcome evidence when available, and explicitly helper-accessible material. The provider never browses the vault directly and never receives provenance internals, absolute paths, policy metadata, or unrelated private state.
+
+Do not create a second durable model-request queue unless a demonstrated operational need appears. API work belongs inside the kernel-owned preparation lifecycle, with existing expiry/supersession semantics.
+
+The worker may form an ephemeral barrier hypothesis and propose one tiny starting action. It may not choose a different task, create a durable commitment, mutate TaskNotes/calendar/messages, or execute external actions. Shrink/Blocked must produce fresh Context + Proposal revisions rather than paraphrasing the prior Card.
+
+Exit condition: recorded shadow/eval cases produce schema-valid, bounded, relevant proposals without unauthorized context or authority expansion, and evidence supports enabling the model over the deterministic baseline.
 
 ## Milestone 5 - complete the interaction and outcome loop
 

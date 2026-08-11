@@ -135,7 +135,7 @@ in
     };
 
     systemd.user.paths.ai-task-initiation-receipts = lib.mkIf cfg.enablePath {
-      description = "Watch provisional Tasker Card Receipt queue";
+      description = "Watch Tasker Card Receipt queue";
       after = [ "ai-vault-init.service" ];
       wants = [ "ai-vault-init.service" ];
       wantedBy = [ "default.target" ];

@@ -5,6 +5,42 @@ The current smoke tests are necessary and valuable, but they mostly test mechani
 
 A smart companion also needs product evals: does the behavior help, preserve autonomy, use evidence correctly, and avoid burden?
 
+
+## Task-initiation pre-Outcome baseline
+
+Before Milestone 4 model proposals become user-facing, preserve a deterministic
+baseline using evidence already produced by the kernel and frozen Card Receipt
+transport. The read-only command is:
+
+```bash
+PYTHONPATH=modules/programs/ai/python \
+AI_DIR=/path/to/vault/AI \
+python3 -m ai_system.task_initiation_baseline --pretty
+```
+
+By default it omits task labels and reports mechanical evidence only:
+
+- request receipt → Card issue on the laptop clock;
+- trigger → first notification post when Receipt exists (phone clock);
+- Card post → Response when timestamps are usable (phone clock);
+- Card post → Start for Start responses (phone clock; primary initiation latency);
+- trigger → Start (phone clock);
+- action counts and revision counts;
+- lifecycle-status counts and evidence inconsistencies.
+
+`trigger → Card issue` and request transport are also retained as cross-device
+clock diagnostics, but should not be treated as precise latency unless phone/laptop
+clock synchronization is known to be within policy.
+
+This report is deliberately **not** `task_initiation_outcome.v1`, does not
+mutate the database or vault, and must not be used to infer whether the user
+actually completed or meaningfully engaged with the micro-action. Those
+behavioral/subjective producers belong to Milestone 5.
+
+Use the same baseline reporter while the API worker runs in shadow mode so
+model proposal quality can be compared against deterministic behavior without
+changing the user-facing intervention.
+
 ## Evaluation layers
 
 ### 1. Deterministic protocol tests

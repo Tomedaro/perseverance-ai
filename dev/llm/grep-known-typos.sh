@@ -16,6 +16,7 @@ check_pattern() {
   hits="$(grep -RInE \
     --exclude-dir=.git \
     --exclude-dir=__pycache__ \
+    --exclude-dir=.hypothesis \
     --exclude-dir=chatgpt-bundles \
     --exclude='grep-known-typos.sh' \
     --exclude='check-llm-patch.sh' \

@@ -1,14 +1,14 @@
 # Task-initiation contract candidates
 
-Snapshot date: 2026-07-23.
+Snapshot date: 2026-08-10.
 
-This document describes the revised Milestone 1 contract candidate set. `python/ai_system/task_initiation_contracts.py` is authoritative for boundary fields, types, and validation. `python/ai_system/task_initiation_reducer.py` is authoritative for task resolution, identity, and private aggregate transition rules. Five stable boundary contracts are candidates for freezing; one provisional Receipt and one deferred Outcome are documented but excluded from the frozen set.
+This document describes the frozen first-loop boundary contracts. `python/ai_system/task_initiation_contracts.py` is authoritative for boundary fields, types, and validation. `python/ai_system/task_initiation_reducer.py` is authoritative for task resolution, identity, and private aggregate transition rules. Six boundary contracts are frozen, including Card Receipt v1 after core Milestone 3 live transport evidence. Outcome remains deferred to Milestone 5.
 
 ## Overview
 
-Five stable boundary contracts cover the external message surfaces for the laptop-first task-initiation loop. One private aggregate owns internal lifecycle, state, and correlation without a `schema_version`. The loop begins when a user who already knows their task presses "Stuck" in Tasker. Ordinary software owns the entire lifecycle from ingress through observation; the model is a bounded proposal worker, not the controller.
+Six frozen boundary contracts cover the external message surfaces for the laptop-first task-initiation loop. One private aggregate owns internal lifecycle, state, and correlation without a `schema_version`. The loop begins when a user who already knows their task presses "Stuck" in Tasker. Ordinary software owns the entire lifecycle from ingress through observation; the model is a bounded proposal worker, not the controller.
 
-No service, database, directory, or card projection is created in this milestone. The validators and reducer are pure and executable, with no I/O or runtime authority.
+The boundary validators and reducer remain pure and executable, with no I/O or runtime authority. Runtime services, persistence, and transport are implemented in later modules and are documented separately.
 
 `task_initiation_contracts` does not expose reducer-owned operations. All lifecycle callers and tests import `task_initiation_reducer` directly, so monkeypatching and dependency inspection target the authoritative owner.
 
@@ -22,7 +22,7 @@ No service, database, directory, or card projection is created in this milestone
 
 The canonical representation is not RFC 8785/JCS and is not a public boundary schema. Once real persisted task-initiation data exists, changing these bytes or their hashing rules requires an explicit storage migration or version change.
 
-## Stable candidates
+## Stable boundary contracts
 
 | Schema | Boundary | Owner | Role |
 | --- | --- | --- | --- |
@@ -31,16 +31,31 @@ The canonical representation is not RFC 8785/JCS and is not a public boundary sc
 | `task_initiation_response.v1` | Tasker → kernel | `task_initiation_contracts` | User button action evidence. |
 | `task_initiation_context.v1` | local builder | `task_initiation_contracts` | Local disclosure/audit manifest; not the exact API request. |
 | `task_initiation_proposal.v1` | model → kernel | `task_initiation_contracts` | Semantic-only blocker + tiny-start output; no envelope metadata. |
+| `task_initiation_card_receipt.v1` | Tasker → transport evidence | `task_initiation_contracts`, `task-initiation-bridge` | One successful Card-notification posting occurrence for a Card; transport-only and non-closing. |
 
-## Provisional
+### Card Receipt v1 semantics
 
-`task_initiation_card_receipt.v1` is documented but **excluded from `ALL_SCHEMA_VERSIONS`**. It represents Tasker notification-posted evidence (`receipt_id`, `card_id`, `posted_at_epoch`). Milestone 3 must live-test whether Tasker can reliably report notification posting, offline replay, ordering, and clock behavior before freezing the exact field names or semantics.
+`task_initiation_card_receipt.v1` is included in `ALL_SCHEMA_VERSIONS`. Its frozen
+shape is exactly `receipt_id`, `card_id`, and `posted_at_epoch` plus the literal
+schema version. The current operational Tasker adapter normally emits at most one Receipt
+per Card after posting the notification. A Receipt may arrive before or after a
+Response; it never closes the Card, grants authority, or changes first-response-
+wins semantics. Same-ID replay is idempotent, conflicting reuse is refused, and
+a late Receipt remains evidence only. Distinct Receipt IDs for the same Card are
+valid independent posting occurrences; consumers that need the first-known
+presentation time use the earliest valid `posted_at_epoch`.
 
-A Receipt may arrive before or after Response. Same-ID replay is idempotent; conflicting reuse is refused; a late Receipt is evidence only.
+The v1 contract intentionally has no device/surface identity because the first
+product loop has one phone presentation surface. Re-posting the same Card does
+not require a schema change: another Receipt ID can record another posting
+occurrence. If future product requirements need attribution to a particular
+device or presentation surface, do not silently widen v1: introduce a new
+contract version or separate transport metadata. Receipt is still transport
+evidence and is not persisted inside authoritative kernel state.
 
 ## Deferred
 
-`task_initiation_outcome.v1` is deferred to Milestone 5. No Outcome validator, projection path, or metric derivation exists in Milestone 1. The evidence Milestone 5 will need is documented below but its JSON shape is not frozen.
+`task_initiation_outcome.v1` is deferred to Milestone 5. No Outcome validator or projection path exists yet. A read-only pre-Outcome baseline reporter derives mechanical evidence without defining Outcome semantics. The evidence Milestone 5 will need is documented below but its JSON shape is not frozen.
 
 ## Removed
 
@@ -126,6 +141,19 @@ No `idempotency_key`, `interaction_id`, `run_id`, `card_revision`, `task_fingerp
 
 A valid Response arriving before any Card Receipt is accepted. It proves the Card reached an actionable surface. A later valid Receipt adds posting evidence only; it cannot reopen, invalidate, or change the accepted action.
 
+### `task_initiation_card_receipt.v1`
+
+```text
+schema_version: literal "task_initiation_card_receipt.v1"
+receipt_id: lowercase UUIDv4 generated by Tasker
+card_id: lowercase UUIDv4 of the posted Card
+posted_at_epoch: positive integer phone timestamp recorded after notification posting
+```
+
+Receipt is presentation evidence only. The transport validates identity,
+replay/conflict behavior, and that the referenced Card is active or already
+closed. The current single-phone adapter emits at most one Receipt per Card.
+
 ### `task_initiation_context.v1`
 
 This contract is the local disclosure/audit manifest, not the exact provider request:
@@ -209,7 +237,7 @@ One private aggregate (`InteractionAggregate`) owns all internal state without a
 | `_record_context_prepared(state, context, resolved_task, *, now_epoch, policy)` | Verify phase/deadline/task identity, enforce the runtime disclosure policy, and bind one validated local manifest for the next revision. |
 | `_record_proposal_validated(state, proposal, *, now_epoch, policy)` | Require a live prepared Context, validate semantic Proposal plus runtime policy, and bind it to the same next revision. |
 | `_record_card_published(state, card, *, now_epoch, resolved_task, policy)` | Require the prepared Context and Proposal, enforce phase/deadline/interaction/revision/uniqueness/task/semantic binding, and publish one non-expired immutable Card. |
-| `_record_card_receipt(state, receipt, *, received_at_epoch)` | Record revision-local provisional Receipt evidence with replay/conflict checks. |
+| `_record_card_receipt(state, receipt, *, received_at_epoch)` | Record revision-local Card Receipt evidence with replay/conflict checks; the current SQLite kernel intentionally does not persist Receipt yet. |
 | `_record_delivery_result(state, *, card_id, result, occurred_at_epoch)` | Record revision-local adapter delivery evidence. |
 | `_apply_response(state, response, *, received_at_epoch, resolved_task, policy)` | Recheck task identity, enforce server expiry and first-response-wins, and support exact replay. |
 | `_advance_time(state, *, now_epoch, policy)` | Drive pre-Card request expiry, current-Card expiry, and Start observation deadlines. |
@@ -254,9 +282,9 @@ Primary initiation effectiveness is `card_posted_to_start` (initial trial thresh
 
 | Actor | Authority |
 | --- | --- |
-| **Tasker** | Produces untrusted `stuck` and `response` requests. May report notification posting (provisional). Owns its device-local countdown and delivery metadata. |
-| **Laptop kernel** (future) | Owns validation, resolution, private aggregate, expiry, deduplication, supersession, code-generated card controls, and observation deadline. |
-| **Context builder** (future) | Reads only allowlisted sources. Produces `task_initiation_context.v1` manifest and minimal `disclosed_facts` payload. Has no mutation authority. |
+| **Tasker** | Produces untrusted `stuck` and `response` requests and frozen Card Receipt v1 posting evidence. Owns only device-local presentation/countdown behavior and delivery metadata. |
+| **Laptop kernel** | Owns validation, resolution, private aggregate, expiry, deduplication, supersession, code-generated card controls, and observation deadline. |
+| **Context builder** (Milestone 4) | Reads only allowlisted sources. Produces `task_initiation_context.v1` manifest and minimal `disclosed_facts` payload. Has no mutation authority. |
 | **Model** | Emits `task_initiation_proposal.v1` with semantic content only. Must not choose controls, authority, identity, task, or target. Output passes deterministic safety gate. |
 | **Card** | Permits display and bounded response capture only. Start countdown is local, bounded, and non-consequential. |
 
@@ -278,7 +306,7 @@ Not reused:
 
 ## Clock synchronization
 
-Tasker and laptop clocks are expected to remain synchronized within the configured skew allowance (currently 300 seconds by default, but overrideable runtime policy rather than schema identity). Unreliable device clocks are a known risk; live validation is deferred to Milestone 3.
+Tasker and laptop clocks are expected to remain synchronized within the configured skew allowance (currently 300 seconds by default, but overrideable runtime policy rather than schema identity). Core live transport timestamps were consistent with this policy; broader drift/reboot/offline behavior remains a pre-trial reliability check rather than schema identity.
 
 ## Planned paths
 
@@ -287,7 +315,7 @@ Authoritative transactional state remains laptop-local and outside the synchroni
 | Base | Planned path | Content | Writer | Reader |
 | --- | --- | --- | --- | --- |
 | `$XDG_STATE_HOME` | Milestone 2-selected laptop-local state | Authoritative private aggregate, reservations, and policy state | Milestone 2 laptop kernel | Kernel and local diagnostics |
-| vault `AI/` | `outbox/to-phone/task-initiation/cards/<card_id>.json` | Exact active `task_initiation_card.v1`; at most one file | Disabled Tasker/Syncthing bridge | Milestone 3 Tasker adapter |
-| vault `AI/` | `outbox/to-phone/task-initiation/cards-closed/<card_id>.json` | Exact answered or expired prior Card; replay marker | Disabled Tasker/Syncthing bridge | Tasker cancellation projection and diagnostics |
+| vault `AI/` | `outbox/to-phone/task-initiation/cards/<card_id>.json` | Exact active `task_initiation_card.v1`; at most one file | Opt-in Tasker/Syncthing bridge | Tasker adapter |
+| vault `AI/` | `outbox/to-phone/task-initiation/cards-closed/<card_id>.json` | Exact answered or expired prior Card; replay marker | Opt-in Tasker/Syncthing bridge | Tasker cancellation projection and diagnostics |
 
-Receipt transport and delivery path are Milestone 3 provisional. Outcome projection path is deferred to Milestone 5. Transition evidence reuses `event.v1` under `AI/events/`; it is never authoritative.
+Card Receipt v1 transport is frozen but remains non-authoritative evidence outside kernel persistence. Outcome projection path is deferred to Milestone 5. Transition evidence reuses `event.v1` under `AI/events/`; it is never authoritative.

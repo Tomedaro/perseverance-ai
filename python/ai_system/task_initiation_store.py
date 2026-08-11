@@ -18,6 +18,7 @@ import sqlite3
 import stat
 import uuid
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any, Iterator, Mapping
 
 from ai_system import task_initiation_codec as codec
