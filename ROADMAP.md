@@ -22,7 +22,7 @@ These are not roadmap features; they must remain true during every future change
 The first loop is:
 
 ```text
-known task
+known or deterministically resolved user-declared task
   -> Tasker Stuck trigger
   -> laptop kernel
   -> bounded blocker/next-action proposal
@@ -66,7 +66,7 @@ Document as deferred (not implemented):
 
 Keep one private unversioned InteractionAggregate with pure reducer functions covering server expiry, idempotency, first-response-wins, Response-before-Receipt ordering, delivery-evidence branches, revision limits, and terminal immutability. Keep all orchestration/persistence records (error, idempotency, interaction, run, queue, revision, transition) as private data without schema_version.
 
-Define task resolution as explicit task ID, then active session task, then short user description (no fallback from invalid explicit reference to description). Define which existing protocol paths are reused and which new paths are necessary before writing runtime code.
+Define the Milestone-1 task resolver as explicit task ID, then active session task, then short user description (no fallback from invalid explicit reference to description). This is the currently implemented narrow resolver. Milestone 4 may extend resolution with a deterministic current scheduled/planned item from user-owned Obsidian state. Such resolution identifies an intention the user already declared; it is not autonomous task selection or reprioritization. Define which existing protocol paths are reused and which new paths are necessary before writing runtime code.
 
 Exit condition: five boundary contracts have exact owners, authority rules, and validators; task resolution, private lifecycle, idempotency, expiry, Response-before-Receipt ordering, and TaskNotes safety are executable as pure tests; Receipt and Outcome are explicitly assigned forward to Milestones 3 and 5.
 
@@ -109,27 +109,39 @@ The following reliability/product hardening remains required before Milestone 6,
 
 Exit condition for **core M3** is satisfied. The pre-trial hardening list above must be cleared or explicitly waived with evidence before Milestone 6 begins.
 
-## Milestone 4 - add bounded context and one API model worker
+## Milestone 4 - project the Current Situation, then add one API model worker
 
 Before the provider affects user-facing Cards, preserve the deterministic baseline. A read-only baseline reporter may derive mechanical evidence already available from the kernel plus frozen Receipt events (request-receipt→issue, trigger→post, post→response, post→Start, trigger→Start, action/revision counts; cross-device clock diagnostics are labeled separately). This is **not** `task_initiation_outcome.v1` and must not freeze Outcome semantics early.
 
+Milestone 4 first connects existing planning and observation infrastructure into a canonical bounded `Current Situation`. It does **not** create a second monitoring stack and it does not let a model select priorities.
+
 Implement in this order:
 
-1. production allowlisted context builder and privacy/adversarial tests;
-2. one narrow provider interface with one configured remote API provider;
-3. local secret ownership plus request/token/latency/retry/estimated-cost budgets;
-4. schema-enforced `task_initiation_proposal.v1` output and deterministic safety gate;
-5. provider **shadow mode** that records/evaluates model proposals while deterministic proposals remain user-facing;
-6. realistic/adversarial evaluation corpus comparing deterministic and model proposals;
-7. conditional user-facing model proposals only after the worker earns the change, with deterministic fallback for unavailable/invalid/unsafe output.
+1. inventory and reuse existing intent/observation producers rather than duplicating them;
+2. deterministic **Declared Intent** projection with explicit precedence and freshness rules across the existing explicit task / active session / interaction-time description inputs plus a current user-declared scheduled/planned item; preserve the principle that a fresher or more specific explicit current intention must not be silently overridden by a stale schedule, and turn genuine conflicts/overlaps into clarification/refusal rather than silent task choice;
+3. deterministic **Observed Activity** normalization from existing local evidence such as Tasker phone telemetry, ActivityWatch/AFK, Anki/app/session evidence, and browser/domain evidence only where an implemented source actually provides it; preserve source identity, occurrence/receipt time, freshness/clock confidence, and concurrent cross-device evidence rather than forcing one "current app";
+4. deterministic **Current Situation** reconciliation as a structured projection rather than one flat status: keep intent status, observation status, activity relation (`aligned` / `likely_diverged` / `ambiguous` / `not_applicable`), intervention availability/receptivity, freshness/uncertainty, and provenance conceptually separable;
+5. production allowlisted task-initiation Context derived from that situation, with privacy/adversarial tests and deterministic bounds; query/summarize local telemetry rather than copying raw histories into the task-initiation store or provider payload;
+6. one narrow provider interface with one configured remote API provider;
+7. local secret ownership plus request/token/latency/retry/estimated-cost budgets;
+8. schema-enforced `task_initiation_proposal.v1` output and deterministic safety gate;
+9. provider **shadow mode** that records/evaluates model proposals while deterministic proposals remain user-facing;
+10. realistic/adversarial evaluation corpus comparing deterministic and model proposals;
+11. conditional user-facing model proposals only after the worker earns the change, with deterministic fallback for unavailable/invalid/unsafe output.
 
-The context builder may use only code-allowlisted material: current task/description, allowed project summary, last session capsule, bounded recent interaction/outcome evidence when available, and explicitly helper-accessible material. The provider never browses the vault directly and never receives provenance internals, absolute paths, policy metadata, or unrelated private state.
+Intent resolution identifies what the user already declared. It must not be confused with **task selection**, which asks what the user ought to do and remains outside this sequence. Long-term goals may contextualize an already-resolved task, but do not casually override an explicit current plan or session.
+
+Observation remains evidence rather than judgment. An app/domain/window event must not by itself be labeled productive, procrastinating, or successful. Ambiguous relation to the current task should lower intervention pressure; aligned activity should normally suppress intervention. Where deterministic rules cannot establish semantic relation (for example a generic browser, YouTube, or ChatGPT window that may be either task-related or unrelated), Milestone 4A should keep the relation ambiguous rather than hard-code a moral domain label; a later bounded classifier may contribute confidence-scored advisory evidence while ordinary code retains policy authority. Availability and interruption burden are separate from task relation: even a likely mismatch need not justify a notification at that moment.
+
+Milestone 4 does **not** require automatic mismatch-triggered nudging. The first user-facing path may remain the explicit Stuck trigger while Current Situation is used for intent resolution, context, silence/suppression, and shadow evaluation. Any proactive delivery remains separately governed by [`docs/ATTENTION_AND_RECOVERY_POLICY.md`](docs/ATTENTION_AND_RECOVERY_POLICY.md) and must earn its burden with evidence. An explicit user-requested Stuck interaction should not be silently suppressed merely because a passive availability heuristic predicts interruption cost.
+
+The context builder may use only code-allowlisted material: resolved current task/description, bounded current-situation evidence, allowed project summary, last session capsule, bounded recent interaction/outcome evidence when available, and explicitly helper-accessible material. The provider never browses the vault directly and never receives provenance internals, absolute paths, policy metadata, raw unrelated telemetry, or unrelated private state.
 
 Do not create a second durable model-request queue unless a demonstrated operational need appears. API work belongs inside the kernel-owned preparation lifecycle, with existing expiry/supersession semantics.
 
 The worker may form an ephemeral barrier hypothesis and propose one tiny starting action. It may not choose a different task, create a durable commitment, mutate TaskNotes/calendar/messages, or execute external actions. Shrink/Blocked must produce fresh Context + Proposal revisions rather than paraphrasing the prior Card.
 
-Exit condition: recorded shadow/eval cases produce schema-valid, bounded, relevant proposals without unauthorized context or authority expansion, and evidence supports enabling the model over the deterministic baseline.
+Exit condition: the same declared plan, bounded observations, evaluation time (`as_of`), and policy version deterministically yield the same Current Situation and model-facing Context; the projection remains recomputable from source evidence; allowlist/privacy/adversarial tests prevent unauthorized disclosure or task substitution; recorded shadow/eval cases produce schema-valid, bounded, relevant proposals without authority expansion; and evidence supports enabling the model over the deterministic baseline.
 
 ## Milestone 5 - complete the interaction and outcome loop
 
@@ -185,7 +197,7 @@ Real TaskNotes apply remains a separate decision and should be implemented only 
 
 ## Later capabilities - explicitly outside the first sequence
 
-- task selection and daily prioritization;
+- autonomous/AI task selection and daily reprioritization (deterministic resolution of a user-declared current schedule/plan is part of Milestone 4, not this later capability);
 - low-energy and stale-task loops;
 - broad coaching or personal-policy adaptation;
 - desktop and Obsidian command interfaces beyond review;

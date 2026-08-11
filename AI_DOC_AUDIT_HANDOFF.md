@@ -1,6 +1,6 @@
 # AI documentation handoff
 
-Snapshot date: 2026-08-10.
+Snapshot date: 2026-08-11.
 
 ## Status
 
@@ -42,7 +42,7 @@ bounded context
 - Named action capabilities exist; numeric authority remains transitional.
 - Interaction/outcome modules exist; a canonical learning loop does not.
 - The older Ollama planner and newer Obsidian proposal chain coexist in code; ADR 0008 selects the newer chain for future durable proposals.
-- The deterministic task-initiation kernel and core Tasker/Syncthing real-device transport are implemented; Card Receipt v1 is frozen. Production allowlisted context, remote provider/shadow mode, Outcome evidence, and product validation remain.
+- The deterministic task-initiation kernel and core Tasker/Syncthing real-device transport are implemented; Card Receipt v1 is frozen. Existing Obsidian/session planning inputs and Tasker/ActivityWatch/Anki observation inputs are distributed substrates, but a canonical Declared Intent → Observed Activity → Current Situation projection is not yet implemented. Provider/shadow mode, behavioral Outcome evidence, and product validation remain.
 - Mechanical smoke coverage remains broad; target-machine evidence now exists for the core Stuck → Card → Receipt → Start → closed-Card path. Unrun phone hardening cases remain explicitly separate.
 
 ## Accepted next direction
@@ -50,16 +50,19 @@ bounded context
 ADR 0008 plus the 2026-08-10 decisions resolve the blocking architecture gate and core transport boundary for the first loop:
 
 - deterministic laptop-side kernel;
-- Tasker-triggered initiation support for an already-known task, with core live transport accepted;
+- Tasker-triggered initiation support for a user-declared task, including deterministic resolution from fresh user-owned planning state once Milestone 4 implements that projection;
 - frozen single-phone Card Receipt v1 evidence;
 - deterministic baseline and provider shadow mode before user-facing model proposals;
 - one API provider behind a narrow adapter;
-- allowlisted remote context;
+- deterministic Current Situation projection before provider integration, then allowlisted remote context derived from it;
 - bounded queueing and expiry;
 - newer Obsidian chain for future durable proposals;
 - TaskNotes apply deferred.
 
 `workflow/OPEN_QUESTIONS.md` now contains only non-blocking implementation selections.
+
+
+The product-level operating model is: user-owned planning state defines **Declared Intent**; passive local telemetry supplies **Observed Activity**; ordinary code reconciles them conservatively into a recomputable **Current Situation**; aligned activity normally produces silence; optional model reasoning sees only bounded derived context. Intent Resolution identifies what the user already chose and is not autonomous Task Selection.
 
 ## Rules for future work
 

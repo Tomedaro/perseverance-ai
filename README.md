@@ -29,6 +29,51 @@ Audit detail and design review material live under `docs/`.
 - TaskNotes as commitments: TaskNotes is the durable human commitment surface, not an LLM execution backend.
 - LLMs propose: LLM-facing paths may read, classify, summarize, propose, and draft. They must not silently create, edit, archive, delete, launch, or execute.
 
+## Canonical operating model
+
+The companion should maintain distinct user-declared planning state and observed evidence, then reconcile them conservatively:
+
+```text
+DECLARED INTENT
+Obsidian / TaskNotes / explicit session
+schedule, current plan, projects, goals, commitments
+             |
+             v
+     deterministic intent projection
+             |
+             +------------------------------+
+             |                              |
+             v                              v
+      CURRENT INTENT                 OBSERVED ACTIVITY
+                                     Tasker phone telemetry
+                                     ActivityWatch / AFK
+                                     Anki/app/session evidence
+                                     browser evidence when available
+             |                              |
+             +--------------+---------------+
+                            v
+                    CURRENT SITUATION
+          intent / observation / relation / availability
+                            |
+                    deterministic policy
+                       /           \
+                  silence        help candidate
+                                    |
+                             bounded model reasoning
+                                    |
+                               intervention
+                                    |
+                            later observations
+                                    |
+                                  outcome
+```
+
+Obsidian and other user-owned planning surfaces say what the user has already decided or scheduled. Telemetry says what appears to be happening. Neither silently overwrites the other. When they align, the normal behavior is silence. A mismatch is evidence for possible assistance, not proof of failure or permission to nag.
+
+**Intent resolution is not task selection.** Deterministically resolving a current scheduled/planned item that the user already declared is part of understanding the present situation. Choosing what the user ought to do, reprioritizing the day, or overriding an explicit plan is a separate later capability.
+
+`Current Situation` is a bounded, recomputable projection, not a new source of truth: user-owned plans and factual observation records remain authoritative at their own boundaries. The model never receives raw monitoring access or authority to browse the vault. Ordinary code derives the minimal model-facing context needed for one proposal-side judgment.
+
 ## Main surfaces
 
 | Surface | Role |
@@ -51,7 +96,7 @@ Do not add new direct TaskNotes mutation. Reviewed drafts and deterministic dry-
 
 ## Current architecture transition
 
-The repository contains a strong set of distributed kernel components, but no implemented canonical runtime orchestrator yet. ADR 0008 now fixes the first target: a laptop-side deterministic kernel, triggered through Tasker, for helping the user begin an already-known task. It uses one API provider behind a narrow adapter, allowlisted context, bounded queues, and outcome evaluation. The current Ollama planner remains implemented legacy/specialist code rather than the canonical future kernel.
+The repository contains a strong set of distributed kernel components, but no implemented canonical runtime orchestrator yet. ADR 0008 now fixes the first target: a laptop-side deterministic kernel, triggered through Tasker, for helping the user begin a user-declared task that is explicit or deterministically resolvable from fresh planning state. It uses one API provider behind a narrow adapter, allowlisted context, bounded queues, and outcome evaluation. The current Ollama planner remains implemented legacy/specialist code rather than the canonical future kernel.
 
 ## Documentation transition
 

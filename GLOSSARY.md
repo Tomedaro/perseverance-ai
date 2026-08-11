@@ -28,6 +28,38 @@
 
 **Outcome**: Record of whether an intervention helped, was ignored, felt wrong, or should update future behavior.
 
+## Declared Intent
+
+What the user has already chosen, scheduled, committed to, or explicitly said they are doing. Examples include an explicit task, an active session, or a current scheduled/planned item in user-owned Obsidian state. Long-term goals may contextualize intent but do not automatically override a more specific current plan.
+
+## Observed Activity
+
+Factual or bounded local evidence about what appears to be happening, such as Tasker app events, ActivityWatch window/AFK state, Anki open/close evidence, or browser/domain evidence when an implemented source provides it. Observation is not itself a judgment that the activity is productive, distracting, successful, or related to the current task.
+
+## Activity Relation
+
+A deterministic, uncertainty-aware assessment of how observed activity relates to Declared Intent, for example `aligned`, `likely_diverged`, `ambiguous`, or `not_applicable`. Activity state (`idle`/`active`), intent availability, and evidence sufficiency are separate dimensions rather than relation labels. Ambiguity should reduce intervention pressure rather than manufacture certainty.
+
+## Current Situation
+
+The bounded, recomputable local projection that reconciles Declared Intent with Observed Activity. It keeps intent status, observation status, Activity Relation, intervention availability, freshness/clock confidence, provenance, and relevant recent state conceptually separable. It is upstream of intervention policy and minimal model-facing context, but is not itself a new source of truth or durable psychological profile.
+
+## Intent Resolution
+
+Deterministically identifying an intention the user already declared. Resolution may use precedence/freshness rules across explicit task, active session, an interaction-time description, and current scheduled/planned state. A fresher or more specific explicit current intention must not be silently overridden by a stale schedule. Resolution does not choose a new priority for the user.
+
+## Task Selection
+
+Choosing or reprioritizing what the user ought to do among alternatives. This is distinct from Intent Resolution and remains outside the first task-initiation sequence.
+
+## Intervention Candidate
+
+A derived condition saying that assistance may be useful. It is not an action authorization. A sustained intent/activity mismatch may create a candidate, while alignment should normally suppress one.
+
+## Outcome Evidence
+
+Evidence about what happened after an intervention, including explicit responses and, where reliable, later observed task start/engagement. Pressing `Start` is intention/interaction evidence and must not automatically be equated with actual work beginning.
+
 ## Bridge
 
 An adapter between an external/user-facing surface or subsystem and AI vault protocols. Bridges translate, validate, and record evidence; they should not silently grant new authority.

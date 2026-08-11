@@ -136,5 +136,25 @@ Mechanical correctness and product usefulness are different questions. Keeping d
 Consequences:
 - `task_initiation_baseline.py` derives timing/action/revision evidence without defining `task_initiation_outcome.v1`.
 - Task labels are omitted from baseline output by default.
-- Milestone 4 begins with the production allowlisted context builder, then one narrow provider and budgets, then shadow evaluation.
+- Milestone 4 begins by projecting the bounded Current Situation and deriving the production allowlisted context from it, then adds one narrow provider and budgets, then shadow evaluation.
 - No second durable model-request queue, broad vault browsing, multi-provider framework, or runtime agent harness is introduced without demonstrated need.
+
+## 2026-08-11 - Separate declared-intent resolution from task selection
+
+Status: accepted
+
+Decision:
+Treat deterministic resolution of the user's already-declared current intention as part of the first task-initiation architecture. Milestone 4 will compose user-owned planning state with existing local observation evidence into a bounded `Current Situation` before model integration. Autonomous task selection or daily reprioritization remains outside the first sequence.
+
+Why:
+The repository already contains substantial but distributed planning/context and observation infrastructure: Obsidian context, explicit sessions, passive Tasker phone telemetry, ActivityWatch, Anki/app evidence, coach alignment logic, and context providers. The previous phrase "already-known task" could be misread as requiring the phone trigger to name the task even when the user's current schedule/plan already does so. That obscures the intended product and risks duplicating monitoring/context systems.
+
+Consequences:
+- Intent Resolution means identifying what the user already chose; Task Selection means deciding what the user ought to do. They remain separate capabilities.
+- Resolver inputs may be extended, with tests and an explicit migration decision, from the current explicit task → active session → description resolver to include a fresh current scheduled/planned item. Milestone 4 must define exact precedence/freshness without allowing a stale schedule to override a fresher or more specific explicit current intention.
+- Long-term goals may contextualize a resolved task but do not silently override a specific current plan/session.
+- Existing phone/desktop/Anki/context components are reused as observation inputs; adapters continue to record evidence rather than judgments.
+- A canonical `Current Situation` is a recomputable projection, not a new source of truth. It should keep intent status, observation status, activity relation, intervention availability, freshness/clock confidence, uncertainty, and provenance conceptually separable before any provider call.
+- Aligned activity should normally produce silence; ambiguous evidence should reduce intervention pressure; likely mismatch does not imply the user is currently available to be interrupted.
+- Milestone 4 does not require passive mismatch to trigger user-facing nudges automatically. The explicit Stuck path can remain the first delivery surface while proactive policy is evaluated separately.
+- Model-facing context is derived from the bounded Current Situation and remains allowlisted; the provider never receives raw monitoring access or whole-vault browsing authority.

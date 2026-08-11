@@ -89,9 +89,9 @@ Acceptance condition: no first-loop or future durable-proposal feature creates a
 
 Status: loop selected by ADR 0008; implementation and evaluation pending.
 
-The selected loop helps the user begin an already-known task through a Tasker `Stuck` trigger. Implement and evaluate:
+The selected loop helps the user begin a task they already declared, including a task deterministically resolved from fresh user-owned planning state, through a Tasker `Stuck` trigger. Implement and evaluate:
 
-- known-task resolution;
+- declared-intent resolution and bounded Current Situation context;
 - allowlisted context;
 - deterministic/model decision points;
 - `Start` / `Shrink` / `Blocked` / `Defer` controls;

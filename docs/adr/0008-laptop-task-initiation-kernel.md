@@ -60,6 +60,14 @@ Task resolution follows this order:
 
 The kernel must not silently choose a different task or show the full backlog when the known task cannot be resolved.
 
+### 2026-08-11 clarification: "known task" includes resolved declared intent
+
+"Already-known task" does not mean that every Tasker trigger must redundantly carry the task name. It includes a task that ordinary code can deterministically resolve from fresh user-owned planning state, such as a current scheduled/planned item in Obsidian. This is **Intent Resolution**: identifying an intention the user already declared. It is not **Task Selection**: deciding what the user ought to do, reprioritizing the day, or overriding a more specific current session/plan.
+
+The currently implemented narrow resolver remains explicit task → active session → short user description. Extending it with current scheduled/planned intent is Milestone-4 work and requires explicit precedence/freshness rules plus regression tests. A stale schedule must not silently override a fresher or more specific explicit current intention. Long-term goals may provide context for the resolved task but do not silently override current declared intent.
+
+The same distinction applies to observation. Tasker, ActivityWatch, Anki, and future browser instrumentation provide evidence about what appears to be happening; they do not themselves decide that activity is productive, procrastinating, or successful. A higher deterministic Current Situation projection reconciles declared intent with bounded observations and uncertainty. It is a recomputable projection, not a new authority store, and should keep activity relation, intent/observation availability, intervention availability, freshness/clock confidence, and provenance separable. Alignment should normally suppress intervention; ambiguity should not be converted into confident drift.
+
 ### Runtime and interaction persistence
 
 - The kernel runs on the laptop.

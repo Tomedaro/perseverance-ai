@@ -1,13 +1,30 @@
 # User journeys
-## Journey 1: I am stuck
 
-1. User opens phone/Obsidian and says they are stuck, or system detects recovery context.
-2. Context hub builds current facts.
-3. Planner proposes one tiny next action or one clarifying question.
-4. User can start, snooze, say too much, say wrong inference, or ask why.
-5. Outcome is recorded.
-6. Daily review summarizes what helped and what did not.
-7. Learning proposal may adjust timing/tone/scope, but not durable commitments.
+## Journey 0: Everything is going normally
+
+1. Obsidian/current planning state says Anki is the user's current scheduled intention.
+2. After a small grace period, Tasker observes AnkiDroid open and later close; desktop/phone evidence is compatible with the planned activity.
+3. The Current Situation is `aligned` with usable evidence.
+4. The system records bounded evidence and **stays silent**.
+5. Later outcome logic may use the observed start/engagement without pretending that app-open evidence proves task completion.
+
+Quality checks:
+
+- aligned activity suppresses unnecessary intervention;
+- telemetry remains factual rather than moralized;
+- no model call is needed merely to confirm obvious alignment;
+- schedule/plan remains user-owned and is not rewritten.
+
+## Journey 1: I am stuck or planned work does not begin
+
+1. Either the user explicitly says they are stuck, or deterministic policy derives a sufficiently fresh/sustained mismatch as an **intervention candidate**. Passive mismatch alone does not require immediate delivery; proactive timing remains subject to availability, cooldown/burden, and the attention/recovery policy.
+2. The system resolves the task from user-declared intent when possible. If the current plan is genuinely ambiguous, it asks one cheap clarification instead of letting a model silently choose a task.
+3. A bounded Current Situation/Context is built from allowlisted planning and observation evidence.
+4. Planner proposes one tiny next action or one clarifying question.
+5. User can start, snooze, say too much, say wrong inference, or ask why.
+6. Outcome is recorded.
+7. Daily review summarizes what helped and what did not.
+8. Learning proposal may adjust timing/tone/scope, but not durable commitments.
 
 Quality checks:
 
@@ -15,7 +32,10 @@ Quality checks:
 - one small action;
 - correction control visible;
 - outcome captured;
-- no silent TaskNotes mutation.
+- no silent TaskNotes mutation;
+- current declared plan is resolved rather than autonomously reprioritized;
+- ambiguous browser/app evidence does not become an unsupported `off_task` claim;
+- a likely mismatch while the user is unavailable or interruption-sensitive may still produce silence.
 
 ## Journey 2: Start a focus session
 

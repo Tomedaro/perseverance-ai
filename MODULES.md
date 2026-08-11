@@ -23,6 +23,16 @@ This is the high-level current module map. Detailed review evidence belongs in `
 | `phone-webview` | Phone card asset and installer. | Optional local mutation | Presentation/integration surface rather than kernel logic. |
 | `activitywatch`, `browser-bridge`, `hypr-agent`, `notifications`, `screenpipe`, `compat` | Optional, stub, compatibility, or future integrations. | Varies | Must not become parallel orchestration layers. |
 
+## Intent and observation grouping
+
+Several existing modules are inputs to one future `Current Situation`; they are not separate orchestration stacks:
+
+- **intent/planning inputs:** explicit session/current-task state, Obsidian bounded context and scheduled/project/goal fields, and TaskNotes commitments where explicitly allowed;
+- **observation inputs:** `phone-bridge` passive Tasker telemetry, ActivityWatch active-window/AFK evidence, Anki/app events, session evidence, and browser/domain observations only when an implemented source provides them;
+- **existing derivation substrate:** `coach-daemon`, `agent_context.py`, and `context_providers.py` already normalize parts of this evidence but do not yet own one canonical cross-device `Current Situation` for task initiation.
+
+`browser-bridge` is currently a stub and must not be treated as proof that URL/domain activity is comprehensively observed. New Milestone-4 work should reuse these inputs and add a bounded deterministic projection rather than create parallel monitoring services, orchestration stacks, or a duplicate raw-telemetry archive. Before implementing a custom desktop browser collector, evaluate the existing ActivityWatch web-watcher path as a reusable observation source.
+
 ## Shared kernel components
 
 | Module | Purpose | Authority |
@@ -30,6 +40,7 @@ This is the high-level current module map. Detailed review evidence belongs in `
 | `agent_context.py` | Builds bounded planner/agent context and context-hub snapshots. | Read/derive |
 | `context_schema.py` | Shared provider and context-hub result contracts. | Pure schema |
 | `context_providers.py` | Read-only providers for interactions, Anki, recovery, interventions, Obsidian, ActivityWatch, and TaskNotes context. | Read/derive |
+| `current_situation.py` | Pure/read-only M4A.1 projection of explicit current intent plus bounded desktop/phone observations into separate intent, observation, relation, freshness, and warning dimensions; filesystem adapter reads only fixed/strict local evidence paths. | Read/derive; no persistence/model/intervention authority |
 | `events.py` | Shared event construction helpers. | Pure/record helper |
 | `interaction_lifecycle.py` | Pure lifecycle decisions for active nudges, expiry, actions, and recovery terminal state. | Pure policy helper |
 | `interaction_projection.py` | Projects event/lifecycle state into current phone interaction views. | Local-state projection |

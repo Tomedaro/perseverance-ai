@@ -23,6 +23,56 @@ models provide bounded proposal-side judgment.
 | Planner/model workers | Structured proposals, summaries, classifications, and drafts. |
 | Deterministic gates | Validation, authority checks, idempotency, and safe mutation. |
 
+## Canonical product operating model
+
+The product should be understood as a reconciliation loop between **declared intent** and **observed activity**, not as a chat interface or a model-controlled planner.
+
+```text
+user-owned planning state                 local observation instruments
+Obsidian / TaskNotes / sessions           Tasker / ActivityWatch / Anki / browser when available
+             |                                           |
+             v                                           v
+      intent projection                           observation projection
+             |                                           |
+             +--------------------+----------------------+
+                                  v
+                          Current Situation
+             intent / observation / relation / availability
+              freshness / uncertainty / provenance
+                                  |
+                         deterministic policy
+                         /                  \
+                    stay silent          help candidate
+                                              |
+                                      bounded Context
+                                              |
+                                      optional model
+                                              |
+                                        intervention
+                                              |
+                                      outcome evidence
+```
+
+### Declared Intent
+
+Declared Intent is what the user has already chosen, scheduled, or explicitly said they are doing. Sources may include an explicit task supplied with the interaction, an active session, a current scheduled/planned item represented in Obsidian, and other deliberately user-owned commitment state.
+
+The intent projector may resolve among these sources by deterministic precedence and freshness rules. It may not invent a new priority or silently replace the user's plan with a task chosen by a model.
+
+### Observed Activity
+
+Observed Activity is factual or bounded evidence about what appears to be happening: Tasker phone events, ActivityWatch window/AFK state, Anki/app open-close events, session evidence, and browser/domain evidence when such instrumentation is actually available. Observation adapters report facts; they do not declare that the user is productive, procrastinating, or successfully studying.
+
+### Current Situation
+
+`Current Situation` is the canonical **derived projection** that reconciles declared intent and observed activity. It should not be modeled as one flat enum that mixes different dimensions. Keep at least intent availability/freshness, observation activity/freshness, activity relation, intervention availability, uncertainty/confidence, and evidence provenance separable so that, for example, `idle`, `no declared plan`, and `ambiguous relation` are not treated as interchangeable states.
+
+The projection is recomputable and non-authoritative: source planning records and source observations remain the evidence of record. Normalization should preserve source identity plus occurrence/receipt time where available, tolerate concurrent phone/desktop evidence, and avoid copying raw telemetry into a second durable history merely to classify the present moment. Any inferred capacity/receptivity signal must retain provenance and uncertainty rather than becoming a durable psychological fact.
+
+When intent and observation align, the expected behavior is normally silence. Sustained mismatch may create an intervention candidate, but does not by itself authorize an action or prove that the user has failed. A changed plan, break, stale schedule, or unavailable/interruption-sensitive moment must remain valid explanations. Ambiguity should reduce confidence and intervention pressure. Intervention availability primarily gates proactive delivery; an explicit user-initiated Stuck request is itself evidence that help is wanted and should not be silently suppressed by a passive interruptibility heuristic.
+
+This projection is only partially implemented today. The repository already has substantial intent/context and observation substrate, but it does not yet have one canonical cross-device `Current Situation` derivation consumed by task initiation.
+
 ## Current implementation topology
 
 ```text
@@ -194,7 +244,7 @@ validated event
   -> later outcome linkage
 ```
 
-The first implementation runs on the laptop and is triggered through Tasker. It addresses a known task that the user cannot begin; it does not select priorities or create durable commitments. Tasker and API outages are handled by bounded queues with idempotency, expiry, and supersession.
+The first implementation runs on the laptop and is triggered through Tasker. It addresses a task the user already declared and that ordinary code can resolve; it does not select priorities or create durable commitments. Tasker and API outages are handled by bounded queues with idempotency, expiry, and supersession.
 
 The kernel should know when **not** to think. A done, snooze, start, dismiss, or fixed defer action usually requires no model call.
 

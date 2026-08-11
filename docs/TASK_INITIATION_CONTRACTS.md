@@ -6,7 +6,7 @@ This document describes the frozen first-loop boundary contracts. `python/ai_sys
 
 ## Overview
 
-Six frozen boundary contracts cover the external message surfaces for the laptop-first task-initiation loop. One private aggregate owns internal lifecycle, state, and correlation without a `schema_version`. The loop begins when a user who already knows their task presses "Stuck" in Tasker. Ordinary software owns the entire lifecycle from ingress through observation; the model is a bounded proposal worker, not the controller.
+Six frozen boundary contracts cover the external message surfaces for the laptop-first task-initiation loop. One private aggregate owns internal lifecycle, state, and correlation without a `schema_version`. The loop begins when the user asks for initiation help on a task that ordinary code can resolve from user-declared intent. The current implementation resolves explicit TaskRef, active session, or short description; Milestone 4 may add fresh local scheduled/planned intent without widening the Stuck wire schema. Ordinary software owns the entire lifecycle from ingress through observation; the model is a bounded proposal worker, not the controller.
 
 The boundary validators and reducer remain pure and executable, with no I/O or runtime authority. Runtime services, persistence, and transport are implemented in later modules and are documented separately.
 
@@ -87,7 +87,7 @@ task_ref: null | {
 task_description: null | normalized non-empty text, <= 500 chars
 ```
 
-At least one of explicit TaskRef, an exact active session, or description must resolve later; Stuck itself may omit both fields because the active session is a valid resolver input. If both TaskRef and description are present, TaskRef keeps precedence.
+Under the current implementation, at least one of explicit TaskRef, an exact active session, or description must resolve later; Stuck itself may omit both fields because local resolver state is allowed. Milestone 4 may add a fresh user-declared scheduled/planned item as another local resolver input without changing this wire shape. Exact precedence/freshness must preserve more specific/fresher explicit current intent and fail closed or clarify genuine conflicts. If both TaskRef and description are present, the current resolver keeps TaskRef precedence.
 
 No client-supplied `idempotency_key`, `expires_at_epoch`, or `privacy_class`. `(message kind, event_id)` is the idempotency identity; the private reservation stores the canonical payload hash. The kernel validates future skew, records `received_at_epoch`, computes authoritative Stuck expiry as `occurred_at_epoch + configured_stuck_ttl_seconds` (default 7200), and rejects when `received_at_epoch >= computed expiry`.
 

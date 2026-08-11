@@ -69,6 +69,7 @@ tests=(
   modules/programs/ai/tests/coach_daemon_smoke.py
   modules/programs/ai/tests/agent_context_smoke.py
   modules/programs/ai/tests/agent_context_hub_smoke.py
+  modules/programs/ai/tests/current_situation_smoke.py
   modules/programs/ai/tests/interaction_lifecycle_smoke.py
   modules/programs/ai/tests/interaction_surface_smoke.py
   modules/programs/ai/tests/interaction_projection_smoke.py

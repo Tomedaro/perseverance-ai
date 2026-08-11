@@ -1,6 +1,6 @@
 # Current state
 
-Snapshot date: 2026-08-10.
+Snapshot date: 2026-08-11.
 
 This file records what is true in the repository now. It separates implemented behavior, partial behavior, runtime defaults, unresolved architecture, and planned work. Code and tests remain authoritative when this file drifts.
 
@@ -12,7 +12,7 @@ The archived repository was reviewed as source code and documentation:
 - documentation link/drift checks passed in the reconstructed repository layout;
 - no Nix evaluation, NixOS rebuild, systemd service run, live vault mutation, Tasker interaction, Ollama inference, or remote API call was verified in that environment.
 
-Passing smoke tests prove important protocol mechanics. They do not yet prove usefulness in daily life or correctness on the target machine.
+Passing smoke tests prove important protocol mechanics. They do not yet prove usefulness in daily life. On 2026-08-11 the target NixOS configuration also built and switched successfully with the task-initiation bridge explicitly enabled at the host level; the three queue path units and retry timer were active, the bridge oneshot returned `success`, and its runtime `AI_DIR` matched the synchronized vault path. This verifies deployment of the accepted core transport but does not substitute for the remaining pre-trial phone hardening or product evaluation.
 
 ## Implemented now
 
@@ -50,6 +50,21 @@ intent
 - Recovery proposal construction and deterministic proposal gating are implemented.
 - Intervention event records, outcome summaries, statistics, and an outcome reporter exist.
 - Phone, dialog, session, coach, recovery, intervention, Anki, vault, and planner services/modules exist, with several automatic triggers intentionally disabled.
+
+### Declared intention and observation substrate
+
+The broader companion already has substantial pieces for comparing what the user intended with what appears to be happening:
+
+- Obsidian context can represent bounded task/project/goal/scheduling fields, and explicit session/current-task state already exists;
+- `phone-bridge` ingests passive Tasker telemetry separately from intentional action commands; the phone telemetry path supports events such as AnkiDroid open/close;
+- ActivityWatch integration supplies desktop active-window and AFK observations;
+- `session-manager` compiles task/session policy, including allowed/distracting app/domain/title hints;
+- `coach-daemon` already derives bounded desktop alignment states from session policy and ActivityWatch evidence;
+- `agent_context` / `context_providers` already aggregate bounded read-only evidence from Obsidian, TaskNotes, ActivityWatch, Anki, interactions, recovery, and interventions.
+
+These substrates now feed an initial **M4A.1 read-only Current Situation foundation** in `current_situation.py`: it can resolve a valid explicit active session, normalize bounded desktop/phone evidence, keep idle/freshness/relation separate, and conservatively recognize strong Anki alignment or advisory matching coach divergence. Its filesystem adapter is bounded and read-only. It is not yet consumed by task initiation and deliberately does not treat the capped Obsidian context snapshot as schedule authority. The repository still lacks the reliable Obsidian schedule/current-plan → Declared Intent producer, fuller cross-device/browser observation inputs, task-initiation Context integration, and later intervention/outcome policy. Browser URL/domain observation is not generally implemented: `browser-bridge` remains a stub, so window/domain relevance must only be used where an actual source provides it.
+
+Intent resolution and task selection are different. Resolving a fresh current schedule/plan that the user already declared is intended near-term work; choosing what the user ought to do or reprioritizing the day remains outside the first sequence.
 
 ### Task-initiation kernel skeleton
 
@@ -96,12 +111,13 @@ These are repository defaults, not proof of the live target-machine configuratio
 - Action replay is conservative and ambiguous/stale runs can be moved to manual review.
 - Passive phone telemetry is separated from intentional action commands.
 - Prompt context is bounded and provenance-aware.
+- Passive observations are kept distinct from intentional action commands and should remain evidence rather than inferred moral/productivity judgments.
 - The implementation is decomposed into narrow, testable components.
 
 ## Partial or transitional behavior
 - Task-initiation boundary contracts now have six frozen validators: Stuck, Card, Response, Context, Proposal, and Card Receipt v1. Card Receipt was frozen after core real-device transport evidence as one successful Card-notification posting occurrence for a Card; distinct Receipt IDs may represent independent re-posts. It remains transport-only and non-closing. Outcome evidence is still deferred to Milestone 5.
 
-- The deterministic local kernel skeleton plus Tasker/Syncthing transport have passed the core real-device path: phone Stuck publication, Syncthing ingress, bridge processing, Card projection back to the phone, notification Receipt, Start Response, and Card retirement. The shell-backed `1.1.2-observable` scanner removed the earlier `/false` failure and exposes normal scanner exit states. Exact export normalization and several offline/reboot/response-variant hardening cases remain before the real-use trial, but they no longer block Milestone 4. Remote provider integration, production context assembly, Outcome evidence, and real-use evaluation remain unimplemented.
+- The deterministic local kernel skeleton plus Tasker/Syncthing transport have passed the core real-device path: phone Stuck publication, Syncthing ingress, bridge processing, Card projection back to the phone, notification Receipt, Start Response, and Card retirement. The shell-backed `1.1.2-observable` scanner removed the earlier `/false` failure and exposes normal scanner exit states. Exact export normalization and several offline/reboot/response-variant hardening cases remain before the real-use trial, but they no longer block Milestone 4. M4A.1 now has a pure/read-only Current Situation foundation over explicit active-session, desktop, and phone evidence; canonical schedule resolution, task-initiation consumption/model-facing context assembly, remote provider integration, Outcome evidence, and real-use evaluation remain unimplemented.
 - Named capabilities exist, but numeric action authority and several default-enabled gates remain transitional.
 - TaskNotes apply validation exists; real apply, atomic mutation, conflict recovery, and authoritative apply journaling do not.
 - Two proposal families still coexist in code. ADR 0008 selects the newer Obsidian proposal/approval/task-draft chain as the direction for future durable proposals and treats the older `llm-planner`/`AI/proposed-tasks` surface as legacy/specialist compatibility pending adaptation or retirement.
@@ -114,7 +130,7 @@ These are repository defaults, not proof of the live target-machine configuratio
 
 ADR 0008 accepts a narrow first product loop and target runtime:
 
-- the first loop addresses inability to begin an already-known task;
+- the first loop addresses inability to begin a task the user already declared, including a task deterministically resolved from current user-owned planning state once that projection is implemented;
 - Tasker is the first required interaction adapter;
 - a deterministic kernel runs on the laptop and owns event lifecycle, queueing, state, validation, and outcomes;
 - one remote API provider is used first behind a narrow provider interface;
@@ -124,7 +140,7 @@ ADR 0008 accepts a narrow first product loop and target runtime:
 - real TaskNotes apply is not required for the first loop;
 - success is evaluated through start behavior, meaningful engagement, friction, and burden.
 
-This direction is partially implemented. The deterministic local kernel and core target-phone Syncthing/Tasker transport path now work, Card Receipt v1 is frozen, and the safe repository default remains off. Pre-trial phone hardening is still open. The repository still lacks the production allowlisted context runtime, remote provider adapter/shadow mode, Outcome evidence, and real-use evaluation.
+This direction is partially implemented. The deterministic local kernel and core target-phone Syncthing/Tasker transport path now work, Card Receipt v1 is frozen, and the safe repository default remains off while the tested host opts in explicitly. Pre-trial phone hardening is still open. M4A.1 adds the first recomputable read-only Current Situation projection, but reliable schedule/current-plan production and task-initiation consumption are still open; production allowlisted model-facing context runtime, remote provider adapter/shadow mode, Outcome evidence, and real-use evaluation also remain.
 
 ## Model runtime status
 

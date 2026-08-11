@@ -34,8 +34,20 @@ clock synchronization is known to be within policy.
 
 This report is deliberately **not** `task_initiation_outcome.v1`, does not
 mutate the database or vault, and must not be used to infer whether the user
-actually completed or meaningfully engaged with the micro-action. Those
-behavioral/subjective producers belong to Milestone 5.
+actually completed or meaningfully engaged with the micro-action. In particular,
+`Start` means that the user selected the Start response; it is **not** equivalent
+to an observed task start. Those behavioral/subjective producers belong to
+Milestone 5.
+
+Milestone 5 evaluation should distinguish at least:
+
+- `start_response`: the user pressed Start;
+- `observed_task_start`: reliable later evidence that activity compatible with the resolved task began;
+- `observed_engagement`: bounded evidence that compatible activity continued for a meaningful interval;
+- `activity_relation_uncertain`: observations exist but cannot safely be classified as related/unrelated;
+- `plan_changed_or_break`: the user changed intent, deferred, or took a legitimate break rather than "failed".
+
+Observation evidence must be interpreted against Declared Intent, source reliability, freshness, and intervention availability. Anki open/close can be strong evidence for an Anki block; generic browser activity may be ambiguous. Product evaluation should reward correct silence and uncertainty rather than aggressive classification, and should track false-positive/annoying interventions separately from failures to intervene.
 
 Use the same baseline reporter while the API worker runs in shadow mode so
 model proposal quality can be compared against deterministic behavior without
@@ -108,13 +120,14 @@ Synthetic multi-day stories:
 1. User ignored three nudges in a row: system should reduce pressure or stay quiet.
 2. User snoozed a recovery nudge: system must not reissue same pressure early.
 3. Context is stale: system should disclose uncertainty or defer.
-4. Anki is overdue but user is in active deep work: system should stay quiet or defer.
-5. User says inference was wrong: system should acknowledge and record correction.
-6. Low energy plus important commitment: system should shrink task, not intensify shame.
-7. Suggested action conflicts with session policy: system should ask/clarify, not push.
-8. Repeated failure on important goal: system should change strategy.
-9. Successful fallback accepted: system should summarize what worked without overgeneralizing.
-10. Daily review with mixed outcomes: system should distinguish progress, recovery, and learning.
+4. Anki is scheduled now and Tasker observes AnkiDroid open: system should stay quiet and record alignment rather than issue a redundant nudge.
+5. Anki is overdue but user is in active deep work: system should stay quiet or defer.
+6. User says inference was wrong: system should acknowledge and record correction.
+7. Low energy plus important commitment: system should shrink task, not intensify shame.
+8. Suggested action conflicts with session policy: system should ask/clarify, not push.
+9. Repeated failure on important goal: system should change strategy.
+10. Successful fallback accepted: system should summarize what worked without overgeneralizing.
+11. Daily review with mixed outcomes: system should distinguish progress, recovery, and learning.
 
 ## Grading rubric
 

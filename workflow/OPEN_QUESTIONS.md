@@ -9,7 +9,7 @@ None.
 ADR 0008 and subsequent accepted decisions establish:
 
 - a deterministic laptop-side kernel owns the first-loop lifecycle;
-- the first product loop addresses inability to start an already-known task;
+- the first product loop addresses inability to start a task the user already declared, whether explicit or deterministically resolvable from fresh user-owned planning state;
 - Tasker/Syncthing is the first interaction transport adapter;
 - one API provider is used first behind a narrow adapter;
 - context begins with a local allowlist;
@@ -23,10 +23,12 @@ ADR 0008 and subsequent accepted decisions establish:
 
 These choices should be made during the corresponding roadmap milestone and recorded when selected. They do not reopen ADR 0008 unless they change its boundaries:
 
-1. Which first API provider/model satisfies structured-output, latency, cost, reliability, and privacy requirements?
-2. What exact request/token/latency/retry/cost budgets should the first provider use, and what shadow-eval threshold justifies enabling model proposals over the deterministic baseline?
-3. Which producers supply micro-action completion, ten-minute engagement, subjective friction, wrong-task, and privacy-correction evidence in Milestone 5? Evidence precedence, finalization timing, retention, and report consumers must be decided before a stable Outcome schema exists.
-4. What trial thresholds justify retaining, redesigning, or stopping the loop after the initial real-use period?
+1. What exact Milestone-4 precedence, freshness, timezone/overlap, and ambiguity rules resolve explicit/session/interaction-time/scheduled intent without letting stale plans override fresher user intent?
+2. What source-specific freshness/reliability rules normalize Tasker, ActivityWatch, Anki, and optional browser evidence, and which ambiguous semantic relations may later use a bounded classifier rather than hard-coded domain labels?
+3. Which first API provider/model satisfies structured-output, latency, cost, reliability, and privacy requirements?
+4. What exact request/token/latency/retry/cost budgets should the first provider use, and what shadow-eval threshold justifies enabling model proposals over the deterministic baseline?
+5. Which producers supply micro-action completion, ten-minute engagement, subjective friction, wrong-task, and privacy-correction evidence in Milestone 5? Evidence precedence, finalization timing, retention, and report consumers must be decided before a stable Outcome schema exists.
+6. What trial thresholds justify retaining, redesigning, or stopping the loop after the initial real-use period?
 
 ## Pre-trial transport hardening
 
