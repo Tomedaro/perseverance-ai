@@ -93,11 +93,18 @@ Review date: 2026-07-23. Five stable boundary contracts are candidates for Miles
 | `task_initiation_context.v1` | current | `task_initiation_contracts` | Local disclosure/audit manifest with derived minimal API payload (`model_content_sha256`). |
 | `task_initiation_proposal.v1` | current | `task_initiation_contracts` | Semantic-only blocker + tiny-start output; passes deterministic direct-execution safety gate. |
 
-### Provisional (excluded from frozen set)
+### Provisional boundary contract (excluded from frozen set)
 
 | Schema | Status | Primary owner(s) | Role |
 | --- | --- | --- | --- |
-| `task_initiation_card_receipt.v1` | planned | `task_initiation_contracts` | Tasker notification-posted evidence; exact shape frozen in Milestone 3 after live posting-evidence test. |
+| `task_initiation_card_receipt.v1` | provisional/implemented in disabled transport spike | `task_initiation_contracts`, `task-initiation-bridge` | Tasker notification-posted evidence; validated and recorded outside kernel state without closing the actionable Card, with exact shape frozen only after live posting/replay tests. |
+
+### Transport projections and evidence
+
+| Schema | Status | Primary owner(s) | Role |
+| --- | --- | --- | --- |
+| `task_initiation_bridge_status.v1` | current local projection/disabled by default | `task-initiation-bridge` | Last one-shot queue scan counts and operational status in local bridge state; not synchronized and not lifecycle authority. |
+| `task_initiation_transport_event.v1` | provisional evidence | `task-initiation-bridge` | Idempotent synchronized Receipt evidence plus local append-only operational diagnostics; not authoritative kernel state. |
 
 ## Missing future schemas
 

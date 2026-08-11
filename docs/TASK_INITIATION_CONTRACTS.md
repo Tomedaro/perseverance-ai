@@ -272,7 +272,7 @@ Reused:
 Not reused:
 - `action.v1`: carries execution authority; Start/Countdown never enters `AI/inbox/actions`.
 - `phone_interaction.v1` or `phone_interaction_state.v1`: different lifecycle semantics.
-- `queue.py`: manages stable vault JSON files, not Tasker device delivery.
+- `queue.py`: reused only for stable immutable transport-file discovery and archival; it does not own Tasker delivery semantics.
 - `agent_context.v1`: broader than the API disclosure allowlist.
 - Recovery proposal/intervention/outcome schemas: different identity and semantics.
 
@@ -287,7 +287,7 @@ Authoritative transactional state remains laptop-local and outside the synchroni
 | Base | Planned path | Content | Writer | Reader |
 | --- | --- | --- | --- | --- |
 | `$XDG_STATE_HOME` | Milestone 2-selected laptop-local state | Authoritative private aggregate, reservations, and policy state | Milestone 2 laptop kernel | Kernel and local diagnostics |
-| vault `AI/` | `outbox/to-phone/task-initiation/cards/<card_id>.json` | Exact `task_initiation_card.v1` | Future kernel card projection | Milestone 3 Tasker adapter |
-| vault `AI/` | `outbox/to-phone/task-initiation/current-card.json` | Exact current card; absent before any card | Future kernel card projection | Tasker adapter |
+| vault `AI/` | `outbox/to-phone/task-initiation/cards/<card_id>.json` | Exact active `task_initiation_card.v1`; at most one file | Disabled Tasker/Syncthing bridge | Milestone 3 Tasker adapter |
+| vault `AI/` | `outbox/to-phone/task-initiation/cards-closed/<card_id>.json` | Exact answered or expired prior Card; replay marker | Disabled Tasker/Syncthing bridge | Tasker cancellation projection and diagnostics |
 
 Receipt transport and delivery path are Milestone 3 provisional. Outcome projection path is deferred to Milestone 5. Transition evidence reuses `event.v1` under `AI/events/`; it is never authoritative.

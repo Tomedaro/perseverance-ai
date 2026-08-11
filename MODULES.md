@@ -10,6 +10,7 @@ This is the high-level current module map. Detailed review evidence belongs in `
 | `vault-bridge` | Creates the AI vault directory skeleton and seed policy/control files. | Local-state initialization | Also creates `TaskNotes/AI`; seeded text still reflects the older `proposed-tasks` surface. |
 | `action-bridge` | Processes the canonical live action queue. | High/live action | Uses validation, capabilities, journals, idempotency, stable-file checks, and manual review; TaskNotes promotion actions are disabled. |
 | `phone-bridge` | Ingests passive phone telemetry and updates phone-facing state/logs. | Medium/local state | Intentional commands belong in `AI/inbox/actions`, not the telemetry inbox. |
+| `task-initiation-bridge` | Disabled-by-default Syncthing/Obsidian transport spike for Tasker Stuck, Response, provisional Receipt, and Card files. | Medium/kernel adapter | Keeps SQLite local, uses self-contained immutable ingress, keeps Receipt separate from Card closure, exposes one active phone Card, and requires real-device validation before Milestone 3 is complete. |
 | `dialog-bridge` | Desktop question/notification adapter. | Medium | Queues `answer_question`; its timer is disabled by default. |
 | `session-manager` | Session lifecycle and control-file compiler. | Medium | Writes session/control state and supports explicit session actions. |
 | `coach-daemon` | Immediate desktop coaching/context loop. | Medium | Enabled by default; has freshness/grace/cooldown controls. |

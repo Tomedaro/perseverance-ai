@@ -78,6 +78,7 @@ The top-level Nix composition currently expresses these defaults:
 - `llm-planner` enabled but its timer disabled;
 - `dialog-bridge` enabled but its timer disabled;
 - `recovery-trigger` disabled;
+- `task-initiation-bridge` implemented as a transport spike but disabled pending target-phone setup and evidence;
 - `intervention-outcomes` timer enabled;
 - `coach-daemon`, phone bridge, Anki bridge, session manager, action bridge, and recovery manager enabled;
 - action authority level remains `2` as a transitional coarse guard;
@@ -97,9 +98,9 @@ These are repository defaults, not proof of the live target-machine configuratio
 - The implementation is decomposed into narrow, testable components.
 
 ## Partial or transitional behavior
-- Milestone 1 task-initiation contracts are frozen (commit `a7bffe6`): five stable boundary validators (stuck, card, response, context, proposal), a documented provisional card_receipt (frozen in Milestone 3), and a private pure aggregate reducer now owned by `task_initiation_reducer.py` and covered by the canonical task-initiation verification gate. Outcome evidence is documented but not implemented (deferred to Milestone 5). Tasker transport/authentication, provider integration, Receipt, Outcome/evaluation, live queues/services, and real-use evidence remain unimplemented.
+- Milestone 1 task-initiation contracts are frozen (commit `a7bffe6`): five stable boundary validators (stuck, card, response, context, proposal), a provisional card_receipt validator awaiting live confirmation, and a private pure aggregate reducer owned by `task_initiation_reducer.py` and covered by the canonical task-initiation verification gate. Outcome evidence is documented but not implemented (deferred to Milestone 5).
 
-- The deterministic local kernel skeleton is implemented; the repository still lacks Tasker first-loop transport, remote provider adapter, allowlisted production context runtime, Receipt/Outcome evidence, service wiring, and real-use evaluation.
+- The deterministic local kernel skeleton is implemented. A disabled-by-default `task-initiation-bridge` now provides the first Syncthing/Obsidian transport spike: immutable Tasker Stuck/Response/Receipt inboxes, phone-captured self-contained task descriptions, immutable Card projection, one-active-phone-Card serialization, timer-driven expiry reconciliation, retry/path service wiring, and processed/failed/closed archives. It has mechanical tests but no target-phone evidence yet, so Milestone 3 remains in progress and Receipt is not frozen. Remote provider integration, allowlisted production context, Outcome/evaluation, and real-use evidence remain unimplemented.
 - Named capabilities exist, but numeric action authority and several default-enabled gates remain transitional.
 - TaskNotes apply validation exists; real apply, atomic mutation, conflict recovery, and authoritative apply journaling do not.
 - Two proposal families still coexist in code. ADR 0008 selects the newer Obsidian proposal/approval/task-draft chain as the direction for future durable proposals and treats the older `llm-planner`/`AI/proposed-tasks` surface as legacy/specialist compatibility pending adaptation or retirement.
@@ -122,7 +123,7 @@ ADR 0008 accepts a narrow first product loop and target runtime:
 - real TaskNotes apply is not required for the first loop;
 - success is evaluated through start behavior, meaningful engagement, friction, and burden.
 
-This is an accepted direction, not implemented behavior. The deterministic local kernel skeleton is implemented; the repository still lacks Tasker first-loop transport, remote provider adapter, allowlisted production context runtime, Receipt/Outcome evidence, service wiring, and real-use evaluation.
+This direction is partially implemented. The deterministic local kernel and a disabled-by-default Syncthing/Tasker transport spike exist, but the transport has not passed target-phone/offline/reboot tests and the provisional Receipt semantics are not frozen. The repository still lacks a remote provider adapter, allowlisted production context runtime, Outcome evidence, and real-use evaluation.
 
 ## Model runtime status
 

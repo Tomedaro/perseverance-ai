@@ -86,7 +86,9 @@ Implement the smallest deterministic local runtime capable of:
 Do not add general autonomous tool loops, multi-agent orchestration, or durable-workflow frameworks.
 
 Exit condition: a synthetic `Stuck` event reaches a deterministic Card and Response lifecycle through restart, replay, concurrency, corruption, and deadline tests without transport or a model.
-## Milestone 3 - add the Tasker transport and queue
+## Milestone 3 - add the Tasker transport and queue  [IN PROGRESS]
+
+Repository status: a disabled-by-default Syncthing/Obsidian transport spike now implements self-contained immutable Stuck/Response/provisional Receipt queues, immutable Card projection, one-active-phone-Card serialization, Receipt evidence that does not close an actionable Card, timer-driven expiry removal, processed/failed/closed archives, and path plus timer activation. This is mechanical implementation only; the target-phone, offline, reboot, expiry, cancellation, callback, and clock tests below remain the acceptance authority.
 
 Implement one Tasker entry point and one response surface:
 

@@ -1,0 +1,50 @@
+<?xml version='1.0' encoding='utf-8'?>
+<TaskerData sr="" dvi="1" tv="6.7.6-beta">
+ <Project sr="proj0" ve="2">
+  <cdate>1785780000000</cdate>
+  <name>Perseverance Task Initiation Calibration</name>
+  <scenes>PAI TI Calibration</scenes>
+  <tids>2401</tids>
+ </Project>
+ <Scene sr="scenePAI TI Calibration">
+  <cdate>1785780000000</cdate>
+  <edate>1785780000000</edate>
+  <heightLand>-1</heightLand>
+  <heightPort>-1</heightPort>
+  <lj>H4sIAAAAAAAC/81VUWsbMQz+K8LPWWBldCNvTbuxwhhj6fYySvDZSk6Lzz5sXdI09L9P51yba7O0XWHQp5Osz9b3ybJuo2IIrEYbxesa1UiNw5UaKLJiMk2NdlREzRT8NAMHypTkbESvRr/uNp0G11T+wL5Cm4WNoZZwGSJdB8/anTia+wo9t7vlg1HCS4xMsvUkRu3n+DBcBUszwpj6qT+RcxO6RnUz2GmQjPMYGm9bvsGFKIupiTNtBHfZQz5K3OhoX0p6UksuO14LIIlJfi6Lb48OqcgnS1DvZ3i2rh3um7a2zdie58Q/eieq/35zF3jFB+QzsUOJcQsRpE4LIE9MOQw/zqGH7nD5JiThcY9g8JN9io/kLYJd99KWlKCO4TcaBjFJiuJbnEhbQ9IzHAExBC+eXEVb2gRcaoaWMEY4Hr4fHr8pkDVQVYfICbS3IHWwcgkCRfCSeIkwMegRfh5B4tgYbiIO4WuAGTlMg5ZDZ6USnQMTqkoOEt8HlrQmsxc3RPDIqxAXoE1eAx0RmoR2+FRZvofVwde3mtaRKh3X93vy6bb7cODVjhvm0G/+xDryrvSTzsWlHP5ZtLrctRtV3tlyWI7ea2bjyCxyx3X6+8EJ8k8dSRe5t5a35kjVmqYPNG+3Z5hrWsyWYK9eZ5QqSumLXoeG26d9edN/L3sCy0h+0VN4678iiVtKT2i8fHbPJDTB2//ZNYULZoF2V9Xx3cLrKestyZf3jsVZnvedyLPOfT0StwT/oXEemcHGhXRv9tdQogwxDpBDsCIu5VRI6GQwb382+5NtoAqd8GNXhE0nflek0+BnNN+WwG7ZqpEMX2ypZsID5XWV/2kn53BxDqe9X87NH+90o7K9CAAA</lj>
+  <nme>PAI TI Calibration</nme>
+  <widthLand>-1</widthLand>
+  <widthPort>-1</widthPort>
+ </Scene>
+ <Task sr="task2401">
+  <cdate>1785780000000</cdate>
+  <edate>1785780000000</edate>
+  <id>2401</id>
+  <nme>PAI TI Scene Calibration</nme>
+  <pri>100</pri>
+  <Action sr="act0" ve="7">
+   <code>479</code>
+   <Bundle sr="arg0">
+    <Vals sr="val">
+     <net.dinglisch.android.tasker.RELEVANT_VARIABLES>&lt;StringArray sr=""/&gt;</net.dinglisch.android.tasker.RELEVANT_VARIABLES>
+     <net.dinglisch.android.tasker.RELEVANT_VARIABLES-type>[Ljava.lang.String;</net.dinglisch.android.tasker.RELEVANT_VARIABLES-type>
+    </Vals>
+   </Bundle>
+   <Str sr="arg1" ve="3">PAI TI Calibration</Str>
+   <Str sr="arg10" ve="3" />
+   <Str sr="arg11" ve="3" />
+   <Int sr="arg12" val="0" />
+   <Int sr="arg13" val="1" />
+   <Int sr="arg14" val="1" />
+   <Str sr="arg15" ve="3" />
+   <Str sr="arg2" ve="3">pai-ti-calibration-v1</Str>
+   <Str sr="arg3" ve="3">Dialog</Str>
+   <Str sr="arg4" ve="3" />
+   <Str sr="arg5" ve="3" />
+   <Str sr="arg6" ve="3" />
+   <Str sr="arg7" ve="3" />
+   <Int sr="arg8" val="1" />
+   <Str sr="arg9" ve="3" />
+  </Action>
+ </Task>
+</TaskerData>

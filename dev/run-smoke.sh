@@ -58,6 +58,8 @@ nix shell nixpkgs#python3 -c python3 -m py_compile "${py_files[@]}"
 
 tests=(
   modules/programs/ai/tests/phone_bridge_smoke.py
+  modules/programs/ai/tests/task_initiation_bridge_smoke.py
+  modules/programs/ai/tests/task_initiation_tasker_project_smoke.py
   modules/programs/ai/tests/action_bridge_smoke.py
   modules/programs/ai/tests/anki_bridge_smoke.py
   modules/programs/ai/tests/dialog_bridge_smoke.py

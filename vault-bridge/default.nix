@@ -28,6 +28,16 @@ let
     mkdir -p "$AI_DIR/inbox/from-phone/failed"
     mkdir -p "$AI_DIR/inbox/from-desktop/events"
 
+    mkdir -p "$AI_DIR/inbox/task-initiation/stuck"
+    mkdir -p "$AI_DIR/inbox/task-initiation/responses"
+    mkdir -p "$AI_DIR/inbox/task-initiation/receipts"
+    mkdir -p "$AI_DIR/inbox/task-initiation/processed/stuck"
+    mkdir -p "$AI_DIR/inbox/task-initiation/processed/responses"
+    mkdir -p "$AI_DIR/inbox/task-initiation/processed/receipts"
+    mkdir -p "$AI_DIR/inbox/task-initiation/failed/stuck"
+    mkdir -p "$AI_DIR/inbox/task-initiation/failed/responses"
+    mkdir -p "$AI_DIR/inbox/task-initiation/failed/receipts"
+
     mkdir -p "$AI_DIR/inbox/actions"
     mkdir -p "$AI_DIR/inbox/actions-processed"
     mkdir -p "$AI_DIR/inbox/actions-failed"
@@ -37,6 +47,8 @@ let
     mkdir -p "$AI_DIR/inbox/obsidian/actions"
 
     mkdir -p "$AI_DIR/outbox/to-phone"
+    mkdir -p "$AI_DIR/outbox/to-phone/task-initiation/cards"
+    mkdir -p "$AI_DIR/outbox/to-phone/task-initiation/cards-closed"
     mkdir -p "$AI_DIR/outbox/to-desktop"
     mkdir -p "$AI_DIR/outbox/to-obsidian"
     mkdir -p "$AI_DIR/outbox/to-obsidian/proposals"
@@ -50,6 +62,7 @@ let
     mkdir -p "$AI_DIR/events/actions"
     mkdir -p "$AI_DIR/events/tasknotes"
     mkdir -p "$AI_DIR/events/proofs"
+    mkdir -p "$AI_DIR/events/task-initiation-transport"
 
     mkdir -p "$AI_DIR/logs/phone"
     mkdir -p "$AI_DIR/logs/desktop"
@@ -85,11 +98,16 @@ This folder is used by the local productivity system.
 Phone/Tasker writes:
 
 - `inbox/from-phone/events/`
+- `inbox/task-initiation/stuck/`
+- `inbox/task-initiation/responses/`
+- `inbox/task-initiation/receipts/`
 - `proofs/phone/`
 
 Desktop services write:
 
 - `state/desktop/`
+- `outbox/to-phone/task-initiation/`
+- `events/task-initiation-transport/`
 - `logs/desktop/`
 - `events/desktop/`
 - `anki/`

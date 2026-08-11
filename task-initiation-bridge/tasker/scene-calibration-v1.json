@@ -1,0 +1,137 @@
+{
+  "root": {
+    "type": "Box",
+    "id": "ti_calibration_root",
+    "children": [
+      {
+        "type": "Column",
+        "id": "ti_calibration_backdrop",
+        "horizontalAlignment": "Center",
+        "verticalArrangement": "Center",
+        "modifiers": [
+          {"type": "FillSize"},
+          {"type": "Background", "color": "surface"}
+        ]
+      },
+      {
+        "type": "Column",
+        "id": "ti_calibration_card",
+        "horizontalAlignment": "Center",
+        "verticalArrangement": "SpacedBy",
+        "spacing": "12",
+        "modifiers": [
+          {"type": "Align", "alignment": "Center"},
+          {"type": "Background", "color": "surface"},
+          {"type": "Padding", "all": "24"}
+        ],
+        "children": [
+          {
+            "type": "Text",
+            "id": "ti_calibration_title",
+            "text": "Task initiation UI calibration",
+            "textSize": "26",
+            "color": "onSurface"
+          },
+          {
+            "type": "Text",
+            "id": "ti_calibration_body",
+            "text": "This project is intentionally safe: it only verifies that Tasker 6.7.6-beta imports and renders the native Scene V2 structure. No files, profiles, shell commands, notifications, or network actions are used.",
+            "color": "onSurface"
+          },
+          {
+            "type": "Row",
+            "id": "ti_calibration_row_primary",
+            "horizontalArrangement": "SpacedBy",
+            "spacing": "8",
+            "children": [
+              {
+                "type": "Button",
+                "id": "ti_start",
+                "text": "Start",
+                "eventHandlers": {
+                  "handlers": [
+                    {
+                      "events": [{"type": "click"}],
+                      "actions": [
+                        {"type": "SetVariable", "variable": "pai_ti_calibration_action", "value": "start"},
+                        {"type": "DismissLayout"}
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "Button",
+                "id": "ti_shrink",
+                "text": "Shrink",
+                "eventHandlers": {
+                  "handlers": [
+                    {
+                      "events": [{"type": "click"}],
+                      "actions": [
+                        {"type": "SetVariable", "variable": "pai_ti_calibration_action", "value": "shrink"},
+                        {"type": "DismissLayout"}
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "type": "Row",
+            "id": "ti_calibration_row_secondary",
+            "horizontalArrangement": "SpacedBy",
+            "spacing": "8",
+            "children": [
+              {
+                "type": "Button",
+                "id": "ti_blocked",
+                "text": "Blocked",
+                "eventHandlers": {
+                  "handlers": [
+                    {
+                      "events": [{"type": "click"}],
+                      "actions": [
+                        {"type": "SetVariable", "variable": "pai_ti_calibration_action", "value": "blocked"},
+                        {"type": "DismissLayout"}
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "Button",
+                "id": "ti_defer",
+                "text": "Defer",
+                "eventHandlers": {
+                  "handlers": [
+                    {
+                      "events": [{"type": "click"}],
+                      "actions": [
+                        {"type": "SetVariable", "variable": "pai_ti_calibration_action", "value": "defer"},
+                        {"type": "DismissLayout"}
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "type": "Text",
+            "id": "ti_calibration_close",
+            "text": "Tap here to close without selecting",
+            "color": "onSurface",
+            "baseEvents": {
+              "click": {
+                "handlerConfigs": [{"dismiss": true}]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "name": "PAI TI Calibration"
+}

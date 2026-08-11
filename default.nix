@@ -17,6 +17,7 @@
     # ./activitywatch
     ./anki-bridge
     ./phone-bridge
+    ./task-initiation-bridge
     ./recovery-manager
     ./recovery-trigger
     ./intervention-outcomes
@@ -137,6 +138,22 @@
     # Ideally vault-bridge owns templates. Keep this true until phone-bridge
     # has been refactored and verified not to rely on creating any files.
     createTemplates = lib.mkDefault true;
+  };
+
+  ###########################################################################
+  # Task-initiation Tasker/Syncthing transport spike
+  ###########################################################################
+
+  my.ai.taskInitiationBridge = {
+    # Enable only after the Tasker queue paths and notification profile are
+    # configured on the real phone.
+    enable = lib.mkDefault true;
+    aiDir = lib.mkDefault config.my.ai.core.aiDir;
+    enablePath = lib.mkDefault true;
+    enableTimer = lib.mkDefault true;
+    retrySeconds = lib.mkDefault 60;
+    stabilitySeconds = lib.mkDefault 2;
+    busyTimeoutSeconds = lib.mkDefault 5;
   };
 
   ###########################################################################
