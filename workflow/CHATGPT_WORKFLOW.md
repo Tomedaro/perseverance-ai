@@ -1,5 +1,8 @@
 # ChatGPT Workflow
 
+> Historical web-chat workflow, retained for context only. Its mandatory chat routing and response format no longer govern standalone work.
+> Follow [AGENTS.md](../AGENTS.md), [development](../DEVELOPMENT.md), and one approved change spec instead; see [ADR 0009](../docs/adr/0009-standalone-foundation.md).
+
 ## Purpose
 
 This file explains how to use ChatGPT web for the AI companion project with minimal friction.

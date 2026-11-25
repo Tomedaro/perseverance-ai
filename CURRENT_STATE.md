@@ -1,8 +1,31 @@
 # Current state
 
-Snapshot date: 2026-08-11.
+## Verified migration observations — 2026-11-25
 
-This file records what is true in the repository now. It separates implemented behavior, partial behavior, runtime defaults, unresolved architecture, and planned work. Code and tests remain authoritative when this file drifts.
+- Canonical product development is now in the independent `~/perseverance-ai` repository, branch `refactor/task-initiation-boundaries`.
+- Exact extraction checkpoint: `20bde47210fe7438fd06760e618bc8c8055d5142`, mapped from source `89e07a5f051325ab24b1b60444a5351d3f229ef5` in `~/NixOS-ai-refactor`.
+- Extracted root tree and source subtree both equal `5d578d35bd588c9aa8da59208f6159318eebe28f`; 199 commits were retained. Git integrity, independent object administration, clean extraction, and absent remotes were verified.
+- Source branch/HEAD/subtree/status were unchanged. No runtime, service, vault, phone, or NixOS deployment change was made.
+- Private recovery/provenance records are under `~/.local/state/perseverance-ai/repository-extraction/20261125T213450Z/`; they are not publication artifacts.
+- TaskNotes update reported by the user; its known vault plugin manifest was observed at **5.0.5**. Only the manifest version is verified, not enabled state, schema migration completeness, or CLI compatibility.
+
+These are extraction/planning observations, not a full live re-baseline. The current documentation unit is [change 0000](changes/0000-foundation-adoption/SPEC.md); its validation is recorded in [evidence](changes/0000-foundation-adoption/EVIDENCE.md).
+
+## Target design, not implementation
+
+The [foundation](docs/foundation/02_TARGET_ARCHITECTURE.md) defines TaskNotes/mdbase planning, canonical ActivityWatch observation, separate receptivity, Outcome-before-model sequencing, and future pinned NixOS consumption. [ADR 0009](docs/adr/0009-standalone-foundation.md) takes precedence over conflicting older plans. Documentation adoption does not implement these targets.
+
+## Unresolved dependencies
+
+- Standalone smoke/full/documentation runners still contain monorepo path assumptions; no complete standalone product gate has been run.
+- No repository-owned standalone dev environment is present.
+- Current mdbase/task shapes, `mtn` compatibility, ActivityWatch distribution/watchers/canonical queries, browser/Android evidence, Tasker operational configuration, and complete live service/transport state require [read-only re-baselining](changes/0001-rebaseline/SPEC.md).
+- Last-known main Singularity source did not import the AI bundle. Historical refactor-host deployment must not be assumed active today.
+- Current Situation is not yet a complete intention–intervention–outcome product loop; legacy outcome summaries do not establish the new Outcome engine or behavioral usefulness.
+
+## Historical snapshot — 2026-08-11
+
+All sections below retain the inherited August checkpoint report. Their “now”, “current”, defaults, accepted directions, and verification results refer to that historical review, not the current machine. They are not freshly rerun certifications and do not override the foundation roadmap. Code/tests remain the implementation authority.
 
 ## Repository verification represented by this snapshot
 
@@ -14,7 +37,7 @@ The archived repository was reviewed as source code and documentation:
 
 Passing smoke tests prove important protocol mechanics. They do not yet prove usefulness in daily life. On 2026-08-11 the target NixOS configuration also built and switched successfully with the task-initiation bridge explicitly enabled at the host level; the three queue path units and retry timer were active, the bridge oneshot returned `success`, and its runtime `AI_DIR` matched the synchronized vault path. This verifies deployment of the accepted core transport but does not substitute for the remaining pre-trial phone hardening or product evaluation.
 
-## Implemented now
+## Implemented at the August checkpoint
 
 ### Safety and authority
 

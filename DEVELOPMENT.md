@@ -1,141 +1,54 @@
 # Development guide
 
-## First rule
+## Ownership and reading order
 
-Before changing behavior, read:
+Develop product code in this standalone repository, not the embedded NixOS copies.
+Read [AGENTS.md](AGENTS.md), the [charter](docs/foundation/00_PRODUCT_CHARTER.md), [target architecture](docs/foundation/02_TARGET_ARCHITECTURE.md), [current state](CURRENT_STATE.md), [roadmap](ROADMAP.md), and the approved `changes/<id>/SPEC.md`.
 
-1. `CURRENT_STATE.md`
-2. `SAFETY_MODEL.md`
-3. `PROTOCOLS.md`
-4. `MODULES.md`
-5. `docs/ARCHITECTURE_FINDINGS.md`
-6. `docs/REFACTOR_BACKLOG.md`
+[ADR 0009](docs/adr/0009-standalone-foundation.md) defines precedence. Inherited workflows, broad extension proposals, and ADR 0008's older sequencing do not authorize work outside the active spec.
 
-Do not use deleted or historical TODO material as authority.
+## One unit at a time
 
-## Change classes
+1. Orient read-only: repository identity, current work, exact source/tests, relevant contracts, and unresolved assumptions.
+2. Record observable end state, file scope, invariants, failure behavior, acceptance, and rollback in the change spec.
+3. Implement the smallest coherent diff. Preserve user work; no drive-by dependency/framework additions.
+4. Verify the changed behavior and adjacent consumer-visible risks using isolated inputs.
+5. Record exact commands, outcomes, limitations, and the next safe unit in `changes/<id>/EVIDENCE.md`.
+6. Commit only the unit's changes, using selective commit tooling when available. Stop for review.
 
-### Documentation-only changes
+## Verification availability during migration
 
-Allowed when they clarify current behavior, roadmap, protocols, safety boundaries, operations, or audit findings. Documentation may be rewritten aggressively if it improves truth and reduces stale ambiguity.
+The extracted `dev/run-smoke.sh`, `dev/run-task-initiation-tests.sh`, and `dev/llm/` checks still assume the former `modules/programs/ai` monorepo location. Their presence is not proof that they work from the standalone root.
+There is no repository-owned standalone dev environment yet. Historical full task-initiation checks require Python, pytest, and Hypothesis.
 
-### Protocol changes
+Do not run `dev/rebuild-default.sh` here: it targets an old host workflow, not standalone product verification.
+Do not use a live diagnostic, queue processor, model call, or NixOS rebuild as an offline test.
 
-Require updates to:
+For documentation adoption, change 0000 uses a throwaway read-only verification script checking foundation byte identity, scoped local Markdown links, whitespace, documentation precedence, and the allowed file boundary. Its exact command and results belong in [change 0000 evidence](changes/0000-foundation-adoption/EVIDENCE.md).
+This does not certify the inherited documentation runners or product test suites.
 
-- `PROTOCOLS.md`;
-- tests or smoke checks;
-- module docs for every writer/reader;
-- safety notes if side effects are involved.
+For later behavior changes, first make verification portable under a separate spec. Preserve the existing offline smoke/full/public acceptance/state-machine inventory; do not omit failing paths merely to get green. Document the actual standalone commands once implemented rather than inventing working commands now.
 
-### Behavior changes
+## Runtime and protocol boundaries
 
-Require a small patch, explicit verification, and no hidden expansion of authority. Behavior changes that affect TaskNotes, live actions, or question/session lifecycle require tests.
+- Models propose; ordinary code owns state, persistence, authority, and effects.
+- No silent TaskNotes/goal/schedule mutation or unauthorized live action.
+- TaskNotes is planning authority, not a model execution backend.
+- Current Situation and Outcome are deterministic projections; uncertainty is represented.
+- Observation, intent resolution, receptivity, and action selection remain separate.
+- Any public contract change requires explicit scope and migration of every producer/consumer.
+- No live user data, credentials, raw activity exports, or personal task bodies in evidence fixtures.
 
-### Dangerous changes
+See [SAFETY_MODEL.md](SAFETY_MODEL.md), [PROTOCOLS.md](PROTOCOLS.md), and [schema registry](docs/SCHEMA_REGISTRY.md) for inherited implementation contracts; the foundation sets future direction without pretending existing behavior has changed.
 
-Treat these as high-risk:
+## Documentation roles
 
-- adding direct TaskNotes writes;
-- broadening action authority;
-- allowing LLM/planner code to write live action queue entries;
-- executing shell commands from Obsidian/Templater surfaces;
-- replaying stale action files automatically;
-- making adaptive learning automatic without controls and evidence.
+- `README.md`: orientation and current usability limits.
+- `docs/foundation/`: accepted stable product/design baseline.
+- `docs/adr/`: accepted decisions and explicit supersession.
+- `CURRENT_STATE.md`: verified current facts, historical facts, targets, and unknowns kept distinct.
+- `ROADMAP.md`: phase order and gates, not implementation claims.
+- `changes/<id>/SPEC.md`: one approved work contract.
+- `changes/<id>/EVIDENCE.md`: observed proof and limitations.
 
-## Boundary rules
-
-### LLM/planner paths
-
-LLM-facing code may read, classify, summarize, propose, and draft. It must not silently create, edit, archive, delete, launch, execute, or mutate durable commitments.
-
-### Obsidian paths
-
-Obsidian surfaces are review clients. They may write bounded message/action decisions to the Obsidian protocol paths. They must not call shell commands, approval bridges, live action bridges, or TaskNotes apply/promote code directly.
-
-### Action bridge
-
-Live actions belong in `AI/inbox/actions/*.json`. The action bridge owns validation, idempotency, journaling, and side effects.
-
-### TaskNotes
-
-TaskNotes is the durable human commitment surface. New code should produce reviewable drafts unless the real deterministic reviewed apply writer, journal, conflict handling, and tests are complete. Dry-run apply validation alone is not mutation authority. Historical direct writers have been removed or disabled and should not be reintroduced.
-
-## Required verification before behavior patches
-
-Run from the repository root on the target machine:
-
-```bash
-cd /home/daniil/NixOS
-git diff --check
-modules/programs/ai/dev/run-smoke.sh
-modules/programs/ai/dev/check-ai-live.sh
-modules/programs/ai/dev/audit-ai-project.sh --verbose
-git status --short --branch
-stale_typo='They''do'
-stale_repo='$''REPO/'
-stale_obsidian='AI/inbox/from-'"obsidian"
-grep -RIn --color=never "$stale_typo\|$stale_repo\|$stale_obsidian" modules/programs/ai || true
-```
-
-For docs-only patches, at minimum run `git diff --check` and the grep consistency check. The grep check may report explicitly marked legacy/diagnostic references; unmarked dependencies are the concern. Run smoke tests when docs change protocol names, commands, paths, or safety claims.
-
-## Verification tiers
-
-Use the smallest tier that matches the change, and escalate when a patch touches commands, paths, safety claims, schemas, live state, or side-effect boundaries.
-
-| Tier | Applies to | Verification |
-| --- | --- | --- |
-| Docs-only | Documentation truth cleanup that does not change behavior, commands, paths, schemas, or safety claims. | `git diff --check`; `modules/programs/ai/dev/llm/check-ai-docs.sh`; `modules/programs/ai/dev/llm/check-llm-patch.sh`; stale-pattern grep when relevant. |
-| Behavior | Source, script, test, protocol, bridge, or documentation changes that affect commands, paths, schemas, safety claims, or side-effect boundaries. | Docs-only checks plus `modules/programs/ai/dev/run-smoke.sh`; add targeted checks for the touched module when needed. Task-initiation changes must also run `modules/programs/ai/dev/run-task-initiation-tests.sh --full` in a Python environment containing both `pytest` and `hypothesis`. |
-| Staged | Any AI project patch that is ready to commit. | Stage the intended AI files, then run `modules/programs/ai/dev/llm/verify-staged-ai.sh`. This command intentionally fails with `[error] no staged AI project changes` when no AI patch is staged. |
-| Live diagnostic | Inspection of live AI project state. | Prefer safe-by-default diagnostics: `modules/programs/ai/dev/check-ai-live.sh` and `modules/programs/ai/dev/audit-ai-project.sh --verbose`. Do not mutate live queues unless explicitly testing a mutating flow. |
-
-
-For a temporary Nix environment with the task-initiation full-gate dependencies:
-
-```bash
-nix-shell \
-  -p 'python3.withPackages (ps: with ps; [ pytest hypothesis ])' \
-  --run 'bash modules/programs/ai/dev/run-task-initiation-tests.sh --full'
-```
-
-`task_initiation_state_machine_smoke.py` runs bounded generated Hypothesis command sequences against the real kernel and SQLite store. It is a targeted lifecycle safety net, not exhaustive proof or a substitute for deterministic corruption and concurrency suites.
-
-## Documentation rules
-
-- `CURRENT_STATE.md` contains implementation truth.
-- `ROADMAP.md` contains planned work.
-- `docs/REFACTOR_BACKLOG.md` contains actionable refactors and risks.
-- `PROTOCOLS.md` contains path and ownership orientation.
-- `docs/SCHEMA_REGISTRY.md` inventories versioned schema identifiers.
-- `SAFETY_MODEL.md` contains authority and side-effect boundaries.
-- ADRs record decisions that should survive future refactors.
-- `workflow/OPEN_QUESTIONS.md` contains unresolved architecture decisions.
-
-Do not duplicate stale claims across many files. Link to the canonical source instead.
-
-## Product intelligence rules
-
-Adaptive behavior must be introduced slowly:
-
-1. document the learning loop;
-2. add explicit feedback controls;
-3. add scenario evals;
-4. add optional planner metadata;
-5. only then make policy adaptation automatic.
-
-Silence, deferral, and smaller steps are valid successful outputs.
-
-## Commit style
-
-Prefer small commits:
-
-1. docs truth surfaces;
-2. tests for current dangerous paths;
-3. behavior hardening;
-4. new capability model;
-5. product evals;
-6. adaptive features.
-
-Each commit should be reviewable without requiring the reviewer to infer hidden authority changes.
+Preserve historical evidence as historical. Do not duplicate one changing fact into every design document.

@@ -1,5 +1,9 @@
 # Architecture
 
+> Inherited August design/implementation reference, not the active target architecture.
+> [Foundation 02](docs/foundation/02_TARGET_ARCHITECTURE.md) and [ADR 0009](docs/adr/0009-standalone-foundation.md) supersede conflicting ownership, provider sequencing, and interpretation/policy guidance here.
+> Existing code/contracts have not changed through documentation adoption; see [current state](CURRENT_STATE.md).
+
 ## Purpose
 
 This subsystem is a local-first, inspectable, recovery-oriented goal-achievement companion. It coordinates context, reflection, planning, review, bounded interaction, and selected live actions without turning a model into an unrestricted controller.

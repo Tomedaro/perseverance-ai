@@ -1,41 +1,29 @@
 # Operations
 
-## Safe verification commands
+## Current boundary
 
-Run from the repository root:
+The standalone source repository has been extracted; no deployment change was made.
+Do not interpret inherited service modules or historical success reports as proof that those services currently run.
 
-```bash
-cd /home/daniil/NixOS
-git diff --check
-modules/programs/ai/dev/run-smoke.sh
-modules/programs/ai/dev/check-ai-live.sh
-modules/programs/ai/dev/audit-ai-project.sh --verbose
-git status --short --branch
-stale_typo='They''do'
-stale_repo='$''REPO/'
-stale_obsidian='AI/inbox/from-'"obsidian"
-grep -RIn --color=never "$stale_typo\|$stale_repo\|$stale_obsidian" modules/programs/ai || true
-```
+NixOS host maintenance remains in its separate repository. Do not run the inherited `dev/rebuild-default.sh` from this project or import the aggregate default-enabled AI module just to validate extraction.
 
-## Diagnostics safety
+## Safe inspection
 
-`check-ai-live.sh` should remain safe by default. Mutating checks should require explicit flags such as action processing, recovery manager execution, trigger execution, outcome writing, or interaction refresh.
+[Change 0001](changes/0001-rebaseline/SPEC.md) defines the next read-only inventory.
+Inspect versions, paths, unit metadata, bounded interface shapes, and queue configuration only.
+If the phone, ActivityWatch, `mtn`, or another source cannot be inspected safely, record the missing evidence and its downstream gate.
 
-## Before behavior changes
+No service enable/disable, package upgrade, TaskNotes migration, NixOS rebuild/switch, phone configuration change, or real queue processing is authorized by the inventory.
+Do not export task bodies, raw activity histories, credentials, or personal URLs into Git/chat.
 
-- Run smoke tests.
-- Read `CURRENT_STATE.md`, `SAFETY_MODEL.md`, `PROTOCOLS.md`, and `MODULES.md`.
-- Confirm whether the target path is read-only, proposal-only, draft-only, live action, or real TaskNotes mutation.
-- Add tests before changing dangerous paths.
+## Diagnostics and rollback
 
-## When inspecting live state
+The inherited live diagnostics can have explicitly mutating modes. Review their source and path assumptions before using them; they are not standalone offline acceptance commands.
+Prefer synthetic fixtures, temporary vaults/state, and read-only metadata.
+Never run two queue consumers against the same live transport for comparison.
 
-Do not mutate live queues unless explicitly intending to test a mutating flow. Prefer copies, temp vaults, fixtures, and isolated smoke tests.
+Exact extraction provenance and private recovery artifacts remain outside this repository under the local repository-extraction state directory. They include shared NixOS history and ignored local files; do not publish them.
 
-## Troubleshooting docs consistency
+Documentation adoption can be reverted independently. Future deployment must have an explicit, state-compatible rollback plan; reverting source does not restore changed application data.
 
-The stale-pattern grep may still report explicitly marked legacy/diagnostic references. Treat unmarked or active-code dependencies as problems; marked documentation and diagnostic warnings are expected until the legacy paths are removed.
-
-- If docs disagree with source, source/tests win.
-- If TODOs disagree with current state, current-state docs should be updated and TODOs corrected.
-- If an old path is still mentioned, mark it current, legacy, planned, or deprecated.
+See [current state](CURRENT_STATE.md), [development](DEVELOPMENT.md), and [foundation extraction policy](docs/foundation/07_REPOSITORY_EXTRACTION.md).

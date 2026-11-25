@@ -2,7 +2,12 @@
 
 ## Status
 
-Accepted
+Partially superseded by [ADR 0009](0009-standalone-foundation.md) on 2026-11-25.
+
+Retained as historical rationale and unchanged implementation-contract context.
+Its provider-before-Outcome sequencing, implied mandatory remote-provider dependency, combined situation/receptivity wording, and Start-button-based start-rate definition are not the active product plan.
+The foundation requires Outcome and a deterministic trial before model shadow mode; a Start click alone is not an observed start.
+Deterministic authority, conservative replay, Tasker transport, proposal-only models, and explicit mutation gates remain applicable.
 
 ## Date
 

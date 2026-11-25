@@ -1,119 +1,58 @@
-# Local-first AI goal-achievement companion
+# Perseverance AI
 
-This directory contains the AI subsystem for a local-first, inspectable, recovery-oriented goal-achievement companion.
+A local-first assistive execution system that helps turn self-chosen intentions into real action with minimum intervention burden.
 
-The system is intentionally not a broad autonomous agent. It is a set of local protocols, bridges, planners, review surfaces, and safe action gates that help the user reflect, recover, plan, and act while preserving control.
+## Status
 
-## Start here
+Product development now lives in this standalone repository, `~/perseverance-ai`.
+Its history was extracted from the AI-refactor checkpoint without changing the source subtree.
+The source move is verified; standalone test portability and current live integrations are not yet verified.
+This is not a newly deployed application or a second task database.
 
-Read these documents in order:
+Start with [current state](CURRENT_STATE.md) for evidence and limitations.
 
-1. `CURRENT_STATE.md` - what is implemented now, what is planned, and what is legacy/direct.
-2. `SAFETY_MODEL.md` - authority boundaries, side-effect rules, TaskNotes rules, and LLM boundaries.
-3. `PROTOCOLS.md` - exact AI vault queue, state, event, and draft paths.
-4. `MODULES.md` - module responsibilities, side effects, and review status.
-5. `ARCHITECTURE.md` - conceptual architecture and runtime views.
-6. `OPERATIONS.md` - safe diagnostics, smoke tests, and runbooks.
-7. `DEVELOPMENT.md` - contribution rules and change process.
-8. `ROADMAP.md` - planned work in safety/dependency order.
-9. `GLOSSARY.md` - canonical terms.
+## Reading map
 
-Audit detail and design review material live under `docs/`.
+- [Product charter](docs/foundation/00_PRODUCT_CHARTER.md): purpose, autonomy, and non-goals.
+- [Target architecture](docs/foundation/02_TARGET_ARCHITECTURE.md): ownership and boundaries.
+- [Foundation executive memo](docs/foundation/EXECUTIVE_MEMO.md): strategic correction.
+- [Roadmap](ROADMAP.md): active sequence and gates.
+- [Development](DEVELOPMENT.md) and [AGENTS.md](AGENTS.md): scoped work and verification.
+- [ADR 0009](docs/adr/0009-standalone-foundation.md): foundation precedence over inherited plans.
+- [Operations](OPERATIONS.md): current operational limits.
 
-## Core philosophy
+The numbered documents in [docs/foundation](docs/foundation) are the accepted design baseline, not claims that every capability is implemented.
 
-- Local-first: the AI vault is local state and protocol, not a cloud command center.
-- Inspectable: important proposals, decisions, events, and state should be files a human can inspect.
-- Recovery-oriented: the assistant should help the user recover without shame, pressure, or hidden escalation.
-- Agentic but gated: planning can be smart, but durable mutation requires explicit authority and review.
-- TaskNotes as commitments: TaskNotes is the durable human commitment surface, not an LLM execution backend.
-- LLMs propose: LLM-facing paths may read, classify, summarize, propose, and draft. They must not silently create, edit, archive, delete, launch, or execute.
+## Product loop
 
-## Canonical operating model
+User-owned intent and bounded factual observations feed a deterministic, uncertainty-aware Current Situation projection. A separate receptivity/burden gate chooses silence or minimum useful help. Outcome evidence records what happened, not just which button was clicked.
 
-The companion should maintain distinct user-declared planning state and observed evidence, then reconcile them conservatively:
+Canonical ownership:
 
-```text
-DECLARED INTENT
-Obsidian / TaskNotes / explicit session
-schedule, current plan, projects, goals, commitments
-             |
-             v
-     deterministic intent projection
-             |
-             +------------------------------+
-             |                              |
-             v                              v
-      CURRENT INTENT                 OBSERVED ACTIVITY
-                                     Tasker phone telemetry
-                                     ActivityWatch / AFK
-                                     Anki/app/session evidence
-                                     browser evidence when available
-             |                              |
-             +--------------+---------------+
-                            v
-                    CURRENT SITUATION
-          intent / observation / relation / availability
-                            |
-                    deterministic policy
-                       /           \
-                  silence        help candidate
-                                    |
-                             bounded model reasoning
-                                    |
-                               intervention
-                                    |
-                            later observations
-                                    |
-                                  outcome
-```
+- TaskNotes/mdbase owns planning state.
+- ActivityWatch is the target ambient observation source.
+- Tasker remains the explicit phone interaction edge; Syncthing transports files.
+- Perseverance owns session lifecycle, reconciliation, policy, and outcome evaluation.
+- Models are proposal-only and enter after the deterministic baseline trial.
 
-Obsidian and other user-owned planning surfaces say what the user has already decided or scheduled. Telemetry says what appears to be happening. Neither silently overwrites the other. When they align, the normal behavior is silence. A mismatch is evidence for possible assistance, not proof of failure or permission to nag.
+## Development and deployment
 
-**Intent resolution is not task selection.** Deterministically resolving a current scheduled/planned item that the user already declared is part of understanding the present situation. Choosing what the user ought to do, reprioritizing the day, or overriding an explicit plan is a separate later capability.
+Do not develop the embedded NixOS copies in parallel.
+The existing `python/ai_system`, bridge, test, and Nix module directories remain unchanged.
+There is not yet a repository-owned standalone dev shell or a verified one-command test environment.
+The inherited `dev/` scripts still contain monorepo path assumptions; see [development](DEVELOPMENT.md) before using them.
 
-`Current Situation` is a bounded, recomputable projection, not a new source of truth: user-owned plans and factual observation records remain authoritative at their own boundaries. The model never receives raw monitoring access or authority to browse the vault. Ordinary code derives the minimal model-facing context needed for one proposal-side judgment.
+NixOS remains a separate host/deployment repository. A pinned standalone package/module integration is later work, not part of documentation adoption. Do not rebuild an old host from inherited scripts.
 
-## Main surfaces
+## Implementation references
 
-| Surface | Role |
-| --- | --- |
-| AI vault | Protocol, queue, state, event, draft, and evidence layer. |
-| Obsidian | Human review and interaction surface. |
-| TaskNotes | Durable human commitment surface. |
-| Phone/dialog surfaces | Lightweight interaction and notification surfaces. |
-| Action bridge | Gated executor for intentional live actions. |
-| Context/planner modules | Read, summarize, propose, and draft. |
+[PROTOCOLS.md](PROTOCOLS.md), [SAFETY_MODEL.md](SAFETY_MODEL.md), [MODULES.md](MODULES.md), and [docs/SCHEMA_REGISTRY.md](docs/SCHEMA_REGISTRY.md) describe inherited contracts and implementation boundaries. Code and tests establish behavior; historical verification does not certify the current installation.
 
-## Current caution
+[ARCHITECTURE.md](ARCHITECTURE.md), [PHILOSOPHY.md](PHILOSOPHY.md), [EXTENSION_MODEL.md](EXTENSION_MODEL.md), and `workflow/` preserve earlier design context. They do not override the foundation or authorize new scope.
 
-Direct TaskNotes mutation paths are removed or disabled:
+## Next bounded unit
 
-- `action-bridge promote_task_proposal` is disabled;
-- `anki-bridge taskNoteMode = "direct"` is no longer a supported Nix option, and raw `TASKNOTE_MODE=direct` falls back to `propose`.
+[Change 0001 — read-only re-baseline](changes/0001-rebaseline/SPEC.md).
+Inventory actual versions, external interfaces, and portability blockers without installing, upgrading, deploying, or changing user data.
 
-Do not add new direct TaskNotes mutation. Reviewed drafts and deterministic dry-run validation exist; the real atomic apply/promote writer does not.
-
-## Current architecture transition
-
-The repository contains a strong set of distributed kernel components, but no implemented canonical runtime orchestrator yet. ADR 0008 now fixes the first target: a laptop-side deterministic kernel, triggered through Tasker, for helping the user begin a user-declared task that is explicit or deterministically resolvable from fresh planning state. It uses one API provider behind a narrow adapter, allowlisted context, bounded queues, and outcome evaluation. The current Ollama planner remains implemented legacy/specialist code rather than the canonical future kernel.
-
-## Documentation transition
-
-This documentation set intentionally replaces earlier sprawling README/TODO material with canonical surfaces:
-
-- current truth in `CURRENT_STATE.md`;
-- planned work in `ROADMAP.md`;
-- concrete refactors in `docs/REFACTOR_BACKLOG.md`;
-- protocol truth in `PROTOCOLS.md`;
-- safety truth in `SAFETY_MODEL.md`.
-
-Old TODO-style documents were removed to avoid stale instructions overriding code and tests.
-
-## Extending the system
-
-For adding new functionality, read [EXTENSION_MODEL.md](./EXTENSION_MODEL.md). It defines instruments, capability modules, manifests, and modularity rules for future goal-achievement features.
-
-## Project philosophy
-
-Start with [PHILOSOPHY.md](./PHILOSOPHY.md) for the project idea: local-first goal achievement, useful memory, bounded agency, modular instruments, inspectable smartness, efficient progress, recovery-oriented coaching, and human-owned commitments.
+The upstream MIT notice is retained in [LICENSE](LICENSE).
