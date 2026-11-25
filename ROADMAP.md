@@ -8,8 +8,8 @@ The detailed product gates live in [foundation 05](docs/foundation/05_ROADMAP_AN
 
 1. **Exact history extraction — complete.** Independent repository; exact source-subtree identity; original source unchanged. See [current state](CURRENT_STATE.md).
 2. **Foundation adoption — complete in this documentation unit.** Scope and acceptance: [change 0000](changes/0000-foundation-adoption/SPEC.md); [verification evidence](changes/0000-foundation-adoption/EVIDENCE.md).
-3. **Read-only re-baseline — next, not started.** [Change 0001](changes/0001-rebaseline/SPEC.md) inventories actual tools, planning/activity interfaces, phone transport, deployment, and standalone test coupling. Record missing prerequisites rather than changing them.
-4. **Standalone development portability — separate implementation unit.** Pin the development environment and retarget existing runners, affected tests, and checks without changing product contracts, narrowing offline coverage, or requiring the NixOS checkout. Confirm the full applicable offline inventory before calling the baseline operational.
+3. **Read-only re-baseline — inventoried with blockers.** [Evidence](changes/0001-rebaseline/EVIDENCE.md) separates current metadata from historical deployment and unknown interfaces.
+4. **Standalone development portability — complete, x86_64 offline acceptance passed.** [Change 0002](changes/0002-standalone-portability/SPEC.md) pins the environment and retargets existing runners/tests/checks, preserving offline coverage without the NixOS checkout. [Acceptance evidence](changes/0002-standalone-portability/EVIDENCE.md) records commands, results, and limits.
 5. **Pinned NixOS consumption — later, separately approved deployment.** Explicit service selection, generated-unit/path review, build and live acceptance, state-compatible rollback. Keep embedded code until this is proven; remove it only in a separate change.
 
 TaskNotes was reported updated and its manifest was observed at 5.0.5. That does not establish vault migration completeness, mdbase format, or `mtn` compatibility; those remain re-baseline questions.

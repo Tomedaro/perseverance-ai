@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(git rev-parse --show-toplevel)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-AI_DIR="modules/programs/ai"
+AI_DIR="."
 
 echo "[check] git diff whitespace"
 git diff --check -- "$AI_DIR"

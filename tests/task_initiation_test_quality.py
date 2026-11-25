@@ -1,6 +1,6 @@
 """AST inspection of task_initiation tests for quality violations.
 
-Scans all test files under modules/programs/ai/tests/ matching
+Scans all test files under tests/ matching
 task_initiation_*.py for common anti-patterns.
 
 This is an INSPECTION tool — it reports findings but always exits 0.

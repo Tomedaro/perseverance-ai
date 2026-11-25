@@ -5,11 +5,11 @@
 The standalone source repository has been extracted; no deployment change was made.
 Do not interpret inherited service modules or historical success reports as proof that those services currently run.
 
-NixOS host maintenance remains in its separate repository. Do not run the inherited `dev/rebuild-default.sh` from this project or import the aggregate default-enabled AI module just to validate extraction.
+NixOS host maintenance remains in its separate repository. The obsolete standalone host-rebuild helper has been retired; importing the aggregate default-enabled AI module is not an extraction or offline-test check.
 
 ## Safe inspection
 
-[Change 0001](changes/0001-rebaseline/SPEC.md) defines the next read-only inventory.
+[Change 0001 evidence](changes/0001-rebaseline/EVIDENCE.md) records the completed read-only inventory and unresolved prerequisites.
 Inspect versions, paths, unit metadata, bounded interface shapes, and queue configuration only.
 If the phone, ActivityWatch, `mtn`, or another source cannot be inspected safely, record the missing evidence and its downstream gate.
 

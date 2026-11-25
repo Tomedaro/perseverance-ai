@@ -8,9 +8,9 @@ import time
 from pathlib import Path
 
 
-REPO = Path(__file__).resolve().parents[4]
-ANKI_BRIDGE = REPO / "modules/programs/ai/anki-bridge/anki_bridge.py"
-SHARED_PYTHON = REPO / "modules/programs/ai/python"
+REPO = Path(__file__).resolve().parents[1]
+ANKI_BRIDGE = REPO / "anki-bridge/anki_bridge.py"
+SHARED_PYTHON = REPO / "python"
 
 if str(SHARED_PYTHON) not in sys.path:
     sys.path.insert(0, str(SHARED_PYTHON))

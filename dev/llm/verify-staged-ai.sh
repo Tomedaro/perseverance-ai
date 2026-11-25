@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(git rev-parse --show-toplevel)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-AI_DIR="modules/programs/ai"
+AI_DIR="."
 
 if git diff --cached --quiet -- "$AI_DIR"; then
   echo "[error] no staged AI project changes"

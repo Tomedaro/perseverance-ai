@@ -32,7 +32,7 @@ Perseverance AI is a local-first assistive execution system: help turn user-chos
 - Orient read-only, then work only within one approved change spec.
 - Preserve unexpected user changes. Keep diffs behavior-sized; no drive-by frameworks or refactors.
 - Verify the actual changed surface with scoped checks and record exact results/limitations in `changes/<id>/EVIDENCE.md`.
-- See [development](DEVELOPMENT.md) for current verification availability. Inherited runners still assume the monorepo; do not claim they passed standalone or weaken their coverage to get green.
+- Run `nix develop -c bash dev/check.sh` for the complete isolated offline gate; see [development](DEVELOPMENT.md) for targeted tiers and namespace/tool requirements. Never weaken coverage or silently bypass isolation.
 - Use the selective commit tool when available; never include unrelated work.
 - Stop after the approved unit. Do not start the next roadmap phase automatically.
 

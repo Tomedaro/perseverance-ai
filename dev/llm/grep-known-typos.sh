@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(git rev-parse --show-toplevel)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-AI_DIR="modules/programs/ai"
+AI_DIR="."
 TARGET="${1:-$AI_DIR}"
 
 FOUND=0
@@ -15,6 +15,9 @@ check_pattern() {
 
   hits="$(grep -RInE \
     --exclude-dir=.git \
+    --exclude-dir=changes \
+    --exclude-dir=foundation \
+    --exclude-dir=archive \
     --exclude-dir=__pycache__ \
     --exclude-dir=.hypothesis \
     --exclude-dir=chatgpt-bundles \

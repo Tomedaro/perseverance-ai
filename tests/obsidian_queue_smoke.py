@@ -5,8 +5,8 @@ import tempfile
 from pathlib import Path
 import sys
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(REPO_ROOT / "modules/programs/ai/python"))
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "python"))
 
 from ai_system.context_providers import obsidian_intent_provider
 from ai_system.obsidian_approval_bridge import latest_action_file

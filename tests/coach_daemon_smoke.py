@@ -12,8 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-REPO = Path(__file__).resolve().parents[4]
-COACH = REPO / "modules/programs/ai/coach-daemon/coach.py"
+REPO = Path(__file__).resolve().parents[1]
+COACH = REPO / "coach-daemon/coach.py"
 
 
 def load_coach(ai_dir: Path):
@@ -21,7 +21,7 @@ def load_coach(ai_dir: Path):
     os.environ["NOTIFY_SEND"] = "false"
     os.environ["STARTUP_GRACE_SECONDS"] = "0"
 
-    python_lib = str(REPO / "modules/programs/ai/python")
+    python_lib = str(REPO / "python")
     if python_lib not in sys.path:
         sys.path.insert(0, python_lib)
 

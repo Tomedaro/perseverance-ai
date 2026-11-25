@@ -11,9 +11,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 
-REPO = Path(__file__).resolve().parents[4]
-MANAGER = REPO / "modules/programs/ai/recovery-manager/recovery_manager.py"
-TRIGGER = REPO / "modules/programs/ai/recovery-trigger/recovery_trigger.py"
+REPO = Path(__file__).resolve().parents[1]
+MANAGER = REPO / "recovery-manager/recovery_manager.py"
+TRIGGER = REPO / "recovery-trigger/recovery_trigger.py"
 TZ = ZoneInfo("Europe/Paris")
 
 
@@ -48,7 +48,7 @@ def run_script(script: Path, ai_dir: Path, *args: str) -> subprocess.CompletedPr
     env["RECOVERY_MANAGER_TIMEZONE"] = "Europe/Paris"
     env["RECOVERY_TRIGGER_TIMEZONE"] = "Europe/Paris"
 
-    shared_python = str(REPO / "modules/programs/ai/python")
+    shared_python = str(REPO / "python")
     old_pythonpath = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = shared_python if not old_pythonpath else shared_python + ":" + old_pythonpath
 

@@ -8,8 +8,9 @@ cd "$REPO_ROOT"
 export GIT_PAGER=cat
 export PAGER=cat
 export NO_COLOR=1
+export PYTHONDONTWRITEBYTECODE=1
 
-AI_DIR="${AI_DIR:-/home/daniil/Sync/Perseverance.Gu/AI}"
+AI_DIR="${AI_DIR:-${HOME}/Sync/Perseverance.Gu/AI}"
 RAW_EVENTS_DIR="$AI_DIR/inbox/from-phone/events"
 FAILED_DIR="$AI_DIR/inbox/from-phone/failed"
 PROCESSED_DIR="$AI_DIR/inbox/from-phone/processed"
@@ -22,14 +23,6 @@ finish() {
   echo
   echo "===== command exit status ====="
   echo "$status"
-  if command -v wl-copy >/dev/null 2>&1; then
-    wl-copy < "$LOG" || true
-    echo
-    echo "===== copied full output to clipboard ====="
-  else
-    echo
-    echo "===== wl-copy not found; output not copied ====="
-  fi
   echo "$LOG"
   exit "$status"
 }

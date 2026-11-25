@@ -3,16 +3,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-REPO_ROOT="$(git -C "$PROJECT_ROOT" rev-parse --show-toplevel)"
-EXPECTED_PROJECT_ROOT="$REPO_ROOT/modules/programs/ai"
-
-if [[ "$(realpath "$PROJECT_ROOT")" != "$(realpath "$EXPECTED_PROJECT_ROOT")" ]]; then
-    echo "ERROR: expected project at $EXPECTED_PROJECT_ROOT, found $PROJECT_ROOT" >&2
-    exit 2
-fi
 
 cd "$PROJECT_ROOT"
-export PYTHONPATH="$PROJECT_ROOT/python:$PROJECT_ROOT/tests${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$PROJECT_ROOT/python:$PROJECT_ROOT/tests"
 export PYTHONDONTWRITEBYTECODE=1
 
 MODE="${1:---fast}"
@@ -87,10 +80,10 @@ fast_mode() {
 
 full_mode() {
     require_python_module pytest \
-        "run inside: nix-shell -p 'python3.withPackages (ps: with ps; [ pytest hypothesis ])'"
+        "run inside: nix develop -c bash dev/run-task-initiation-tests.sh --full"
 
     require_python_module hypothesis \
-        "run inside: nix-shell -p 'python3.withPackages (ps: with ps; [ pytest hypothesis ])'"
+        "run inside: nix develop -c bash dev/run-task-initiation-tests.sh --full"
 
     fast_mode
 
@@ -116,8 +109,8 @@ full_mode() {
     echo "bash $PROJECT_ROOT/dev/llm/check-llm-patch.sh"
     bash "$PROJECT_ROOT/dev/llm/check-llm-patch.sh"
 
-    echo "git -C $REPO_ROOT diff --check -- modules/programs/ai"
-    git -C "$REPO_ROOT" diff --check -- modules/programs/ai
+    echo "git -C $PROJECT_ROOT diff --check"
+    git -C "$PROJECT_ROOT" diff --check
 }
 
 case "$MODE" in

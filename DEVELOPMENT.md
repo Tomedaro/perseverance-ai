@@ -16,18 +16,32 @@ Read [AGENTS.md](AGENTS.md), the [charter](docs/foundation/00_PRODUCT_CHARTER.md
 5. Record exact commands, outcomes, limitations, and the next safe unit in `changes/<id>/EVIDENCE.md`.
 6. Commit only the unit's changes, using selective commit tooling when available. Stop for review.
 
-## Verification availability during migration
+## Pinned development and verification
 
-The extracted `dev/run-smoke.sh`, `dev/run-task-initiation-tests.sh`, and `dev/llm/` checks still assume the former `modules/programs/ai` monorepo location. Their presence is not proof that they work from the standalone root.
-There is no repository-owned standalone dev environment yet. Historical full task-initiation checks require Python, pytest, and Hypothesis.
+From this checkout on Linux:
 
-Do not run `dev/rebuild-default.sh` here: it targets an old host workflow, not standalone product verification.
-Do not use a live diagnostic, queue processor, model call, or NixOS rebuild as an offline test.
+```bash
+nix develop -c bash dev/check.sh
+```
 
-For documentation adoption, change 0000 uses a throwaway read-only verification script checking foundation byte identity, scoped local Markdown links, whitespace, documentation precedence, and the allowed file boundary. Its exact command and results belong in [change 0000 evidence](changes/0000-foundation-adoption/EVIDENCE.md).
-This does not certify the inherited documentation runners or product test suites.
+`flake.lock` fixes nixpkgs and the Python/pytest/Hypothesis/tool closure. Initial Nix realization can download dependencies; the tests themselves run without external network access.
+The aggregate gate uses bubblewrap to mount this checkout read-only, hide the personal home and runtime sockets, and provide disposable temporary/XDG state. It runs all 35 broad smoke scripts, task-initiation fast/full, manifest-backed public acceptance, generated state-machine coverage, and documentation/patch gates. Namespace support is required; isolation failure is a failure, not a reason to silently run against personal state.
 
-For later behavior changes, first make verification portable under a separate spec. Preserve the existing offline smoke/full/public acceptance/state-machine inventory; do not omit failing paths merely to get green. Document the actual standalone commands once implemented rather than inventing working commands now.
+For interactive development, run `nix develop`. Narrower existing entry points are:
+
+```bash
+bash dev/run-smoke.sh
+bash dev/run-task-initiation-tests.sh --fast
+bash dev/run-task-initiation-tests.sh --full
+bash dev/run-m2-public.sh
+bash dev/llm/check-ai-docs.sh
+```
+
+These direct commands use the selected shell Python; they do not fetch floating packages or copy output to the clipboard. Prefer the aggregate gate for acceptance because it enforces isolation around all subprocesses.
+Compile/cache output belongs in temporary state, not source. The full public acceptance runner disables pytest's source-tree cache.
+Live diagnostics and operator helpers remain explicit tools and are not part of offline acceptance. Host rebuilding belongs to the separate NixOS consumer; no standalone rebuild helper is provided.
+
+See [change 0002](changes/0002-standalone-portability/SPEC.md) for scope and its [evidence](changes/0002-standalone-portability/EVIDENCE.md) for observed results. The earlier [documentation-adoption check](changes/0000-foundation-adoption/EVIDENCE.md) and [inventory](changes/0001-rebaseline/EVIDENCE.md) remain historical evidence, not current test certifications.
 
 ## Runtime and protocol boundaries
 

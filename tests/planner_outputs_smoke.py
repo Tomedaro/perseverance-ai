@@ -9,9 +9,9 @@ from pathlib import Path
 from datetime import timezone
 from types import SimpleNamespace
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(REPO_ROOT / "modules/programs/ai/llm-planner/python"))
-sys.path.insert(0, str(REPO_ROOT / "modules/programs/ai/python"))
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "llm-planner/python"))
+sys.path.insert(0, str(REPO_ROOT / "python"))
 
 from ai_planner.outputs import write_machine_outputs
 

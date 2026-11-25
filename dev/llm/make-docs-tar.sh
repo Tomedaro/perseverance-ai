@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(git rev-parse --show-toplevel)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-AI_DIR="modules/programs/ai"
+AI_DIR="."
 OUT_DIR="$AI_DIR/chatgpt-bundles"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 OUT="$OUT_DIR/ai-chatgpt-bundle-$STAMP.tar.gz"
@@ -54,7 +54,7 @@ add_if_exists "$AI_DIR/ROADMAP.md"
 add_if_exists "$AI_DIR/GLOSSARY.md"
 add_if_exists "$AI_DIR/EXTENSION_MODEL.md"
 
-# Append every active Markdown doc under modules/programs/ai.
+# Append Markdown docs from the standalone repository.
 # Exclude generated bundles, archived workflow docs, and cache artifacts.
 while IFS= read -r -d '' path; do
   add_if_exists "$path"
@@ -62,6 +62,7 @@ done < <(
   find "$AI_DIR" \
     -type f \
     -name '*.md' \
+    ! -path "$AI_DIR/.git/*" \
     ! -path "$AI_DIR/chatgpt-bundles/*" \
     ! -path "$AI_DIR/workflow/archive/*" \
     ! -path '*/__pycache__/*' \

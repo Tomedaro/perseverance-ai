@@ -9,9 +9,9 @@ import subprocess
 import sys
 
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
-PHONE_BRIDGE = REPO_ROOT / "modules/programs/ai/phone-bridge/phone_bridge.py"
-PYTHON_LIB = REPO_ROOT / "modules/programs/ai/python"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+PHONE_BRIDGE = REPO_ROOT / "phone-bridge/phone_bridge.py"
+PYTHON_LIB = REPO_ROOT / "python"
 
 
 def run_bridge(
@@ -60,7 +60,7 @@ def load_phone_bridge(ai_dir: Path):
     os.environ["PHONE_BRIDGE_TIMEZONE"] = "Europe/Paris"
 
     import sys
-    sys.path.insert(0, str(REPO_ROOT / "modules/programs/ai/python"))
+    sys.path.insert(0, str(REPO_ROOT / "python"))
 
     spec = importlib.util.spec_from_file_location("phone_bridge_under_test", PHONE_BRIDGE)
     module = importlib.util.module_from_spec(spec)

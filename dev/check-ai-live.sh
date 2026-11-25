@@ -8,9 +8,10 @@ cd "$REPO_ROOT"
 export GIT_PAGER=cat
 export PAGER=cat
 export NO_COLOR=1
+export PYTHONDONTWRITEBYTECODE=1
 
-AI_DIR="${AI_DIR:-/home/daniil/Sync/Perseverance.Gu/AI}"
-PYTHON_LIB="$REPO_ROOT/modules/programs/ai/python"
+AI_DIR="${AI_DIR:-${HOME}/Sync/Perseverance.Gu/AI}"
+PYTHON_LIB="$REPO_ROOT/python"
 export PYTHONPATH="$PYTHON_LIB${PYTHONPATH:+:$PYTHONPATH}"
 
 PROCESS_ACTIONS=0
@@ -22,7 +23,7 @@ VERBOSE=0
 
 usage() {
   cat <<'USAGE'
-Usage: modules/programs/ai/dev/check-ai-live.sh [options]
+Usage: dev/check-ai-live.sh [options]
 
 Default mode is compact and inspect-only, except phone-bridge --once is run because it is passive and already safe.
 
@@ -79,14 +80,6 @@ finish() {
   echo
   echo "===== command exit status ====="
   echo "$status"
-  if command -v wl-copy >/dev/null 2>&1; then
-    wl-copy < "$LOG" || true
-    echo
-    echo "===== copied full output to clipboard ====="
-  else
-    echo
-    echo "===== wl-copy not found; output not copied ====="
-  fi
   echo "$LOG"
   exit "$status"
 }
@@ -384,24 +377,16 @@ run_interaction_projection_refresh() {
    return 0
  fi
 
- local projection_py="$REPO_ROOT/modules/programs/ai/python/ai_system/interaction_projection.py"
- local python_lib="$REPO_ROOT/modules/programs/ai/python"
+ local projection_py="$REPO_ROOT/python/ai_system/interaction_projection.py"
+ local python_lib="$REPO_ROOT/python"
 
  if [ ! -f "$projection_py" ]; then
    echo "ERROR missing interaction projection script: $projection_py"
    return 1
  fi
 
- if command -v python3 >/dev/null 2>&1; then
-   PYTHONPATH="$python_lib${PYTHONPATH:+:$PYTHONPATH}" \
-     python3 "$projection_py" --ai-dir "$AI_DIR" --write
- elif command -v nix >/dev/null 2>&1; then
-   PYTHONPATH="$python_lib${PYTHONPATH:+:$PYTHONPATH}" \
-     nix shell nixpkgs#python3 -c python3 "$projection_py" --ai-dir "$AI_DIR" --write
- else
-   echo "ERROR python3 not found and nix is unavailable"
-   return 1
- fi
+ PYTHONPATH="$python_lib${PYTHONPATH:+:$PYTHONPATH}" \
+   python3 "$projection_py" --ai-dir "$AI_DIR" --write
 }
 
 show_compact_state() {
@@ -449,11 +434,7 @@ report_interaction_surface() {
    return 0
  fi
 
- if command -v python3 >/dev/null 2>&1; then
-   python3 "$helper" "$AI_DIR"
- else
-   nix shell nixpkgs#python3 -c python3 "$helper" "$AI_DIR"
- fi
+ python3 "$helper" "$AI_DIR"
 }
 
 show_status_heads() {

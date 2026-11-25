@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(git rev-parse --show-toplevel)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-AI_DIR="modules/programs/ai"
+AI_DIR="."
 BAD=0
 
 FILES=()
@@ -12,7 +12,7 @@ while IFS= read -r file; do
   FILES+=("$file")
 done < <(
   find "$AI_DIR" \
-    -path "$AI_DIR/chatgpt-bundles" -prune -o \
+    \( -path "$AI_DIR/.git" -o -path "$AI_DIR/chatgpt-bundles" \) -prune -o \
     -name '*.md' -type f -print
 )
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
-PYTHON_LIB="$REPO_ROOT/modules/programs/ai/python"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PYTHON_LIB="$REPO_ROOT/python"
 
-AI_DIR="${AI_DIR:-/home/daniil/Sync/Perseverance.Gu/AI}"
+AI_DIR="${AI_DIR:-${HOME}/Sync/Perseverance.Gu/AI}"
 WRITE_CONTEXT=0
 WRITE_PROPOSAL=0
 BRIDGE_APPROVED_PROPOSAL=0
@@ -12,13 +12,14 @@ WRITE_TASK_DRAFT=0
 VALIDATE_TASK_DRAFT=0
 VERBOSE=0
 
+export PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH="$PYTHON_LIB${PYTHONPATH:+:$PYTHONPATH}"
 export NO_COLOR=1
 export PAGER=cat
 
 usage() {
   cat <<'USAGE'
-Usage: modules/programs/ai/dev/run-obsidian-agent-loop.sh [options]
+Usage: dev/run-obsidian-agent-loop.sh [options]
 
 Inspect-first Obsidian agent operator loop.
 
@@ -54,11 +55,7 @@ for arg in "$@"; do
 done
 
 run_python() {
-  if command -v python3 >/dev/null 2>&1; then
-    python3 "$@"
-  else
-    nix shell nixpkgs#python3 -c python3 "$@"
-  fi
+  python3 "$@"
 }
 
 section() {
@@ -292,7 +289,7 @@ cat <<EOF
    ai_system.obsidian_task_draft
 
 5. Dry-run validate the reviewed draft:
-   modules/programs/ai/dev/run-obsidian-agent-loop.sh --validate-task-draft
+   dev/run-obsidian-agent-loop.sh --validate-task-draft
 
 6. Future deterministic TaskNotes apply/promote remains separate and explicit.
 EOF

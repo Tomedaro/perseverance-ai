@@ -10,9 +10,9 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
-HELPER = REPO_ROOT / "modules/programs/ai/dev/interaction_surface.py"
-PYTHON_LIB = REPO_ROOT / "modules/programs/ai/python"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+HELPER = REPO_ROOT / "dev/interaction_surface.py"
+PYTHON_LIB = REPO_ROOT / "python"
 
 
 def write_json(path: Path, data: dict) -> None:

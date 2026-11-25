@@ -7,14 +7,14 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
-SCRIPT = REPO_ROOT / "modules/programs/ai/dev/run-obsidian-agent-loop.sh"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = REPO_ROOT / "dev/run-obsidian-agent-loop.sh"
 
 
 def run_loop(*args: str, ai_dir: Path) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["AI_DIR"] = str(ai_dir)
-    env["PYTHONPATH"] = str(REPO_ROOT / "modules/programs/ai/python")
+    env["PYTHONPATH"] = str(REPO_ROOT / "python")
     return subprocess.run(
         [str(SCRIPT), *args],
         cwd=REPO_ROOT,

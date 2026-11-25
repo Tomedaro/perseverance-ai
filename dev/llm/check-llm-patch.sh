@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(git rev-parse --show-toplevel)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-AI_DIR="modules/programs/ai"
+AI_DIR="."
 MODE="worktree"
 
 if [ "${1:-}" = "--staged" ]; then
@@ -34,7 +34,7 @@ fi
 # Avoid self-triggering on checker scripts' own pattern definitions.
 awk '
   /^diff --git / {
-    skip = ($0 ~ /modules\/programs\/ai\/dev\/llm\/check-llm-patch\.sh/ || $0 ~ /modules\/programs\/ai\/dev\/llm\/grep-known-typos\.sh/)
+    skip = ($0 ~ /dev\/llm\/check-llm-patch\.sh/ || $0 ~ /dev\/llm\/grep-known-typos\.sh/)
   }
   !skip { print }
 ' "$RAW_DIFF" > "$CHECK_DIFF"

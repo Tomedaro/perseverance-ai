@@ -10,14 +10,14 @@ import tempfile
 from pathlib import Path
 
 
-REPO = Path(__file__).resolve().parents[4]
-SESSION_MANAGER = REPO / "modules/programs/ai/session-manager/session_manager.py"
+REPO = Path(__file__).resolve().parents[1]
+SESSION_MANAGER = REPO / "session-manager/session_manager.py"
 
 
 def run_ai_session(ai_dir: Path, *args: str) -> subprocess.CompletedProcess:
     env = os.environ.copy()
     env["AI_DIR"] = str(ai_dir)
-    env["PYTHONPATH"] = str(REPO / "modules/programs/ai/python") + (
+    env["PYTHONPATH"] = str(REPO / "python") + (
         ":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
     )
 

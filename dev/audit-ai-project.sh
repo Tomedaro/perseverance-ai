@@ -8,16 +8,17 @@ cd "$REPO_ROOT"
 export GIT_PAGER=cat
 export PAGER=cat
 export NO_COLOR=1
+export PYTHONDONTWRITEBYTECODE=1
 
-PYTHON_LIB="$REPO_ROOT/modules/programs/ai/python"
+PYTHON_LIB="$REPO_ROOT/python"
 export PYTHONPATH="$PYTHON_LIB${PYTHONPATH:+:$PYTHONPATH}"
 
-AI_DIR="${AI_DIR:-/home/daniil/Sync/Perseverance.Gu/AI}"
+AI_DIR="${AI_DIR:-${HOME}/Sync/Perseverance.Gu/AI}"
 VERBOSE=0
 
 usage() {
   cat <<'USAGE'
-Usage: modules/programs/ai/dev/audit-ai-project.sh [options]
+Usage: dev/audit-ai-project.sh [options]
 
 Default mode is compact and suitable before push.
 
@@ -46,20 +47,16 @@ done
 
 LOG="${AI_DEV_LOG:-/tmp/ai-project-audit-$(date +%Y%m%d-%H%M%S).txt}"
 mkdir -p "$(dirname "$LOG")"
+TEMP_PYCACHE=""
 
 finish() {
   status=$?
+  if [ -n "$TEMP_PYCACHE" ]; then
+    rm -r "$TEMP_PYCACHE"
+  fi
   echo
   echo "===== command exit status ====="
   echo "$status"
-  if command -v wl-copy >/dev/null 2>&1; then
-    wl-copy < "$LOG" || true
-    echo
-    echo "===== copied full output to clipboard ====="
-  else
-    echo
-    echo "===== wl-copy not found; output not copied ====="
-  fi
   echo "$LOG"
   exit "$status"
 }
@@ -186,11 +183,7 @@ report_interaction_surface() {
     return 0
   fi
 
-  if command -v python3 >/dev/null 2>&1; then
-    python3 "$helper" "$AI_DIR"
-  else
-    nix shell nixpkgs#python3 -c python3 "$helper" "$AI_DIR"
-  fi
+  python3 "$helper" "$AI_DIR"
 }
 
 report_obsidian_protocol_surface() {
@@ -323,9 +316,9 @@ report_regression_guardrails() {
 
   local malformed_imports
   malformed_imports="$(
-    grep -RIn --color=never --exclude='audit-ai-project.sh' \
+    grep -RIn --color=never --exclude-dir=.git --exclude-dir=changes --exclude-dir=foundation --exclude-dir=archive --exclude='audit-ai-project.sh' \
       'from ai_system\.io_utilsimport' \
-      modules/programs/ai \
+      . \
       || true
   )"
 
@@ -339,9 +332,9 @@ report_regression_guardrails() {
 
   local patch_script_artifacts
   patch_script_artifacts="$(
-    grep -RIn --color=never --exclude='audit-ai-project.sh' \
+    grep -RIn --color=never --exclude-dir=.git --exclude-dir=changes --exclude-dir=foundation --exclude-dir=archive --exclude='audit-ai-project.sh' \
       'command not found: #\|run_all marker not found\|main marker not found' \
-      modules/programs/ai \
+      . \
       || true
   )"
 
@@ -358,12 +351,12 @@ report_regression_guardrails() {
   lock_impl="$(
     grep -RIn --color=never \
       'def acquire_process_lock' \
-      modules/programs/ai/action-bridge/action_bridge.py \
+      action-bridge/action_bridge.py \
       || true
   )"
 
   if [ -n "$lock_impl" ]; then
-    if grep -q 'test_process_lock_is_non_blocking' modules/programs/ai/tests/action_bridge_smoke.py; then
+    if grep -q 'test_process_lock_is_non_blocking' tests/action_bridge_smoke.py; then
       echo "OK action bridge process lock has smoke coverage"
     else
       echo
@@ -377,14 +370,14 @@ report_regression_guardrails() {
 
   local atomic_hits
   atomic_hits="$(
-    grep -RIn --color=never --exclude='audit-ai-project.sh' \
+    grep -RIn --color=never --exclude-dir=.git --exclude-dir=changes --exclude-dir=foundation --exclude-dir=archive --exclude='audit-ai-project.sh' \
       'def atomic_write_text\|def atomic_write_json\|with_suffix(path\.suffix \+ ".tmp")\|tmp\.replace(path)' \
-      modules/programs/ai \
+      . \
       || true
   )"
 
   local expected_legacy_atomic_regex
-  expected_legacy_atomic_regex='^(modules/programs/ai/(python/ai_system/io_utils.py):)'
+  expected_legacy_atomic_regex='^\./python/ai_system/io_utils\.py:'
 
   local unexpected_atomic_hits
   unexpected_atomic_hits="$(
@@ -432,23 +425,26 @@ else
 fi
 
 section "python compile all AI scripts/tests"
-nix shell nixpkgs#python3 -c python3 -m compileall -q modules/programs/ai
+TEMP_PYCACHE="$(mktemp -d)"
+PYTHONPYCACHEPREFIX="$TEMP_PYCACHE" python3 -m compileall -q -x '(^|/)\.git(/|$)' .
+rm -r "$TEMP_PYCACHE"
+TEMP_PYCACHE=""
 
 section "shell syntax for dev scripts"
 while IFS= read -r script; do
   echo "$script"
   bash -n "$script"
-done < <(find modules/programs/ai/dev -maxdepth 1 -type f -name '*.sh' | sort)
+done < <(find dev -maxdepth 1 -type f -name '*.sh' | sort)
 
 section "source tree overview"
 source_files="$(
-  find modules/programs/ai -maxdepth 3 -type f \
+  find . -maxdepth 3 -type f ! -path './.git/*' \
     | sed 's#^\./##' \
     | sort \
     | grep -Ev '(__pycache__|\.pyc)$' || true
 )"
 echo "source_files=$(count_lines "$source_files")"
-find modules/programs/ai -mindepth 1 -maxdepth 1 -type d | sort
+find . -mindepth 1 -maxdepth 1 -type d | sort
 if [ "$VERBOSE" -eq 1 ]; then
   echo
   echo "$source_files" | sed -n '1,260p'
@@ -458,10 +454,10 @@ fi
 
 section "core runtime files"
 for path in \
-  modules/programs/ai/phone-bridge/phone_bridge.py \
-  modules/programs/ai/phone-webview/ai-pi-gruvbox-card-v1.html \
-  modules/programs/ai/phone-webview/import/PerseveranceAI-v3.prj.xml \
-  modules/programs/ai/ARCHITECTURE.md
+  phone-bridge/phone_bridge.py \
+  phone-webview/ai-pi-gruvbox-card-v1.html \
+  phone-webview/import/PerseveranceAI-v3.prj.xml \
+  ARCHITECTURE.md
 do
   if [ -e "$path" ]; then
     wc -c "$path"
@@ -472,7 +468,7 @@ done
 
 section "known legacy or malformed references"
 allowed_reference_hits="$(
-  find modules/programs/ai -type f \
+  find . -type f ! -path './.git/*' \
     ! -path '*/__pycache__/*' \
     ! -name '*.pyc' \
     -print0 \
@@ -493,9 +489,9 @@ fi
 section "legacy guard"
 
 legacy_hits="$(
-  grep -RIn --color=never -E \
+  grep -RIn --color=never --exclude-dir=.git --exclude-dir=changes --exclude-dir=foundation --exclude-dir=archive -E \
     'Perseverance_AI_Phone_Interaction_v[12]|ai-pi-material-card|tasker-interaction-client-v2|bak-debug|bak-snooze|bak-start|webview-start-recovery-debug|launch_task_requested|DEBUG_WRITES|writeDebug|default\.nix\.inline-backup' \
-    modules/programs/ai \
+    . \
     | grep -v 'dev/audit-ai-project.sh' \
     | grep -v 'ARCHITECTURE.md' \
     | grep -v 'README.md' \
@@ -511,7 +507,7 @@ if [ -n "$legacy_hits" ]; then
 fi
 
 malformed_hits="$(
-  grep -RIn --color=never '%ai_event_epoch' modules/programs/ai \
+  grep -RIn --color=never --exclude-dir=.git --exclude-dir=changes --exclude-dir=foundation --exclude-dir=archive '%ai_event_epoch' . \
     | grep -v 'tests/phone_bridge_smoke.py' \
     | grep -v 'dev/audit-ai-project.sh' \
     | grep -v 'ARCHITECTURE.md' \
@@ -574,9 +570,8 @@ systemctl --user list-units --all 'ai-*' 'phone-*' --no-pager || true
 systemctl --user list-timers --all 'ai-*' 'phone-*' --no-pager || true
 
 section "dev scripts executable"
-test -x modules/programs/ai/dev/run-smoke.sh
-test -x modules/programs/ai/dev/check-ai-live.sh
-test -x modules/programs/ai/dev/rebuild-default.sh
+test -x dev/run-smoke.sh
+test -x dev/check-ai-live.sh
 echo "OK dev scripts executable"
 
 section "audit complete"

@@ -11,9 +11,9 @@ import time
 from pathlib import Path
 
 
-REPO = Path(__file__).resolve().parents[4]
-ACTION_BRIDGE = REPO / "modules/programs/ai/action-bridge/action_bridge.py"
-ACTION_BRIDGE_DEFAULT_NIX = REPO / "modules/programs/ai/action-bridge/default.nix"
+REPO = Path(__file__).resolve().parents[1]
+ACTION_BRIDGE = REPO / "action-bridge/action_bridge.py"
+ACTION_BRIDGE_DEFAULT_NIX = REPO / "action-bridge/default.nix"
 
 
 def write_json(path: Path, data: dict) -> None:
@@ -60,7 +60,7 @@ def run_action_bridge(ai_dir: Path, tasknotes_dir: Path, extra_env=None) -> subp
     env["ACTION_BRIDGE_TIMEZONE"] = "Europe/Paris"
     env["PYTHONUNBUFFERED"] = "1"
 
-    shared_python = str(REPO / "modules/programs/ai/python")
+    shared_python = str(REPO / "python")
     old_pythonpath = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = (
         shared_python if not old_pythonpath else shared_python + ":" + old_pythonpath
@@ -642,7 +642,7 @@ def test_duplicate_action_id_is_skipped_without_duplicate_effects() -> None:
 
 
 def test_dispatched_actions_have_capability_policy() -> None:
-    shared_python = str(REPO / "modules/programs/ai/python")
+    shared_python = str(REPO / "python")
     if shared_python not in sys.path:
         sys.path.insert(0, shared_python)
 
@@ -685,7 +685,7 @@ def test_dispatched_actions_have_capability_policy() -> None:
 
 
 def test_action_capability_policy_metadata_invariants() -> None:
-    shared_python = str(REPO / "modules/programs/ai/python")
+    shared_python = str(REPO / "python")
     if shared_python not in sys.path:
         sys.path.insert(0, shared_python)
 
@@ -758,7 +758,7 @@ def test_action_capability_policy_metadata_invariants() -> None:
 
 
 def test_action_capability_policy_defaults_match_runtime_and_nix_wiring() -> None:
-    shared_python = str(REPO / "modules/programs/ai/python")
+    shared_python = str(REPO / "python")
     if shared_python not in sys.path:
         sys.path.insert(0, shared_python)
 
@@ -860,7 +860,7 @@ def test_action_capability_policy_defaults_match_runtime_and_nix_wiring() -> Non
 
 
 def test_numeric_action_authority_scope_is_explicit() -> None:
-    shared_python = str(REPO / "modules/programs/ai/python")
+    shared_python = str(REPO / "python")
     if shared_python not in sys.path:
         sys.path.insert(0, shared_python)
 
@@ -945,7 +945,7 @@ def test_numeric_action_authority_scope_is_explicit() -> None:
 
 
 def test_action_capability_policy_enforcement_classification_is_explicit() -> None:
-    shared_python = str(REPO / "modules/programs/ai/python")
+    shared_python = str(REPO / "python")
     if shared_python not in sys.path:
         sys.path.insert(0, shared_python)
 
@@ -1051,7 +1051,7 @@ def test_action_capability_policy_enforcement_classification_is_explicit() -> No
 
 
 def test_dispatch_aliases_have_capability_policy() -> None:
-    shared_python = str(REPO / "modules/programs/ai/python")
+    shared_python = str(REPO / "python")
     if shared_python not in sys.path:
         sys.path.insert(0, shared_python)
 
@@ -1493,11 +1493,11 @@ def test_process_lock_is_non_blocking() -> None:
         os.environ["AI_DIR"] = str(ai_dir)
 
         try:
-            shared_python = str(REPO / "modules/programs/ai/python")
+            shared_python = str(REPO / "python")
             if shared_python not in sys.path:
                 sys.path.insert(0, shared_python)
 
-            module_path = REPO / "modules/programs/ai/action-bridge/action_bridge.py"
+            module_path = REPO / "action-bridge/action_bridge.py"
             spec = importlib.util.spec_from_file_location(
                 "action_bridge_lock_smoke",
                 module_path,

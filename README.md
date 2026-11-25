@@ -6,8 +6,8 @@ A local-first assistive execution system that helps turn self-chosen intentions 
 
 Product development now lives in this standalone repository, `~/perseverance-ai`.
 Its history was extracted from the AI-refactor checkpoint without changing the source subtree.
-The source move is verified; standalone test portability and current live integrations are not yet verified.
-This is not a newly deployed application or a second task database.
+The repository now owns a pinned development environment and standalone offline verification entry points.
+This is not a newly deployed application or a second task database; live integration gaps remain in the current-state inventory.
 
 Start with [current state](CURRENT_STATE.md) for evidence and limitations.
 
@@ -38,11 +38,18 @@ Canonical ownership:
 ## Development and deployment
 
 Do not develop the embedded NixOS copies in parallel.
-The existing `python/ai_system`, bridge, test, and Nix module directories remain unchanged.
-There is not yet a repository-owned standalone dev shell or a verified one-command test environment.
-The inherited `dev/` scripts still contain monorepo path assumptions; see [development](DEVELOPMENT.md) before using them.
+The existing `python/ai_system`, bridge, test, and Nix module directories retain their layout.
 
-NixOS remains a separate host/deployment repository. A pinned standalone package/module integration is later work, not part of documentation adoption. Do not rebuild an old host from inherited scripts.
+From this checkout on Linux:
+
+```bash
+nix develop -c bash dev/check.sh
+```
+
+The lockfile pins Python, pytest, Hypothesis, and verification tools. The aggregate gate runs the existing broad smoke and full task-initiation tiers with source read-only, the personal home hidden, and external networking/runtime sockets unavailable. Temporary fixtures remain writable. Nix may fetch the pinned environment before entering the offline sandbox.
+
+Use `nix develop` for an interactive shell; see [development](DEVELOPMENT.md) for narrower checks and limitations.
+NixOS remains a separate deployment consumer. No host rebuild helper or product-service activation is part of this developer workflow.
 
 ## Implementation references
 
@@ -50,9 +57,9 @@ NixOS remains a separate host/deployment repository. A pinned standalone package
 
 [ARCHITECTURE.md](ARCHITECTURE.md), [PHILOSOPHY.md](PHILOSOPHY.md), [EXTENSION_MODEL.md](EXTENSION_MODEL.md), and `workflow/` preserve earlier design context. They do not override the foundation or authorize new scope.
 
-## Next bounded unit
+## Next work
 
-[Change 0001 — read-only re-baseline](changes/0001-rebaseline/SPEC.md).
-Inventory actual versions, external interfaces, and portability blockers without installing, upgrading, deploying, or changing user data.
+The [read-only inventory](changes/0001-rebaseline/EVIDENCE.md) records TaskNotes/mdbase, ActivityWatch, phone, and deployment prerequisites.
+[Standalone portability](changes/0002-standalone-portability/SPEC.md) changes developer tooling only. Adapter implementation and deployment require separate scopes.
 
 The upstream MIT notice is retained in [LICENSE](LICENSE).

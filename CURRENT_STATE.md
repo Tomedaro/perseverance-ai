@@ -17,10 +17,11 @@ Baseline at inventory start: branch `refactor/task-initiation-boundaries`, clean
 
 ### Standalone verification readiness
 
-- Python on PATH is **3.14.10**; pytest and Hypothesis were not discoverable in that interpreter.
-- The broad smoke runner lists **35** script tests plus task-initiation fast mode. Fast mode declares **19** compile checks and **8** script tests; full mode adds kernel/acceptance/integrity, manifest-backed public acceptance, generated state-machine coverage, and documentation/patch gates.
-- Canonical runners and doc gates still assume `modules/programs/ai`; the task-initiation runner explicitly rejects the standalone root. The broad runner also uses floating Nix environments, compile outputs, logs, and clipboard writes.
-- **No product tests were run** in this inventory. No reduced suite was substituted for the blocked full baseline. Structural repair belongs to a separately approved portability change.
+- The repository now owns `flake.nix`/`flake.lock`, pinned to nixpkgs `f9a75f41be3a74eab55d3a7679d34ad6cc0da977`. Its realized developer environment reports Python **3.14.8**, pytest **9.1.1**, Hypothesis **6.168.1**, and bubblewrap **0.12.0**.
+- Run `nix develop -c bash dev/check.sh` for the complete isolated offline gate. Source is read-only, personal home/runtime state is hidden, networking is disabled, and fixtures use temporary state.
+- Broad smoke retains **35** scripts. Task-initiation fast retains **19** compile checks and **8** scripts; full adds kernel/acceptance/integrity, public quality/manifest acceptance, generated state-machine coverage, and documentation/patch checks.
+- Developer runners and affected test paths now resolve from the standalone root and use the selected Python instead of floating Nix invocations. The obsolete host-rebuild helper is retired.
+- Complete aggregate acceptance **passed on x86_64 Linux**: 116 Python sources compiled, all 35 broad smoke scripts, full task-initiation/public/generated coverage, and documentation/patch gates. See [change 0002 evidence](changes/0002-standalone-portability/EVIDENCE.md) for exact commands and limits. This is offline acceptance, not live deployment proof.
 
 ### Planning source metadata
 
@@ -47,7 +48,7 @@ Baseline at inventory start: branch `refactor/task-initiation-boundaries`, clean
 
 ## Next safe unit
 
-Propose a separately scoped standalone development/test portability change: pin the environment and migrate every affected canonical runner/test/doc caller while preserving full applicable offline coverage and avoiding live/network/clipboard effects. Do not install adapters or enable the aggregate AI service bundle as part of that work.
+Review [standalone portability evidence](changes/0002-standalone-portability/EVIDENCE.md), then specify TaskNotes/mtn read-only adapter readiness against the verified v5/mdbase metadata and actual pinned CLI outputs. ActivityWatch/phone/deployment prerequisites remain separate. No automatic phase advancement or aggregate AI service activation is authorized by the completed tooling unit.
 
 ## Target design, not implementation
 
@@ -55,8 +56,7 @@ The [foundation](docs/foundation/02_TARGET_ARCHITECTURE.md) defines TaskNotes/md
 
 ## Unresolved dependencies
 
-- Standalone smoke/full/documentation runners still contain monorepo path assumptions; no complete standalone product gate has been run.
-- No repository-owned standalone dev environment is present.
+- Offline gates pass, but live TaskNotes/ActivityWatch/phone flows and pinned service deployment are not certified by that result.
 - TaskNotes/mdbase schema presence is verified, but `mtn` output compatibility and timeblock/recurrence/DST fixtures are not.
 - No ActivityWatch runtime was observed; a separately approved installation/canonical-query/browser/Android validation is required before observation-adapter acceptance.
 - Current phone configuration and live end-to-end transport remain unverified; the configured Syncthing peer was disconnected.

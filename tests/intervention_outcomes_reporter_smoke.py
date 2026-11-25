@@ -10,8 +10,8 @@ from datetime import datetime
 from pathlib import Path
 
 
-REPO = Path(__file__).resolve().parents[4]
-REPORTER = REPO / "modules/programs/ai/intervention-outcomes/intervention_outcomes_reporter.py"
+REPO = Path(__file__).resolve().parents[1]
+REPORTER = REPO / "intervention-outcomes/intervention_outcomes_reporter.py"
 
 
 def today() -> str:
@@ -55,7 +55,7 @@ def run_reporter(ai_dir: Path, *args: str) -> subprocess.CompletedProcess:
     env["AI_DIR"] = str(ai_dir)
     env["INTERVENTION_OUTCOMES_TIMEZONE"] = "Europe/Paris"
 
-    shared_python = str(REPO / "modules/programs/ai/python")
+    shared_python = str(REPO / "python")
     old_pythonpath = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = shared_python if not old_pythonpath else shared_python + ":" + old_pythonpath
 

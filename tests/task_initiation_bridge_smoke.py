@@ -9,15 +9,15 @@ import uuid
 from pathlib import Path
 
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
+REPO_ROOT = Path(__file__).resolve().parents[1]
 BRIDGE_PATH = (
     REPO_ROOT
-    / "modules/programs/ai/task-initiation-bridge/task_initiation_bridge.py"
+    / "task-initiation-bridge/task_initiation_bridge.py"
 )
-BRIDGE_NIX = REPO_ROOT / "modules/programs/ai/task-initiation-bridge/default.nix"
-MAIN_NIX = REPO_ROOT / "modules/programs/ai/default.nix"
-VAULT_NIX = REPO_ROOT / "modules/programs/ai/vault-bridge/default.nix"
-PYTHON_LIB = REPO_ROOT / "modules/programs/ai/python"
+BRIDGE_NIX = REPO_ROOT / "task-initiation-bridge/default.nix"
+MAIN_NIX = REPO_ROOT / "default.nix"
+VAULT_NIX = REPO_ROOT / "vault-bridge/default.nix"
+PYTHON_LIB = REPO_ROOT / "python"
 
 
 def write_json(path: Path, value: dict) -> None:

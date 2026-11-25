@@ -10,8 +10,8 @@ import tempfile
 from pathlib import Path
 
 
-REPO = Path(__file__).resolve().parents[4]
-DIALOG_BRIDGE = REPO / "modules/programs/ai/dialog-bridge/dialog_bridge.py"
+REPO = Path(__file__).resolve().parents[1]
+DIALOG_BRIDGE = REPO / "dialog-bridge/dialog_bridge.py"
 
 def write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -30,7 +30,7 @@ def run_dialog_bridge(
     env = os.environ.copy()
     env["AI_DIR"] = str(ai_dir)
     env["NOTIFY_SEND"] = str(notify_send) if notify_send is not None else "false"
-    env["PYTHONPATH"] = str(REPO / "modules/programs/ai/python") + (
+    env["PYTHONPATH"] = str(REPO / "python") + (
         ":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
     )
 
