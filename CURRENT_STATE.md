@@ -7,9 +7,47 @@
 - Extracted root tree and source subtree both equal `5d578d35bd588c9aa8da59208f6159318eebe28f`; 199 commits were retained. Git integrity, independent object administration, clean extraction, and absent remotes were verified.
 - Source branch/HEAD/subtree/status were unchanged. No runtime, service, vault, phone, or NixOS deployment change was made.
 - Private recovery/provenance records are under `~/.local/state/perseverance-ai/repository-extraction/20261125T213450Z/`; they are not publication artifacts.
-- TaskNotes update reported by the user; its known vault plugin manifest was observed at **5.0.5**. Only the manifest version is verified, not enabled state, schema migration completeness, or CLI compatibility.
+- TaskNotes update reported by the user; the current read-only inventory confirms manifest **5.0.5**, enabled in the vault plugin list, with mdbase metadata present. This is not an all-record migration/integrity audit or proof of a currently running plugin.
 
-These are extraction/planning observations, not a full live re-baseline. The current documentation unit is [change 0000](changes/0000-foundation-adoption/SPEC.md); its validation is recorded in [evidence](changes/0000-foundation-adoption/EVIDENCE.md).
+Foundation adoption was committed as `a291c6a0d5853726dd97e7337c8cb74ac22b6c46`; see [change 0000 evidence](changes/0000-foundation-adoption/EVIDENCE.md). [Change 0001](changes/0001-rebaseline/SPEC.md) is now inventoried with explicit blockers; complete command/method evidence and limitations are in [its evidence record](changes/0001-rebaseline/EVIDENCE.md).
+
+## Verified read-only inventory — 2026-11-25
+
+Baseline at inventory start: branch `refactor/task-initiation-boundaries`, clean tree, HEAD `a291c6a0d5853726dd97e7337c8cb74ac22b6c46`. This inventory changes documentation only, not runtime behavior or user data.
+
+### Standalone verification readiness
+
+- Python on PATH is **3.14.10**; pytest and Hypothesis were not discoverable in that interpreter.
+- The broad smoke runner lists **35** script tests plus task-initiation fast mode. Fast mode declares **19** compile checks and **8** script tests; full mode adds kernel/acceptance/integrity, manifest-backed public acceptance, generated state-machine coverage, and documentation/patch gates.
+- Canonical runners and doc gates still assume `modules/programs/ai`; the task-initiation runner explicitly rejects the standalone root. The broad runner also uses floating Nix environments, compile outputs, logs, and clipboard writes.
+- **No product tests were run** in this inventory. No reduced suite was substituted for the blocked full baseline. Structural repair belongs to a separately approved portability change.
+
+### Planning source metadata
+
+- Installed Obsidian launcher resolves to package **1.15.1**; no Obsidian process was observed in the scoped listing. TaskNotes manifest is **5.0.5** (`minAppVersion=1.13.1`), enabled in vault configuration.
+- TaskNotes settings enable mdbase/Bases and leave API/MCP disabled. Configured tasks live in `TaskNotes/Tasks`.
+- Vault `mdbase.yaml` declares **spec_version 0.3.0**. `_mdbase/types/task.md` is version **5**, implementing **tasknotes.task 0.3.0-rc.6**, whose contract file exists.
+- The inspected schema permits both date and date-time strings for `due` and `scheduled`; time entries have date-time start/end fields. These are schema facts, not current-now intent or sampled CLI results.
+- `mtn` is not on PATH. Actual CLI JSON, timeblock/recurrence shapes, complete data migration status, and pinned CLI compatibility remain unverified. No task bodies were exported or migration rerun.
+
+### Observation and service metadata
+
+- No matching ActivityWatch server/watcher process or port-5600 listener was observed. Known user units are not found/inactive; ActivityWatch executables and `awatcher` are not on PATH. The local TOML file has no active settings.
+- No matching ActivityWatch addon metadata was found in the inspected Firefox and Zen profiles. Other profiles, Android, installed version, buckets, and canonical-query capability remain unverified.
+- Scoped system/user listings found no running AI/coach/Perseverance service. Legacy `ai-action-bridge.path` is not-found/inactive with a dangling store symlink; it was not removed.
+- The authoritative main host/user/core/flake source search found no AI/ActivityWatch wiring. This and scoped unit inspection do not prove the absence of every manually launched process.
+
+### Cross-device transport metadata
+
+- System Syncthing is active/running, **v2.1.7**, using the known config/data directory. The unit overrides its GUI listener to **127.0.0.1:8384**; the XML's saved port is not the live address.
+- Read-only local API metadata reports the vault sendreceive folder idle with no listed errors, no needed files, and **zero connected remote peers**. This does not establish current phone synchronization.
+- Task-initiation inbound stuck/response/receipt and outbound active-card directories were empty; **4** closed-card files and **3** receipt-evidence files remain. Counts are transient metadata, not a fresh end-to-end pass.
+- Repository candidate **1.1.2-observable** declares historical Tasker **6.7.6-beta** core-live acceptance but no verified export round trip. The synchronized legacy v3 export header instead says **6.6.20**; neither establishes the installed phone project.
+- `adb` is available, but no existing server/listener was observed. It was not started. Current on-device Tasker/Android ActivityWatch state and reconnect/reboot behavior remain unknown.
+
+## Next safe unit
+
+Propose a separately scoped standalone development/test portability change: pin the environment and migrate every affected canonical runner/test/doc caller while preserving full applicable offline coverage and avoiding live/network/clipboard effects. Do not install adapters or enable the aggregate AI service bundle as part of that work.
 
 ## Target design, not implementation
 
@@ -19,8 +57,10 @@ The [foundation](docs/foundation/02_TARGET_ARCHITECTURE.md) defines TaskNotes/md
 
 - Standalone smoke/full/documentation runners still contain monorepo path assumptions; no complete standalone product gate has been run.
 - No repository-owned standalone dev environment is present.
-- Current mdbase/task shapes, `mtn` compatibility, ActivityWatch distribution/watchers/canonical queries, browser/Android evidence, Tasker operational configuration, and complete live service/transport state require [read-only re-baselining](changes/0001-rebaseline/SPEC.md).
-- Last-known main Singularity source did not import the AI bundle. Historical refactor-host deployment must not be assumed active today.
+- TaskNotes/mdbase schema presence is verified, but `mtn` output compatibility and timeblock/recurrence/DST fixtures are not.
+- No ActivityWatch runtime was observed; a separately approved installation/canonical-query/browser/Android validation is required before observation-adapter acceptance.
+- Current phone configuration and live end-to-end transport remain unverified; the configured Syncthing peer was disconnected.
+- Pinned NixOS consumption still needs standalone package/tests, explicit service/path selection, activation acceptance, and state-compatible rollback.
 - Current Situation is not yet a complete intention–intervention–outcome product loop; legacy outcome summaries do not establish the new Outcome engine or behavioral usefulness.
 
 ## Historical snapshot — 2026-08-11
