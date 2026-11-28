@@ -12,6 +12,7 @@ from pathlib import Path
 
 from ai_system.planning import (
     GOALS_NOTE,
+    ClaudeModel,
     CodexModel,
     ModelChoice,
     PlanningUnavailable,
@@ -33,55 +34,82 @@ def item(title="Write intro paragraph", scheduled="2026-11-28T10:00", estimate=4
             "priority": "normal", "project": "Thesis", "why": "Moves the thesis goal.", **kw}
 
 
-class FakeModel:
-    def __init__(self, *responses):
+class Script:
+    def __init__(self, responses):
         self.responses = list(responses)
         self.prompts: list[str] = []
-        self.model = None
-        self.used: list[str | None] = []
+        self.used: list[tuple[str, str | None]] = []
+
+
+class FakeModel:
+    """Stands in for one provider backend; backends of one test share a script."""
+
+    def __init__(self, *responses, provider="codex", script=None, model=None):
+        self.script = script or Script(responses)
+        self.provider = provider
+        self.model = model
+
+    @property
+    def prompts(self):
+        return self.script.prompts
+
+    @property
+    def used(self):
+        return self.script.used
 
     def with_model(self, slug):
-        self.model = slug
-        return self
+        return FakeModel(provider=self.provider, script=self.script, model=slug)
 
     def propose(self, prompt):
-        self.prompts.append(prompt)
-        self.used.append(self.model)
-        response = self.responses.pop(0)
+        self.script.prompts.append(prompt)
+        self.script.used.append((self.provider, self.model))
+        response = self.script.responses.pop(0)
         if isinstance(response, Exception):
             raise response
         return response
 
 
-MODELS = [ModelChoice("big", "Big", "deep"), ModelChoice("small", "Small", "fast")]
+MODELS = [ModelChoice("codex", "big", "Big", "deep"), ModelChoice("codex", "small", "Small", "fast"),
+          ModelChoice("claude", "sonnet", "Claude Sonnet", "")]
+
+
+def two_providers(*responses):
+    codex = FakeModel(*responses)
+    return codex, {"codex": codex, "claude": FakeModel(provider="claude", script=codex.script)}
 
 
 def test_model_picked_before_first_message_and_remembered():
     with tempfile.TemporaryDirectory() as tmp:
         vault = empty_vault(Path(tmp) / "vault")
-        model = FakeModel({"reply": "Hi", "goals_note": None, "tasks": []},
-                          {"reply": "Ok", "goals_note": None, "tasks": []})
-        s = session(vault, model)
+        model, backends = two_providers({"reply": "Hi", "goals_note": None, "tasks": []},
+                                        {"reply": "Ok", "goals_note": None, "tasks": []})
+        s = session(vault, model, backends)
         remembered = []
         s.on_model_change = remembered.append
-        code = run(s, models=MODELS, ask=scripted("2", "/model", "1", "hello", "/quit"), show=lambda _: None)
-        assert code == 0 and model.used == ["small", "big"] and remembered == ["small", "big"]
+        lines = []
+        code = run(s, models=MODELS, ask=scripted("3", "/model", "1", "hello", "/quit"), show=lines.append)
+        assert code == 0 and model.used == [("claude", "sonnet"), ("codex", "big")], model.used
+        assert [m.slug for m in remembered] == ["sonnet", "big"]
+        assert " ChatGPT / Codex" in lines and " Claude" in lines
 
 
 def test_usage_limit_offers_another_model_and_resends_the_same_message():
     with tempfile.TemporaryDirectory() as tmp:
         vault = empty_vault(Path(tmp) / "vault")
         before = digest(vault)
-        model = FakeModel({"reply": "Hi", "goals_note": None, "tasks": []},
-                          PlanningUnavailable("model_usage_limit", "try again at 2:15 AM"),
-                          {"reply": "Answer", "goals_note": None, "tasks": []})
+        model, backends = two_providers({"reply": "Hi", "goals_note": None, "tasks": []},
+                                        PlanningUnavailable("model_usage_limit", "try again at 2:15 AM"),
+                                        PlanningUnavailable("model_not_logged_in", "run login"),
+                                        {"reply": "Answer", "goals_note": None, "tasks": []})
         lines = []
-        s = session(vault, model)
-        code = run(s, models=MODELS, ask=scripted("1", "plan my day", "2", "/quit"), show=lines.append)
-        assert code == 0 and model.used == ["big", "big", "small"]
-        assert model.prompts[2].count("USER: plan my day") == 1
+        s = session(vault, model, backends)
+        code = run(s, models=MODELS, ask=scripted("1", "plan my day", "3", "2", "/quit"), show=lines.append)
+        assert code == 0
+        assert model.used == [("codex", "big"), ("codex", "big"), ("claude", "sonnet"), ("codex", "small")]
+        assert model.prompts[3].count("USER: plan my day") == 1
         assert any("out of usage (try again at 2:15 AM)" in line for line in lines)
-        assert any("Big  (current)  (limit reached)" in line for line in lines)
+        assert any("Not signed in for this model (run login)" in line for line in lines)
+        assert any("Big  (limit reached)" in line for line in lines)
         assert digest(vault) == before
         stop = FakeModel(PlanningUnavailable("model_usage_limit"))
         assert run(session(vault, stop), models=MODELS, ask=scripted("", ""), show=lambda _: None) == 3
@@ -96,12 +124,13 @@ def test_model_list_comes_from_codex_cache_listing_only():
             {"slug": "bad slug;rm", "visibility": "list", "priority": 0},
             {"slug": "a", "display_name": "A", "visibility": "list", "priority": 1},
         ]}), encoding="utf-8")
-        assert list_models(home) == [ModelChoice("a", "A", ""), ModelChoice("b", "B", "x y")]
+        assert list_models(home) == [ModelChoice("codex", "a", "A", ""), ModelChoice("codex", "b", "B", "x y")]
         assert list_models(home / "missing") == []
 
 
-def session(vault, model):
-    return PlanningSession(vault=vault, model=model, timezone_name="UTC", clock=lambda: NOW)
+def session(vault, model, backends=None):
+    return PlanningSession(vault=vault, model=model, timezone_name="UTC", clock=lambda: NOW,
+                           backends=backends or {model.provider: model})
 
 
 def scripted(*answers):
@@ -223,12 +252,16 @@ def test_model_failure_keeps_history_and_vault_unchanged():
         assert s.history == []
 
 
-def _fake_codex(folder: Path, body: str) -> Path:
+def _fake_tool(folder: Path, name: str, body: str) -> Path:
     bash = os.path.realpath(shutil.which("bash"))
-    script = folder / "codex"
+    script = folder / name
     script.write_text(f"#!{bash}\n{body}\n", encoding="utf-8")
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     return script
+
+
+def _fake_codex(folder: Path, body: str) -> Path:
+    return _fake_tool(folder, "codex", body)
 
 
 def test_codex_sandbox_sees_only_codex_home_and_empty_workdir():
@@ -283,6 +316,63 @@ def test_codex_failures_are_classified_without_raw_logs():
             missing.propose("x")
         except PlanningUnavailable as error:
             assert error.code == "model_not_logged_in"
+
+
+def test_claude_runs_toolless_in_sandbox_and_returns_structured_output():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        config = root / "claude-config"
+        config.mkdir()
+        (config / ".credentials.json").write_text("{}", encoding="utf-8")
+        (root / "private.md").write_text("secret", encoding="utf-8")
+        body = (
+            'prompt=$(cat); tools=no; schema=no; prev=""\n'
+            'for a in "$@"; do [ "$prev" = "--tools" ] && [ -z "$a" ] && tools=empty; '
+            '[ "$prev" = "--json-schema" ] && schema=yes; prev="$a"; done\n'
+            'listing=$(ls -A /home /home/user | tr "\\n" " ")\n'
+            f'test -e {root}/private.md && leak=yes || leak=no\n'
+            'printf \'{"type":"result","is_error":false,"result":"","structured_output":'
+            '{"reply":"%s|%s|%s|%s|%s|%s","goals_note":null,"tasks":[]}}\' '
+            '"$tools" "$schema" "$CLAUDE_CONFIG_DIR" "$listing" "$leak" "${#prompt}"'
+        )
+        model = ClaudeModel(claude=str(_fake_tool(root, "claude", body)), bwrap=shutil.which("bwrap"),
+                            config_dir=config).with_model("opus")
+        tools, schema, config_env, listing, leak, length = model.propose("hello world")["reply"].split("|")
+        assert (tools, schema, config_env, leak, length) == ("empty", "yes", "/home/user/.claude", "no", "11")
+        assert listing.split() == ["/home:", "user", "/home/user:", ".claude"], listing
+
+
+def test_claude_failures_are_classified():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        config = root / "claude-config"
+        config.mkdir()
+        logged_out = ClaudeModel(claude="/nonexistent", bwrap=shutil.which("bwrap"), config_dir=config)
+        try:
+            logged_out.propose("x")
+        except PlanningUnavailable as error:
+            assert error.code == "model_not_logged_in" and "--login-claude" in error.detail
+        else:
+            raise AssertionError("missing credentials must not call Claude")
+        (config / ".credentials.json").write_text("{}", encoding="utf-8")
+        cases = {
+            "model_usage_limit": 'echo \'{"type":"result","is_error":true,"result":"You have hit your limit · resets 3am (Europe/Paris)"}\'; exit 1',
+            "model_not_logged_in": 'echo \'{"type":"result","is_error":true,"result":"Not logged in · Please run /login"}\'; exit 1',
+            "model_invalid_output": 'echo \'{"type":"result","is_error":false,"result":"text","structured_output":null}\'',
+        }
+        for code, body in cases.items():
+            folder = root / code
+            folder.mkdir()
+            model = ClaudeModel(claude=str(_fake_tool(folder, "claude", body)), bwrap=shutil.which("bwrap"),
+                                config_dir=config)
+            try:
+                model.propose("x")
+            except PlanningUnavailable as error:
+                assert error.code == code, (code, error)
+                if code == "model_usage_limit":
+                    assert error.detail == "resets 3am (Europe/Paris)", error.detail
+            else:
+                raise AssertionError(code)
 
 
 def main():

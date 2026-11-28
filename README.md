@@ -62,7 +62,7 @@ Unscheduled/due-only/date-only records do not become current-now intent; overlap
 nix run ~/perseverance-ai
 ```
 
-Or press **Super+I** (floating window, from `~/NixOS`). You pick a model first (Enter keeps the last one); `/model` switches at any time. If a model is out of usage, you are offered another one and your message is resent; nothing is changed meanwhile. The model only proposes; you accept the goals note and choose which tasks to create in TaskNotes. Options: `--mode intake|morning|evening|chat`, `--model` (skips the picker), `--no-activitywatch`. See [ADR 0010](docs/adr/0010-planning-assistance-before-outcome.md) and [Change 0007](changes/0007-planning-v0/SPEC.md).
+Or press **Super+I** (floating window, from `~/NixOS`). You pick a model first — ChatGPT/Codex models (your ChatGPT login) or Claude Opus/Sonnet/Haiku (your Claude subscription through Claude Code; sign in once with `nix run ~/perseverance-ai -- --login-claude`). Enter keeps the last one; `/model` switches at any time. If a model is out of usage or not signed in, you are offered another one and your message is resent; nothing is changed meanwhile. The model only proposes; you accept the goals note and choose which tasks to create in TaskNotes. Options: `--mode intake|morning|evening|chat`, `--model codex:<slug>|claude:<opus|sonnet|haiku>` (skips the picker), `--no-activitywatch`. See [ADR 0010](docs/adr/0010-planning-assistance-before-outcome.md) and [Change 0007](changes/0007-planning-v0/SPEC.md).
 
 ## Implementation references
 

@@ -112,6 +112,7 @@ class PlanningUnavailable(RuntimeError):
 
 
 class PlanningModel(Protocol):
+    provider: str
     model: str | None
 
     def propose(self, prompt: str) -> dict[str, Any]: ...
@@ -121,9 +122,18 @@ class PlanningModel(Protocol):
 
 @dataclass(frozen=True)
 class ModelChoice:
-    slug: str
+    provider: str
+    slug: str | None
     name: str
     description: str
+
+
+# Claude Code resolves these aliases to the latest model of each family.
+CLAUDE_MODELS = [
+    ModelChoice("claude", "opus", "Claude Opus", "Anthropic's most capable model (latest)"),
+    ModelChoice("claude", "sonnet", "Claude Sonnet", "Balanced Anthropic model (latest)"),
+    ModelChoice("claude", "haiku", "Claude Haiku", "Fast Anthropic model (latest)"),
+]
 
 
 def list_models(codex_home: Path = Path.home() / ".codex") -> list[ModelChoice]:
@@ -138,18 +148,46 @@ def list_models(codex_home: Path = Path.home() / ".codex") -> list[ModelChoice]:
     listed = [m for m in models if isinstance(m, dict) and m.get("visibility") == "list"
               and isinstance(m.get("slug"), str) and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", m["slug"])]
     listed.sort(key=lambda m: m.get("priority") if isinstance(m.get("priority"), int) else 1_000)
-    return [ModelChoice(m["slug"], str(m.get("display_name") or m["slug"])[:60],
+    return [ModelChoice("codex", m["slug"], str(m.get("display_name") or m["slug"])[:60],
                         " ".join(str(m.get("description") or "").split())[:100]) for m in listed[:20]]
+
+
+def _sandbox(bwrap: str, tool: str, *, state: Path, state_target: str, work: Path,
+             env: dict[str, str]) -> list[str]:
+    """Only the tool's own login state and an empty work dir are visible; vault and home are hidden."""
+    # Mount order matters: an executable outside /nix (tests) is bound after the tmpfs layers.
+    extra = [] if tool.startswith("/nix/") else ["--ro-bind", tool, tool]
+    argv = [bwrap, "--die-with-parent", "--unshare-pid", "--new-session",
+            "--ro-bind", "/nix", "/nix", "--ro-bind", "/etc", "/etc",
+            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/home", *extra,
+            "--bind", str(state), state_target, "--bind", str(work), "/work",
+            "--clearenv", "--setenv", "PATH", os.environ.get("PATH", "/usr/bin"),
+            "--setenv", "HOME", "/home/user", "--setenv", "LANG", "C.UTF-8"]
+    for key, value in env.items():
+        argv += ["--setenv", key, value]
+    return [*argv, "--chdir", "/work"]
+
+
+def _run(argv: list[str], prompt: str, timeout: int) -> tuple[int, str]:
+    try:
+        done = subprocess.run(argv, input=prompt.encode("utf-8"), capture_output=True,
+                              timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as error:
+        raise PlanningUnavailable("model_timeout") from error
+    return done.returncode, (done.stdout + done.stderr).decode("utf-8", "replace")
+
+
+def _find(name: str, override: str) -> str:
+    found = os.environ.get(override) or shutil.which(name)
+    bwrap = shutil.which("bwrap")
+    if not found or not bwrap:
+        raise PlanningUnavailable("model_tool_missing", f"{name} and bwrap must be on PATH")
+    return str(Path(found).resolve())
 
 
 @dataclass(frozen=True)
 class CodexModel:
-    """Proposal-only call through the user's Codex CLI (ChatGPT login).
-
-    Runs ``codex exec`` inside bubblewrap with only the Codex home and an empty
-    working directory visible: the model cannot read the vault, home, or repo,
-    and any tool use it attempts is read-only inside that empty sandbox.
-    """
+    """Proposal-only call through the user's Codex CLI (ChatGPT login), sandboxed."""
 
     codex: str
     bwrap: str
@@ -157,33 +195,24 @@ class CodexModel:
     model: str | None = None
     reasoning_effort: str = "medium"
     timeout_seconds: int = 300
+    provider: str = "codex"
 
     @classmethod
     def from_path(cls, **kw: Any) -> CodexModel:
-        codex = os.environ.get("PERSEVERANCE_CODEX") or shutil.which("codex")
-        bwrap = shutil.which("bwrap")
-        if not codex or not bwrap:
-            raise PlanningUnavailable("model_tool_missing", "codex and bwrap must be on PATH")
-        return cls(codex=str(Path(codex).resolve()), bwrap=str(Path(bwrap).resolve()), **kw)
+        return cls(codex=_find("codex", "PERSEVERANCE_CODEX"),
+                   bwrap=str(Path(shutil.which("bwrap")).resolve()), **kw)
 
     def with_model(self, slug: str | None) -> CodexModel:
         return replace(self, model=slug)
 
     def argv(self, work: Path) -> list[str]:
-        # Mount order matters: an executable outside /nix (tests) is bound after the tmpfs layers.
-        extra = [] if self.codex.startswith("/nix/") else ["--ro-bind", self.codex, self.codex]
         command = [self.codex, "exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check",
                    "-s", "read-only", "-c", f'model_reasoning_effort="{self.reasoning_effort}"',
                    "--output-schema", "/work/schema.json", "-o", "/work/out.json"]
         if self.model:
             command += ["-m", self.model]
-        return [self.bwrap, "--die-with-parent", "--unshare-pid", "--new-session",
-                "--ro-bind", "/nix", "/nix", "--ro-bind", "/etc", "/etc",
-                "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/home", *extra,
-                "--bind", str(self.codex_home), "/home/user/.codex", "--bind", str(work), "/work",
-                "--clearenv", "--setenv", "PATH", os.environ.get("PATH", "/usr/bin"),
-                "--setenv", "HOME", "/home/user", "--setenv", "CODEX_HOME", "/home/user/.codex",
-                "--setenv", "LANG", "C.UTF-8", "--chdir", "/work", *command, "-"]
+        return [*_sandbox(self.bwrap, self.codex, state=self.codex_home, state_target="/home/user/.codex",
+                          work=work, env={"CODEX_HOME": "/home/user/.codex"}), *command, "-"]
 
     def propose(self, prompt: str) -> dict[str, Any]:
         if not self.codex_home.is_dir():
@@ -191,29 +220,79 @@ class CodexModel:
         with tempfile.TemporaryDirectory(prefix="perseverance-plan-") as tmp:
             work = Path(tmp)
             (work / "schema.json").write_text(json.dumps(PROPOSAL_SCHEMA), encoding="utf-8")
-            try:
-                done = subprocess.run(self.argv(work), input=prompt.encode("utf-8"), capture_output=True,
-                                      timeout=self.timeout_seconds, check=False)
-            except subprocess.TimeoutExpired as error:
-                raise PlanningUnavailable("model_timeout") from error
-            log = (done.stdout + done.stderr).decode("utf-8", "replace")
+            code, log = _run(self.argv(work), prompt, self.timeout_seconds)
             out = work / "out.json"
-            if done.returncode != 0 or not out.is_file():
-                raise PlanningUnavailable(*_classify_failure(log))
+            if code != 0 or not out.is_file():
+                raise PlanningUnavailable(*_classify_failure(log, login_hint="run `codex login`"))
             try:
                 return json.loads(out.read_text(encoding="utf-8"))
             except (ValueError, UnicodeDecodeError) as error:
                 raise PlanningUnavailable("model_invalid_output") from error
 
 
-def _classify_failure(log: str) -> tuple[str, str]:
-    if re.search(r"usage limit|rate limit|quota", log, re.I):
-        retry = re.search(r"(try again at [^.\n]+)", log, re.I)
+CLAUDE_LOGIN_HINT = "run `nix run ~/perseverance-ai -- --login-claude`"
+
+
+def claude_config_dir() -> Path:
+    return Path(os.environ.get("PERSEVERANCE_CLAUDE_CONFIG") or Path.home() / ".claude")
+
+
+@dataclass(frozen=True)
+class ClaudeModel:
+    """Proposal-only call through Claude Code (Claude subscription login), sandboxed, with no tools."""
+
+    claude: str
+    bwrap: str
+    config_dir: Path = field(default_factory=claude_config_dir)
+    model: str | None = "sonnet"
+    timeout_seconds: int = 300
+    provider: str = "claude"
+
+    @classmethod
+    def from_path(cls, **kw: Any) -> ClaudeModel:
+        return cls(claude=_find("claude", "PERSEVERANCE_CLAUDE"),
+                   bwrap=str(Path(shutil.which("bwrap")).resolve()), **kw)
+
+    def with_model(self, slug: str | None) -> ClaudeModel:
+        return replace(self, model=slug or "sonnet")
+
+    def argv(self, work: Path) -> list[str]:
+        command = [self.claude, "-p", "--output-format", "json", "--json-schema", json.dumps(PROPOSAL_SCHEMA),
+                   "--tools", "", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config",
+                   "--system-prompt", "You are the planning partner described in the user message. "
+                   "Answer only through the structured output.", "--model", self.model or "sonnet"]
+        return [*_sandbox(self.bwrap, self.claude, state=self.config_dir, state_target="/home/user/.claude",
+                          work=work, env={"CLAUDE_CONFIG_DIR": "/home/user/.claude",
+                                          "DISABLE_AUTOUPDATER": "1"}), *command]
+
+    def propose(self, prompt: str) -> dict[str, Any]:
+        if not (self.config_dir / ".credentials.json").is_file():
+            raise PlanningUnavailable("model_not_logged_in", CLAUDE_LOGIN_HINT)
+        with tempfile.TemporaryDirectory(prefix="perseverance-plan-") as tmp:
+            code, log = _run(self.argv(Path(tmp)), prompt, self.timeout_seconds)
+        try:
+            result = json.loads(log[log.index("{"):log.rindex("}") + 1])
+        except ValueError:
+            raise PlanningUnavailable(*_classify_failure(log, login_hint=CLAUDE_LOGIN_HINT)) from None
+        if not isinstance(result, dict):
+            raise PlanningUnavailable("model_invalid_output")
+        if result.get("is_error") or code != 0:
+            raise PlanningUnavailable(*_classify_failure(str(result.get("result", "")),
+                                                         login_hint=CLAUDE_LOGIN_HINT))
+        output = result.get("structured_output")
+        if not isinstance(output, dict):
+            raise PlanningUnavailable("model_invalid_output")
+        return output
+
+
+def _classify_failure(log: str, *, login_hint: str) -> tuple[str, str]:
+    if re.search(r"usage limit|rate limit|quota|hit your limit|limit reached", log, re.I):
+        retry = re.search(r"((?:try again at|resets) [^.\n·|]+)", log, re.I)
         return "model_usage_limit", retry.group(1).strip() if retry else ""
     if re.search(r"model.{0,40}(not found|not supported|does not exist|unknown|not available)", log, re.I):
         return "model_unavailable", ""
     if re.search(r"not logged in|login|401|unauthori[sz]ed", log, re.I):
-        return "model_not_logged_in", "run `codex login`"
+        return "model_not_logged_in", login_hint
     if re.search(r"network|connect|dns|timed? ?out", log, re.I):
         return "model_network_error", ""
     return "model_failed", ""

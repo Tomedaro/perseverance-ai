@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import os
+import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
@@ -18,7 +20,9 @@ from zoneinfo import ZoneInfo
 from .activitywatch_observation import ActivityWatchPolicy
 from .declared_intent_cli import build_tasknotes_situation
 from .planning import (
+    CLAUDE_MODELS,
     MODES,
+    ClaudeModel,
     CodexModel,
     ModelChoice,
     PlanningModel,
@@ -52,7 +56,8 @@ class PlanningSession:
     clock: Callable[[], float] = time.time
     history: list[dict[str, str]] = field(default_factory=list)
     goals_hash: str = ""
-    on_model_change: Callable[[str | None], None] | None = None
+    on_model_change: Callable[[ModelChoice], None] | None = None
+    backends: dict[str, PlanningModel] = field(default_factory=dict)
 
     def now(self) -> datetime:
         return datetime.fromtimestamp(self.clock(), ZoneInfo(self.timezone_name))
@@ -152,20 +157,27 @@ def present(session: PlanningSession, proposal: Proposal, *, ask: Callable[[str]
             show("  - " + line)
 
 
-FATAL = ("model_not_logged_in", "model_tool_missing")
-SWITCHABLE = ("model_usage_limit", "model_unavailable")
+FATAL = ("model_tool_missing",)
+SWITCHABLE = ("model_usage_limit", "model_unavailable", "model_not_logged_in")
+PROVIDER_NAMES = {"codex": "ChatGPT / Codex", "claude": "Claude"}
+
+
+def _key(choice: ModelChoice | PlanningModel) -> tuple[str, str | None]:
+    return (choice.provider, choice.slug if isinstance(choice, ModelChoice) else choice.model)
 
 
 def pick_model(session: PlanningSession, models: list[ModelChoice], *, ask: Callable[[str], str],
-               show: Callable[[str], None], exhausted: set[str | None], retry: bool = False) -> bool:
+               show: Callable[[str], None], exhausted: set[tuple[str, str | None]], retry: bool = False) -> bool:
     """Let the user choose a model; returns False if they decline (retry mode only)."""
-    current = session.model.model
+    current = _key(session.model)
     show("\nModels:")
-    show(f"  0. Account default{'  (current)' if current is None else ''}"
-         f"{'  (limit reached)' if None in exhausted else ''}")
+    provider = None
     for number, choice in enumerate(models, 1):
-        marks = ("  (current)" if choice.slug == current else "") + \
-                ("  (limit reached)" if choice.slug in exhausted else "")
+        if choice.provider != provider:
+            provider = choice.provider
+            show(f" {PROVIDER_NAMES.get(provider, provider)}")
+        marks = ("  (current)" if _key(choice) == current else "") + \
+                ("  (limit reached)" if _key(choice) in exhausted else "")
         show(f"  {number}. {choice.name}{marks}" + (f" — {choice.description}" if choice.description else ""))
     prompt = ("Pick another model to retry, or Enter to stop: " if retry
               else "Model number, or Enter to keep current: ")
@@ -175,21 +187,21 @@ def pick_model(session: PlanningSession, models: list[ModelChoice], *, ask: Call
         return False
     if not answer:
         return not retry
-    if not answer.isdigit() or not 0 <= int(answer) <= len(models):
+    if not answer.isdigit() or not 1 <= int(answer) <= len(models):
         show("Unknown choice; keeping the current model.")
         return not retry
-    slug = None if int(answer) == 0 else models[int(answer) - 1].slug
-    session.model = session.model.with_model(slug)
+    choice = models[int(answer) - 1]
+    session.model = session.backends[choice.provider].with_model(choice.slug)
     if session.on_model_change is not None:
-        session.on_model_change(slug)
-    show(f"Using {next((m.name for m in models if m.slug == slug), 'the account default')}.")
+        session.on_model_change(choice)
+    show(f"Using {choice.name}.")
     return True
 
 
 def run(session: PlanningSession, *, models: list[ModelChoice] = (), ask: Callable[[str], str] = input,
         show: Callable[[str], None] = print) -> int:
     show(f"Perseverance planning ({session.mode or 'auto'} mode). /model switches model, /quit stops.")
-    exhausted: set[str | None] = set()
+    exhausted: set[tuple[str, str | None]] = set()
     if models:
         pick_model(session, list(models), ask=ask, show=show, exhausted=exhausted)
     user_text: str | None = None
@@ -198,8 +210,10 @@ def run(session: PlanningSession, *, models: list[ModelChoice] = (), ask: Callab
             proposal = session.turn(user_text)
         except PlanningUnavailable as error:
             if error.code == "model_usage_limit":
-                exhausted.add(session.model.model)
+                exhausted.add(_key(session.model))
                 show(f"\nThis model is out of usage{f' ({error.detail})' if error.detail else ''}. Nothing was changed.")
+            elif error.code == "model_not_logged_in":
+                show(f"\nNot signed in for this model ({error.detail}). Nothing was changed.")
             else:
                 show(f"\nThe planning model is unavailable ({error}). Nothing was changed.")
             if error.code in SWITCHABLE:
@@ -237,10 +251,33 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timezone", default=None, help="IANA zone (default: system)")
     parser.add_argument("--mode", choices=MODES, default=None, help="default: chosen from goals note and time of day")
     parser.add_argument("--model", default=None,
-                        help="Codex model slug; skips the model picker (default: pick at start)")
+                        help="codex:<slug>, codex:default or claude:<opus|sonnet|haiku>; skips the picker")
     parser.add_argument("--no-activitywatch", action="store_true")
+    parser.add_argument("--login-claude", action="store_true",
+                        help="Sign in to Claude Code with your Claude subscription, then exit")
     args = parser.parse_args(argv)
+    if args.login_claude:
+        return _login_claude()
     return _start(args, parser)
+
+
+def _login_claude() -> int:
+    config = claude_config_dir()
+    config.mkdir(mode=0o700, exist_ok=True)
+    try:
+        claude = ClaudeModel.from_path().claude
+    except PlanningUnavailable as error:
+        print(f"Cannot sign in: {error}", file=sys.stderr)
+        return 3
+    env = {**os.environ, "CLAUDE_CONFIG_DIR": str(config)}
+    return subprocess.run([claude, "auth", "login", "--claudeai"], env=env, check=False).returncode
+
+
+def _parse_model(value: str) -> tuple[str, str | None]:
+    provider, _, slug = value.partition(":")
+    if not slug:
+        provider, slug = "codex", value
+    return provider, None if slug == "default" else slug
 
 
 def _start(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
@@ -249,22 +286,32 @@ def _start(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         ZoneInfo(zone_name)
     except Exception:
         parser.error(f"unknown timezone {zone_name}")
-    memory = session_log_path(datetime.now()).parent / "model"
-    remembered = memory.read_text(encoding="utf-8").strip() if memory.is_file() else ""
-    try:
-        model = CodexModel.from_path(model=args.model or remembered or None)
-    except PlanningUnavailable as error:
-        print(f"Cannot start planning: {error}", file=sys.stderr)
+    backends: dict[str, PlanningModel] = {}
+    for provider, factory in (("codex", CodexModel.from_path), ("claude", ClaudeModel.from_path)):
+        try:
+            backends[provider] = factory()
+        except PlanningUnavailable:
+            pass
+    if not backends:
+        print("Cannot start planning: neither codex nor claude is available", file=sys.stderr)
         return 3
-    models = [] if args.model else list_models(model.codex_home)
-    if model.model and models and model.model not in {m.slug for m in models}:
-        model = model.with_model(None)  # remembered model no longer offered
-    session = PlanningSession(vault=args.vault.expanduser(), model=model, timezone_name=zone_name,
-                              mode=args.mode,
-                              activitywatch=None if args.no_activitywatch else ActivityWatchPolicy(),
-                              on_model_change=lambda slug: memory.write_text(slug or "", encoding="utf-8"))
+    models: list[ModelChoice] = []
+    if "codex" in backends:
+        models += [ModelChoice("codex", None, "Account default", ""), *list_models(backends["codex"].codex_home)]
+    if "claude" in backends:
+        models += CLAUDE_MODELS
+    memory = session_log_path(datetime.now()).parent / "model"
+    wanted = args.model or (memory.read_text(encoding="utf-8").strip() if memory.is_file() else "")
+    start = next((m for m in models if wanted and _key(m) == _parse_model(wanted)), models[0])
+    if args.model and _key(start) != _parse_model(args.model):
+        parser.error(f"unknown model {args.model}")
+    session = PlanningSession(
+        vault=args.vault.expanduser(), model=backends[start.provider].with_model(start.slug),
+        timezone_name=zone_name, mode=args.mode,
+        activitywatch=None if args.no_activitywatch else ActivityWatchPolicy(), backends=backends,
+        on_model_change=lambda m: memory.write_text(f"{m.provider}:{m.slug or 'default'}", encoding="utf-8"))
     session.log_path = session_log_path(session.now())
-    return run(session, models=models)
+    return run(session, models=[] if args.model else models)
 
 
 if __name__ == "__main__":
