@@ -2,6 +2,10 @@
 kind: mdbase.type
 name: task
 version: 5
+match:
+  where:
+    tags:
+      contains: task
 schema:
   dialect: json-schema-2020-12
   value:

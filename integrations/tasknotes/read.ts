@@ -1,7 +1,8 @@
-import { lstat, readdir } from "node:fs/promises";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { isAbsolute, join, normalize } from "node:path";
 import { Collection, loadConfig, getType } from "@callumalpass/mdbase";
 import { buildCalendarEntries } from "@tasknotes/model/calendar";
+import { detectTaskFile, normalizeExcludedFolders } from "@tasknotes/model/config";
 import { DEFAULT_FIELD_MAPPING, getFrontmatterTags, mapTaskFromFrontmatter } from "@tasknotes/model/mapping";
 import { getRecurrenceDisplayText } from "@tasknotes/model/recurrence";
 import type { CalendarTask } from "@tasknotes/model/calendar";
@@ -29,6 +30,36 @@ async function rejectJournals(root: string): Promise<void> {
       if (!record(e) || e.code !== "ENOENT") throw e;
     }
   }
+}
+async function readSettings(root: string): Promise<Record<string, unknown>> {
+  const path = join(root, ".obsidian", "plugins", "tasknotes", "data.json");
+  const info = await lstat(path);
+  if (!info.isFile() || info.size > 4 * 1024 * 1024) throw new Error("invalid_plugin_settings");
+  const value: unknown = JSON.parse(await readFile(path, "utf8"));
+  if (!record(value)) throw new Error("invalid_plugin_settings");
+  return value;
+}
+function within(path: string, folder: string): boolean {
+  return !!folder && (path === folder || path.startsWith(folder + "/"));
+}
+// A note whose frontmatter cannot be parsed may only be ignored when its raw
+// bytes cannot plausibly carry the task marker: no tag/type token in the
+// header, no YAML escape/alias/tag syntax that could encode one, and no
+// hashtag anywhere in the file (code blocks included, deliberately conservative).
+async function provablyUnrelated(root: string, path: string, tag: string): Promise<boolean> {
+  const full = join(root, path);
+  const info = await lstat(full);
+  if (!info.isFile() || info.size > 2 * 1024 * 1024) return false;
+  const text = (await readFile(full, "utf8")).toLowerCase();
+  if (text.includes("#" + tag)) return false;
+  const lines = text.split(/\r?\n/);
+  let end = lines.length;
+  if (lines[0]?.trim() === "---") {
+    for (let i = 1; i < lines.length; i++) if (lines[i].trim() === "---" || lines[i].trim() === "...") { end = i; break; }
+  }
+  const header = lines.slice(0, end).join("\n");
+  if (header.includes(tag) || header.includes("task") || header.includes("\\")) return false;
+  return !/(?:^|[\s\[{,:-])[&*!][^\s]/m.test(header);
 }
 async function main(): Promise<void> {
   const out: {source_version: string; complete: boolean; warnings: string[]; tasks: Record<string, unknown>[]; entries: Record<string, unknown>[]; timeblocks: Record<string, unknown>[]} = { source_version: VERSION, complete: true, warnings: [], tasks: [], entries: [], timeblocks: [] };
@@ -64,12 +95,41 @@ async function main(): Promise<void> {
     const opened = await Collection.open(root, { skipTypePackRecovery: true });
     if (!opened.collection || opened.error) throw new Error("collection_open_failed");
     const collection = opened.collection;
-    const query = await collection.v03Operations().query({ types: ["task"], limit: bound + 1, include_body: false, frontmatter_mode: "both" });
-    if (!query.valid || query.diagnostics?.length || !record(query.result) || !Array.isArray(query.result.results) || !record(query.result.meta) || typeof query.result.meta.has_more !== "boolean") throw new Error("query_failed");
-    const rows = query.result.results;
-    if (query.result.meta.has_more || rows.length > bound) fail("task_limit");
+    const settings = await readSettings(root);
+    const method = settings.taskIdentificationMethod ?? "tag";
+    if (method !== "tag" && method !== "property") throw new Error("unsupported_task_detection");
+    const tag = typeof settings.taskTag === "string" && settings.taskTag.trim() ? settings.taskTag.trim().replace(/^#/, "").toLowerCase() : "task";
+    const primary = typeof settings.tasksFolder === "string" ? settings.tasksFolder.replace(/^\/+|\/+$/g, "") : "";
+    const excluded = normalizeExcludedFolders(settings.excludedFolders);
+    const detection = { method, tag, propertyName: settings.taskPropertyName, propertyValue: settings.taskPropertyValue, excludedFolders: settings.excludedFolders } as Parameters<typeof detectTaskFile>[0]["taskDetection"];
+    const defaultStatus = typeof settings.defaultTaskStatus === "string" ? settings.defaultTaskStatus : "";
+    const dailyPaths = new Set(paths.map(p => p.path));
+    // Scan every record so tagged tasks outside the default folder are found;
+    // the read-only patch makes directory/scan failures throw rather than vanish.
+    const files = await collection.scanFiles();
+    if (files.length > 200000) throw new Error("collection_too_large");
+    const rows: Record<string, unknown>[] = [];
+    let skipped = 0;
+    for (const path of files) {
+      if (!path.endsWith(".md") || excluded.some(folder => within(path, folder))) continue;
+      const result = await collection.read(path);
+      if (result.error) {
+        const unrelated = result.error.code === "invalid_frontmatter" && method === "tag" && !within(path, primary) && !dailyPaths.has(path) && await provablyUnrelated(root, path, tag);
+        if (unrelated) skipped++;
+        else fail(within(path, primary) || dailyPaths.has(path) || result.error.code === "invalid_frontmatter" ? "possible_task_unreadable" : "collection_record_unreadable");
+        continue;
+      }
+      if (!record(result.frontmatter)) { fail("collection_record_unreadable"); continue; }
+      const raw = record(result.rawFrontmatter) ? result.rawFrontmatter : result.frontmatter;
+      const body = typeof result.body === "string" ? result.body : "";
+      const isTask = (result.types ?? []).includes("task") || detectTaskFile({ taskDetection: detection, frontmatter: raw, body, filePath: path });
+      if (!isTask) continue;
+      if (rows.length >= bound) { fail("task_limit"); break; }
+      rows.push({ path, frontmatter: raw, effective_frontmatter: result.frontmatter });
+    }
+    if (skipped > 0) out.warnings.push("unrelated_malformed_notes_skipped");
     const tasks: CalendarTask[] = [];
-    for (const row of rows.slice(0, bound)) {
+    for (const row of rows) {
       if (!record(row) || typeof row.path !== "string" || !relativePath(row.path) || !record(row.frontmatter) || !record(row.effective_frontmatter)) { fail("invalid_task"); continue; }
       const fm = normalizeFrontmatter(row.frontmatter, mapping);
       const effective = normalizeFrontmatter(row.effective_frontmatter, mapping);
@@ -79,7 +139,7 @@ async function main(): Promise<void> {
       for (const [role, field] of Object.entries(DEFAULT_FIELD_MAPPING)) if (fm[role] !== undefined) modelFm[field] = fm[role];
       const mapped = mapTaskFromFrontmatter(DEFAULT_FIELD_MAPPING, modelFm, row.path);
       const tags = getFrontmatterTags(fm.tags);
-      const status = mapped.status || (typeof effective.status === "string" ? effective.status : "");
+      const status = mapped.status || (typeof effective.status === "string" ? effective.status : "") || defaultStatus;
       if (!status) fail("invalid_task");
       const task: CalendarTask = { ...mapped, path: row.path, title: mapped.title || row.path, status, archived: tags.some(v => v === archiveTag.replace(/^#/, "")) };
       // Never let mapper coercion or silent recurrence failures erase malformed evidence.

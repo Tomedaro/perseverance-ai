@@ -46,19 +46,19 @@ Baseline at inventory start: branch `refactor/task-initiation-boundaries`, clean
 - Repository candidate **1.1.2-observable** declares historical Tasker **6.7.6-beta** core-live acceptance but no verified export round trip. The synchronized legacy v3 export header instead says **6.6.20**; neither establishes the installed phone project.
 - `adb` is available, but no existing server/listener was observed. It was not started. Current on-device Tasker/Android ActivityWatch state and reconnect/reboot behavior remain unknown.
 
-## Phase 1 — implemented; live-source gate blocked
+## Phase 1 — complete (offline and live read-only acceptance)
 
 The [read-only intent interface](docs/tasknotes-intent.md) normalizes pinned upstream task/calendar and native daily-timeblock evidence into Current Situation. It preserves overlaps/uncertainty, deduplicates same-task representations, and respects fresh-session versus newer-plan declarations. Date-only/due-only/unscheduled records do not become current-now intent.
 
 Full isolated regression acceptance passed, including 10 actual collector/CLI tests and 5 grouped pure normalization tests. The reader enforces a read-only/no-network vault boundary, disables persistent upstream cache, refuses recovery journals, propagates incomplete reads, and bounds runtime/output.
 
-The live summary probe in the explicit system timezone **Europe/Paris** returned incomplete/unresolved rather than guessing. A canonical upstream scan found **957** records and **5 invalid_frontmatter results outside the task-folder path**. Those records cannot safely be assumed unrelated to tasks until their declarations can be parsed. Source files, caches, plugin settings, and services were not changed.
+Task discovery follows the vault's TaskNotes identification settings (`#task` in frontmatter or body, anywhere outside excluded folders), not only `TaskNotes/Tasks`. Unrelated notes with unparseable frontmatter are skipped only when they provably cannot carry the task marker; malformed task-folder, current-daily, or possibly-tagged notes still fail closed. See [change 0004](changes/0004-task-discovery/EVIDENCE.md).
 
-This is not a completed live Phase 1 gate or permission to start Phase 2. See [precise evidence and limitations](changes/0003-declared-intent/EVIDENCE.md).
+Live read-only probe (**Europe/Paris**): source complete, **24 tasks** discovered, 5 unrelated malformed notes skipped, no cache written, nothing changed. Intent was `unresolved` because nothing was planned for that instant — a valid answer.
 
 ## Next safe unit
 
-Finish Phase 1 live-source acceptance with a bounded, privacy-preserving review and proposed repair of the 5 mdbase-rejected frontmatter records. Do not silently skip them, broadly reorganize the vault, or deploy services. Phase 2 ActivityWatch work follows only after this gate is resolved or explicitly re-scoped.
+Phase 2: bounded ActivityWatch observations. ActivityWatch is not currently installed or running; the first unit is a scoped install/evaluation spec, not adapter code against guessed formats. Requires explicit approval.
 
 ## Target design, not implementation
 
@@ -66,7 +66,7 @@ The [foundation](docs/foundation/02_TARGET_ARCHITECTURE.md) defines TaskNotes/md
 
 ## Unresolved dependencies
 
-- Offline Phase 1 gates pass; live-source acceptance is blocked by 5 records rejected by mdbase. No current task is inferred from a partial source.
+- Phase 1 reads plans only; it does not yet observe activity, intervene, or measure outcomes.
 - Compatibility is pinned to tasknotes.task 0.3.0-rc.6 and ISO native daily-note filenames; unsupported variants and ambiguous DST/native block intervals remain conservative failures.
 - No ActivityWatch runtime was observed; a separately approved installation/canonical-query/browser/Android validation is required before observation-adapter acceptance.
 - Current phone configuration and live end-to-end transport remain unverified; the configured Syncthing peer was disconnected.

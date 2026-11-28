@@ -89,7 +89,73 @@ def test_real_source_overflow_and_malformed_record_fail_closed():
         (vault / "Tasks/two.md").write_text("---\ntitle: [broken\n---\n", encoding="utf-8")
         result = read(vault)
         assert result["complete"] is False, result
-        assert "collection_record_unreadable" in result["warnings"], result
+        assert "possible_task_unreadable" in result["warnings"], result
+
+
+def test_unrelated_malformed_notes_do_not_block_task_discovery():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = empty_vault(Path(temp) / "vault")
+        task(vault, "one")
+        other = vault / "Notes"
+        other.mkdir()
+        (other / "ordinary.md").write_text("---\ntitle: [bad\n---\nAn ordinary note about a task.\n", encoding="utf-8")
+        (other / "template.md").write_text("---\ndate: <% tp.date.now() %>\n---\nTemplate.\n", encoding="utf-8")
+        before = digest(vault)
+        result = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC")
+        assert result["planning_source"]["complete"], result
+        assert result["declared_intent"]["label"] == "one", result
+        assert digest(vault) == before
+
+
+def test_tagged_task_notes_outside_primary_folder_are_discovered():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = empty_vault(Path(temp) / "vault")
+        folder = vault / "Elsewhere"
+        folder.mkdir()
+        (folder / "frontmatter.md").write_text(
+            "---\nid: elsewhere-front\ntitle: Frontmatter task\nstatus: open\n"
+            "tags: [task]\nplanned: '2026-11-28T12:00:00Z'\nestimate: 30\n"
+            "dateCreated: '2026-11-20T10:00:00Z'\n---\n", encoding="utf-8")
+        (folder / "body.md").write_text(
+            "---\nid: elsewhere-body\ntitle: Body task\nstatus: open\n"
+            "planned: '2026-11-28T12:00:00Z'\nestimate: 30\n"
+            "dateCreated: '2026-11-20T10:00:00Z'\n---\n#task\n", encoding="utf-8")
+        result = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC")
+        assert result["planning_source"]["complete"], result
+        assert result["declared_intent"]["resolution_status"] == "ambiguous", result
+        assert {item["task_id"] for item in result["declared_intent"]["candidates"]} == {
+            "elsewhere-front", "elsewhere-body"
+        }, result
+
+
+def test_ambiguous_or_tagged_malformed_notes_remain_incomplete():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = empty_vault(Path(temp) / "vault")
+        task(vault, "one")
+        folder = vault / "Elsewhere"
+        folder.mkdir()
+        malformed = folder / "possible.md"
+        for raw in (
+            "---\ntags: [task\n---\n",
+            "---\ntags: [broken\n---\n#task\n",
+            "---\ntags: [\"\\\\u0074ask\"\n---\n",
+        ):
+            malformed.write_text(raw, encoding="utf-8")
+            result = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC")
+            assert result["planning_source"]["complete"] is False, result
+            assert result["declared_intent"]["resolution_status"] != "resolved", result
+
+
+def test_malformed_active_daily_note_remains_incomplete():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = empty_vault(Path(temp) / "vault")
+        task(vault, "one")
+        (vault / "Daily/2026-11-28.md").write_text(
+            "---\ntimeblocks: [broken\n---\n", encoding="utf-8"
+        )
+        result = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC")
+        assert result["planning_source"]["complete"] is False, result
+        assert result["declared_intent"]["resolution_status"] != "resolved", result
 
 
 def test_recovery_state_is_not_replayed_or_hidden():

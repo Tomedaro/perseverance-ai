@@ -1,0 +1,6 @@
+{
+  "taskIdentificationMethod": "tag",
+  "taskTag": "task",
+  "tasksFolder": "Tasks",
+  "excludedFolders": ""
+}
