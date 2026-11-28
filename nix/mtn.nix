@@ -21,7 +21,11 @@ buildNpmPackage rec {
   '';
 
   postInstall = ''
+    (cd "$out/lib/node_modules/mdbase-tasknotes/node_modules/@callumalpass/mdbase"
+      patch -p1 < ${./mdbase-readonly.patch}
+    )
     makeWrapper ${nodejs}/bin/node "$out/bin/perseverance-tasknotes-read" \
+      --set PERSEVERANCE_TASKNOTES_READ_ONLY 1 \
       --add-flags "$out/lib/node_modules/mdbase-tasknotes/dist/perseverance-read.js"
   '';
 

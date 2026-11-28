@@ -1,0 +1,50 @@
+--- a/dist/cache/async-store.js
++++ b/dist/cache/async-store.js
+@@ -78,6 +78,8 @@
+         this.deleteStmt = deleteStmt;
+     }
+     static async open(root, cacheFolder) {
++        if (process.env.PERSEVERANCE_TASKNOTES_READ_ONLY === "1")
++            return null;
+         try {
+             const cacheDir = path.join(root, cacheFolder);
+             await fs.promises.mkdir(cacheDir, { recursive: true });
+--- a/dist/operations/query-engine.js
++++ b/dist/operations/query-engine.js
+@@ -35,8 +35,11 @@
+     let results = [];
+     for (const relativePath of files) {
+         const readResult = fileCache.get(relativePath);
+-        if (!readResult || readResult.error)
++        if (!readResult || readResult.error) {
++            if (process.env.PERSEVERANCE_TASKNOTES_READ_ONLY === "1")
++                throw new Error("Unable to read a collection record");
+             continue;
++        }
+         const fileTypes = readResult.types ?? [];
+         if (input.types && input.types.length > 0) {
+             const hasMatchingType = input.types.some((t) => fileTypes.includes(t.toLowerCase()));
+--- a/dist/operations/collection-scanner.js
++++ b/dist/operations/collection-scanner.js
+@@ -113,7 +113,9 @@
+             const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+             return entries.sort((left, right) => left.name.localeCompare(right.name));
+         }
+-        catch {
++        catch (error) {
++            if (process.env.PERSEVERANCE_TASKNOTES_READ_ONLY === "1")
++                throw error;
+             return [];
+         }
+     }
+@@ -125,7 +127,9 @@
+             await fs.promises.access(path.join(directory, "mdbase.yaml"));
+             return true;
+         }
+-        catch {
++        catch (error) {
++            if (process.env.PERSEVERANCE_TASKNOTES_READ_ONLY === "1" && !["ENOENT", "ENOTDIR"].includes(error.code))
++                throw error;
+             return false;
+         }
+     }
