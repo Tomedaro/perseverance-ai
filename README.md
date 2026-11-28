@@ -51,6 +51,11 @@ The lockfile pins Python, pytest, Hypothesis, and verification tools. The aggreg
 Use `nix develop` for an interactive shell; see [development](DEVELOPMENT.md) for narrower checks and limitations.
 NixOS remains a separate deployment consumer. No host rebuild helper or product-service activation is part of this developer workflow.
 
+## Read-only declared intent
+
+Phase 1 adds a pinned TaskNotes/mdbase planning reader into the existing Current Situation projection. See [usage and safety boundaries](docs/tasknotes-intent.md) and [acceptance evidence](changes/0003-declared-intent/EVIDENCE.md).
+Unscheduled/due-only/date-only records do not become current-now intent; overlapping commitments remain ambiguous. The interface reads an explicit vault under an enforced read-only/no-network boundary and never starts a service or changes tasks.
+
 ## Implementation references
 
 [PROTOCOLS.md](PROTOCOLS.md), [SAFETY_MODEL.md](SAFETY_MODEL.md), [MODULES.md](MODULES.md), and [docs/SCHEMA_REGISTRY.md](docs/SCHEMA_REGISTRY.md) describe inherited contracts and implementation boundaries. Code and tests establish behavior; historical verification does not certify the current installation.
@@ -60,6 +65,6 @@ NixOS remains a separate deployment consumer. No host rebuild helper or product-
 ## Next work
 
 The [read-only inventory](changes/0001-rebaseline/EVIDENCE.md) records TaskNotes/mdbase, ActivityWatch, phone, and deployment prerequisites.
-[Standalone portability](changes/0002-standalone-portability/SPEC.md) changes developer tooling only. Adapter implementation and deployment require separate scopes.
+[Standalone portability](changes/0002-standalone-portability/SPEC.md) provides the development baseline; [Phase 1](changes/0003-declared-intent/SPEC.md) covers the read-only intent adapter. ActivityWatch observation, Outcome, phone/UI acceptance, and deployment remain separately scoped phases.
 
 The upstream MIT notice is retained in [LICENSE](LICENSE).

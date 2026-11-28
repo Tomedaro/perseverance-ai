@@ -48,3 +48,40 @@
              return false;
          }
      }
+--- a/dist/operations/canonical-query.js
++++ b/dist/operations/canonical-query.js
+@@ -52,8 +52,11 @@
+     const diagnostics = [];
+     for (const path of files) {
+         const read = fileCache.get(path);
+-        if (!read || read.error)
++        if (!read || read.error) {
++            if (process.env.PERSEVERANCE_TASKNOTES_READ_ONLY === "1")
++                throw new Error("Unable to read a collection record");
+             continue;
++        }
+         const resolution = deps.resolveView(read, path);
+         if (resolution.kind === "not_view")
+             continue;
+@@ -308,8 +311,11 @@
+     const candidates = [];
+     for (const relativePath of files) {
+         const readResult = fileCache.get(relativePath);
+-        if (!readResult || readResult.error)
++        if (!readResult || readResult.error) {
++            if (process.env.PERSEVERANCE_TASKNOTES_READ_ONLY === "1")
++                throw new Error("Unable to read a collection record");
+             continue;
++        }
+         const types = readResult.types ?? [];
+         if (input.types && !input.types.some((type) => types.includes(type.toLowerCase())))
+             continue;
+@@ -801,6 +807,8 @@
+     const cache = new Map();
+     for (const file of files) {
+         const result = await read(file);
++        if (result.error && process.env.PERSEVERANCE_TASKNOTES_READ_ONLY === "1")
++            throw new Error("Unable to read a collection record");
+         if (!result.error)
+             cache.set(file, result);
+     }

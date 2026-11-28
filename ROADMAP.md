@@ -20,7 +20,7 @@ Read-only inventory may finish with explicit portability/external blockers. Reso
 
 | Phase | Goal | Gate reference |
 | --- | --- | --- |
-| 1 | Read-only TaskNotes/mdbase Declared Intent adapter | Foundation 05, Phase 1 |
+| 1 | Declared Intent adapter implemented; offline acceptance passed, **live source blocked by 5 rejected frontmatter records** | [Change 0003](changes/0003-declared-intent/SPEC.md), [evidence](changes/0003-declared-intent/EVIDENCE.md) |
 | 2 | Bounded canonical ActivityWatch observations | Foundation 05, Phase 2 |
 | 3 | Deterministic Outcome projection | Foundation 05, Phase 3 |
 | 4 | Deterministic closed loop, receptivity, resume capsule, resource preparation | Foundation 05, Phase 4 |

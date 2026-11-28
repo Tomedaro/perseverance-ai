@@ -40,6 +40,8 @@ tests=(
   tests/agent_context_smoke.py
   tests/agent_context_hub_smoke.py
   tests/current_situation_smoke.py
+  tests/tasknotes_intent_smoke.py
+  tests/tasknotes_reader_smoke.py
   tests/interaction_lifecycle_smoke.py
   tests/interaction_surface_smoke.py
   tests/interaction_projection_smoke.py

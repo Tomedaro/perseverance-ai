@@ -24,8 +24,8 @@ From this checkout on Linux:
 nix develop -c bash dev/check.sh
 ```
 
-`flake.lock` fixes nixpkgs and the Python/pytest/Hypothesis/tool closure. Initial Nix realization can download dependencies; the tests themselves run without external network access.
-The aggregate gate uses bubblewrap to mount this checkout read-only, hide the personal home and runtime sockets, and provide disposable temporary/XDG state. It runs all 35 broad smoke scripts, task-initiation fast/full, manifest-backed public acceptance, generated state-machine coverage, and documentation/patch gates. Namespace support is required; isolation failure is a failure, not a reason to silently run against personal state.
+`flake.lock` fixes nixpkgs and the Python/pytest/Hypothesis/tool closure. The repository's pinned mtn package adds the same upstream mdbase/model implementation used by Phase 1; timezone data is included. Initial Nix realization can download dependencies; the tests themselves run without external network access.
+The aggregate gate uses bubblewrap to mount this checkout read-only, hide the personal home and runtime sockets, and provide disposable temporary/XDG state. It retains the original 35 broad smoke scripts and adds two Phase 1 suites, plus task-initiation fast/full, manifest-backed public acceptance, generated state-machine coverage, and documentation/patch gates. Namespace support is required; isolation failure is a failure, not a reason to silently run against personal state.
 
 For interactive development, run `nix develop`. Narrower existing entry points are:
 
@@ -42,6 +42,8 @@ Compile/cache output belongs in temporary state, not source. The full public acc
 Live diagnostics and operator helpers remain explicit tools and are not part of offline acceptance. Host rebuilding belongs to the separate NixOS consumer; no standalone rebuild helper is provided.
 
 See [change 0002](changes/0002-standalone-portability/SPEC.md) for scope and its [evidence](changes/0002-standalone-portability/EVIDENCE.md) for observed results. The earlier [documentation-adoption check](changes/0000-foundation-adoption/EVIDENCE.md) and [inventory](changes/0001-rebaseline/EVIDENCE.md) remain historical evidence, not current test certifications.
+
+For the explicit read-only planning interface and its independent vault mount boundary, see [TaskNotes declared intent](docs/tasknotes-intent.md). Its [Phase 1 evidence](changes/0003-declared-intent/EVIDENCE.md) is separate from historical portability acceptance; synthetic fixture reads are part of the offline gate, while any real-vault summary probe is an explicit operator action.
 
 ## Runtime and protocol boundaries
 

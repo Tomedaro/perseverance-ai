@@ -27,6 +27,7 @@ exec bwrap \
   --setenv XDG_RUNTIME_DIR /tmp/runtime \
   --setenv PYTHONDONTWRITEBYTECODE 1 \
   --setenv PYTHONUTF8 1 \
+  --setenv PYTHONTZPATH "" \
   --setenv GIT_OPTIONAL_LOCKS 0 \
   --setenv GIT_CONFIG_NOSYSTEM 1 \
   --setenv GIT_CONFIG_GLOBAL /dev/null \

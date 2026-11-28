@@ -22,14 +22,14 @@ _ANKI_EVENTS = {"opened_ankidroid", "closed_ankidroid"}
 
 @dataclass(frozen=True)
 class CurrentSituationPolicy:
-    version: str = "m4a1-current-situation-2"
+    version: str = "m4a1-current-situation-3"
     max_active_session_age_seconds: int = 86400
     desktop_freshness_seconds: int = 180
     phone_freshness_seconds: int = 900
     anki_state_freshness_seconds: int = 7200
     phone_lookback_seconds: int = 86400
     max_future_skew_seconds: int = 300
-    max_plan_candidates: int = 16
+    max_plan_candidates: int = 256
     max_phone_events: int = 256
     max_json_bytes: int = 64 * 1024
     max_phone_log_bytes: int = 512 * 1024
@@ -125,100 +125,135 @@ def project_intent(
 ) -> tuple[dict[str, Any], list[str]]:
     warnings: list[str] = []
 
+    session_result = None
+    started = None
     if isinstance(active_session, Mapping):
         session_id = _text(active_session.get("session_id"), 160)
         task = _text(active_session.get("task"))
-        if (
-            _text(active_session.get("status"), 40).lower() == "active"
-            and session_id
-            and task
-        ):
+        if _text(active_session.get("status"), 40).lower() == "active" and session_id and task:
             started = _time(active_session.get("started_at"))
             planned_end = _time(active_session.get("planned_end_at"))
             freshness = "fresh"
             if started is None:
                 freshness = "unknown"
                 warnings.append("active_session_missing_or_invalid_start")
-            elif started > as_of_epoch + policy.max_future_skew_seconds:
+            elif started > as_of_epoch:
                 freshness = "unknown"
                 warnings.append("active_session_start_exceeds_future_skew")
             elif as_of_epoch - started > policy.max_active_session_age_seconds:
                 freshness = "stale"
                 warnings.append("active_session_age_exceeds_policy")
-            if planned_end is not None and as_of_epoch > planned_end:
+            if active_session.get("planned_end_at") is not None and (
+                planned_end is None or (started is not None and planned_end <= started)
+            ):
+                freshness = "unknown"
+                warnings.append("active_session_invalid_end")
+            elif planned_end is not None and as_of_epoch > planned_end:
                 freshness = "stale"
                 warnings.append("active_session_past_planned_end")
-            return {
+            session_result = {
                 "resolution_status": "resolved",
                 "freshness": freshness,
                 "source": "active_session",
                 "label": task,
                 "mode": _text(active_session.get("mode"), 80).lower(),
                 "session_id": session_id,
+                "task_id": _text(active_session.get("task_id"), 500),
                 "confidence": "explicit",
                 "valid_from_epoch": started,
                 "valid_until_epoch": planned_end,
                 "candidates": [],
-            }, warnings
-
-    if not isinstance(plan_candidates, Sequence) or isinstance(plan_candidates, (str, bytes)):
-        return _unresolved_intent(), warnings
-
-    values = list(plan_candidates)
-    if len(values) > policy.max_plan_candidates:
-        values = values[: policy.max_plan_candidates]
-        warnings.append("plan_candidates_truncated")
+            }
 
     active: list[dict[str, Any]] = []
-    for candidate in values:
-        if not isinstance(candidate, Mapping):
-            continue
-        label = _text(candidate.get("label") or candidate.get("task") or candidate.get("text"))
-        start = _epoch(candidate.get("valid_from_epoch"))
-        end = _epoch(candidate.get("valid_until_epoch"))
-        if not label or start is None or end is None:
-            if label and candidate.get("scheduled"):
-                warnings.append("plan_candidate_without_explicit_interval_ignored")
-            continue
-        if end <= start:
-            warnings.append("plan_candidate_invalid_interval")
-            continue
-        if start <= as_of_epoch < end:
-            active.append({
-                "label": label,
-                "mode": _text(candidate.get("mode"), 80).lower(),
-                "source": _text(candidate.get("source"), 80) or "normalized_plan",
-                "valid_from_epoch": start,
-                "valid_until_epoch": end,
-            })
+    plans_incomplete = False
+    if isinstance(plan_candidates, Sequence) and not isinstance(plan_candidates, (str, bytes)):
+        if len(plan_candidates) > policy.max_plan_candidates:
+            warnings.append("plan_candidates_truncated")
+            plans_incomplete = True
+        else:
+            for candidate in plan_candidates:
+                if not isinstance(candidate, Mapping):
+                    warnings.append("plan_candidate_invalid")
+                    plans_incomplete = True
+                    active = []
+                    break
+                label = _text(candidate.get("label") or candidate.get("task") or candidate.get("text"))
+                start = _epoch(candidate.get("valid_from_epoch"))
+                end = _epoch(candidate.get("valid_until_epoch"))
+                if not label or start is None or end is None:
+                    if label and candidate.get("scheduled"):
+                        warnings.append("plan_candidate_without_explicit_interval_ignored")
+                    continue
+                if end <= start:
+                    warnings.append("plan_candidate_invalid_interval")
+                    continue
+                if start <= as_of_epoch < end:
+                    active.append({
+                        "label": label,
+                        "mode": _text(candidate.get("mode"), 80).lower(),
+                        "source": _text(candidate.get("source"), 80) or "normalized_plan",
+                        "identity": _text(candidate.get("identity"), 500),
+                        "task_id": _text(candidate.get("task_id"), 500),
+                        "valid_from_epoch": start,
+                        "valid_until_epoch": end,
+                        "declared_at_epoch": _epoch(candidate.get("declared_at_epoch")),
+                    })
 
     active.sort(key=lambda item: (
-        item["valid_from_epoch"], item["valid_until_epoch"], item["label"], item["source"]
+        item["valid_from_epoch"], item["valid_until_epoch"], item["label"],
+        item["source"], item["identity"]
     ))
-    if not active:
-        return _unresolved_intent(), warnings
-    if len(active) > 1:
+    if session_result and session_result["freshness"] == "fresh":
+        conflicts = [
+            item for item in active
+            if not (session_result["task_id"] and item["task_id"] == session_result["task_id"])
+            and (item["declared_at_epoch"] is None or item["declared_at_epoch"] > started)
+        ]
+        if not conflicts:
+            return session_result, warnings
         result = _unresolved_intent()
         result.update({
-            "resolution_status": "ambiguous",
-            "freshness": "fresh",
-            "source": "normalized_plan",
-            "confidence": "derived",
+            "resolution_status": "ambiguous", "freshness": "fresh",
+            "source": "active_session_and_plan", "confidence": "unknown",
+            "candidates": [session_result, *conflicts],
+        })
+        return result, warnings
+
+    # A task represented by both a calendar occurrence and a timeblock is one
+    # commitment. Keep every representation as provenance.
+    groups: list[list[dict[str, Any]]] = []
+    by_task: dict[str, list[dict[str, Any]]] = {}
+    for item in active:
+        task_id = item["task_id"]
+        if task_id and task_id in by_task:
+            by_task[task_id].append(item)
+        else:
+            group = [item]
+            groups.append(group)
+            if task_id:
+                by_task[task_id] = group
+    if not groups:
+        return (session_result if session_result and not plans_incomplete else _unresolved_intent()), warnings
+    if len(groups) > 1:
+        result = _unresolved_intent()
+        result.update({
+            "resolution_status": "ambiguous", "freshness": "fresh",
+            "source": "normalized_plan", "confidence": "derived",
             "candidates": active,
         })
         return result, warnings
 
-    selected = active[0]
+    selected = groups[0][0]
     result = _unresolved_intent()
     result.update({
-        "resolution_status": "resolved",
-        "freshness": "fresh",
-        "source": "normalized_plan",
-        "label": selected["label"],
-        "mode": selected["mode"],
-        "confidence": "derived",
+        "resolution_status": "resolved", "freshness": "fresh",
+        "source": "normalized_plan", "label": selected["label"],
+        "mode": selected["mode"], "confidence": "derived",
+        "identity": selected["identity"], "task_id": selected["task_id"],
         "valid_from_epoch": selected["valid_from_epoch"],
         "valid_until_epoch": selected["valid_until_epoch"],
+        "candidates": groups[0],
     })
     return result, warnings
 

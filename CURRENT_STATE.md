@@ -19,9 +19,9 @@ Baseline at inventory start: branch `refactor/task-initiation-boundaries`, clean
 
 - The repository now owns `flake.nix`/`flake.lock`, pinned to nixpkgs `f9a75f41be3a74eab55d3a7679d34ad6cc0da977`. Its realized developer environment reports Python **3.14.8**, pytest **9.1.1**, Hypothesis **6.168.1**, and bubblewrap **0.12.0**.
 - Run `nix develop -c bash dev/check.sh` for the complete isolated offline gate. Source is read-only, personal home/runtime state is hidden, networking is disabled, and fixtures use temporary state.
-- Broad smoke retains **35** scripts. Task-initiation fast retains **19** compile checks and **8** scripts; full adds kernel/acceptance/integrity, public quality/manifest acceptance, generated state-machine coverage, and documentation/patch checks.
+- The broad suite now has **37** scripts (the original 35 plus two Phase 1 suites). Task-initiation fast retains **19** compile checks and **8** scripts; full adds kernel/acceptance/integrity, public quality/manifest acceptance, generated state-machine coverage, and documentation/patch checks.
 - Developer runners and affected test paths now resolve from the standalone root and use the selected Python instead of floating Nix invocations. The obsolete host-rebuild helper is retired.
-- Complete aggregate acceptance **passed on x86_64 Linux**: 116 Python sources compiled, all 35 broad smoke scripts, full task-initiation/public/generated coverage, and documentation/patch gates. See [change 0002 evidence](changes/0002-standalone-portability/EVIDENCE.md) for exact commands and limits. This is offline acceptance, not live deployment proof.
+- Current aggregate acceptance **passed on x86_64 Linux**: 121 Python sources compiled, all 37 broad smoke scripts, full task-initiation/public/generated coverage, and doc/patch gates. [Phase 1 evidence](changes/0003-declared-intent/EVIDENCE.md) records the latest run; [change 0002](changes/0002-standalone-portability/EVIDENCE.md) retains earlier portability results.
 
 ### Planning source metadata
 
@@ -29,7 +29,7 @@ Baseline at inventory start: branch `refactor/task-initiation-boundaries`, clean
 - TaskNotes settings enable mdbase/Bases and leave API/MCP disabled. Configured tasks live in `TaskNotes/Tasks`.
 - Vault `mdbase.yaml` declares **spec_version 0.3.0**. `_mdbase/types/task.md` is version **5**, implementing **tasknotes.task 0.3.0-rc.6**, whose contract file exists.
 - The inspected schema permits both date and date-time strings for `due` and `scheduled`; time entries have date-time start/end fields. These are schema facts, not current-now intent or sampled CLI results.
-- `mtn` is not on PATH. Actual CLI JSON, timeblock/recurrence shapes, complete data migration status, and pinned CLI compatibility remain unverified. No task bodies were exported or migration rerun.
+- `mtn` was absent from the ordinary PATH at inventory time. The developer environment now provides pinned **0.2.0-rc.3** and an upstream-backed read-only companion. Synthetic tests establish calendar/timeblock/recurrence/DST behavior; no live migration was rerun or private task bodies exported.
 
 ### Observation and service metadata
 
@@ -46,9 +46,19 @@ Baseline at inventory start: branch `refactor/task-initiation-boundaries`, clean
 - Repository candidate **1.1.2-observable** declares historical Tasker **6.7.6-beta** core-live acceptance but no verified export round trip. The synchronized legacy v3 export header instead says **6.6.20**; neither establishes the installed phone project.
 - `adb` is available, but no existing server/listener was observed. It was not started. Current on-device Tasker/Android ActivityWatch state and reconnect/reboot behavior remain unknown.
 
+## Phase 1 — implemented; live-source gate blocked
+
+The [read-only intent interface](docs/tasknotes-intent.md) normalizes pinned upstream task/calendar and native daily-timeblock evidence into Current Situation. It preserves overlaps/uncertainty, deduplicates same-task representations, and respects fresh-session versus newer-plan declarations. Date-only/due-only/unscheduled records do not become current-now intent.
+
+Full isolated regression acceptance passed, including 10 actual collector/CLI tests and 5 grouped pure normalization tests. The reader enforces a read-only/no-network vault boundary, disables persistent upstream cache, refuses recovery journals, propagates incomplete reads, and bounds runtime/output.
+
+The live summary probe in the explicit system timezone **Europe/Paris** returned incomplete/unresolved rather than guessing. A canonical upstream scan found **957** records and **5 invalid_frontmatter results outside the task-folder path**. Those records cannot safely be assumed unrelated to tasks until their declarations can be parsed. Source files, caches, plugin settings, and services were not changed.
+
+This is not a completed live Phase 1 gate or permission to start Phase 2. See [precise evidence and limitations](changes/0003-declared-intent/EVIDENCE.md).
+
 ## Next safe unit
 
-Review [standalone portability evidence](changes/0002-standalone-portability/EVIDENCE.md), then specify TaskNotes/mtn read-only adapter readiness against the verified v5/mdbase metadata and actual pinned CLI outputs. ActivityWatch/phone/deployment prerequisites remain separate. No automatic phase advancement or aggregate AI service activation is authorized by the completed tooling unit.
+Finish Phase 1 live-source acceptance with a bounded, privacy-preserving review and proposed repair of the 5 mdbase-rejected frontmatter records. Do not silently skip them, broadly reorganize the vault, or deploy services. Phase 2 ActivityWatch work follows only after this gate is resolved or explicitly re-scoped.
 
 ## Target design, not implementation
 
@@ -56,8 +66,8 @@ The [foundation](docs/foundation/02_TARGET_ARCHITECTURE.md) defines TaskNotes/md
 
 ## Unresolved dependencies
 
-- Offline gates pass, but live TaskNotes/ActivityWatch/phone flows and pinned service deployment are not certified by that result.
-- TaskNotes/mdbase schema presence is verified, but `mtn` output compatibility and timeblock/recurrence/DST fixtures are not.
+- Offline Phase 1 gates pass; live-source acceptance is blocked by 5 records rejected by mdbase. No current task is inferred from a partial source.
+- Compatibility is pinned to tasknotes.task 0.3.0-rc.6 and ISO native daily-note filenames; unsupported variants and ambiguous DST/native block intervals remain conservative failures.
 - No ActivityWatch runtime was observed; a separately approved installation/canonical-query/browser/Android validation is required before observation-adapter acceptance.
 - Current phone configuration and live end-to-end transport remain unverified; the configured Syncthing peer was disconnected.
 - Pinned NixOS consumption still needs standalone package/tests, explicit service/path selection, activation acceptance, and state-compatible rollback.

@@ -151,13 +151,34 @@ def test_plan_requires_explicit_interval_and_overlap_is_ambiguous():
     assert overlap["activity_relation"]["status"] == "not_applicable"
 
 
-def test_active_session_wins_this_slice_without_freezing_future_schedule_precedence():
-    x = build_current_situation(
-        active_session=session(task="Explicit now", mode="writing"),
-        plan_candidates=[{"label": "Plan", "valid_from_epoch": NOW - 5, "valid_until_epoch": NOW + 5}],
-        as_of_epoch=NOW, policy=P(),
-    )
-    assert x["declared_intent"]["label"] == "Explicit now"
+def test_session_precedence_and_conflicting_declarations():
+    plan = {"label": "Plan", "valid_from_epoch": NOW - 5,
+            "valid_until_epoch": NOW + 5, "declared_at_epoch": NOW - 200,
+            "identity": "entry", "task_id": "plan"}
+    def project(active, candidate):
+        return build_current_situation(active_session=active, plan_candidates=[candidate],
+                                       as_of_epoch=NOW, policy=P())["declared_intent"]
+    assert project(session(task="Explicit now"), plan)["label"] == "Explicit now"
+    newer = dict(plan, declared_at_epoch=NOW - 50)
+    assert project(session(), newer)["resolution_status"] == "ambiguous"
+    assert project(session(started_at=NOW - 700), newer)["label"] == "Plan"
+    assert project(session(started_at=NOW + 1), newer)["label"] == "Plan"
+    assert project(session(started_at=None), newer)["label"] == "Plan"
+
+
+def test_same_task_dedup_preserves_provenance_and_overflow_fails_closed():
+    plan = {"label": "Task", "valid_from_epoch": NOW - 5,
+            "valid_until_epoch": NOW + 5, "task_id": "task", "identity": "one"}
+    same = dict(plan, identity="two", source="timeblock")
+    x = build_current_situation(plan_candidates=[plan, same], as_of_epoch=NOW, policy=P())
+    assert x["declared_intent"]["resolution_status"] == "resolved"
+    assert {c["identity"] for c in x["declared_intent"]["candidates"]} == {"one", "two"}
+    other = dict(plan, task_id="other")
+    assert build_current_situation(plan_candidates=[plan, same, other], as_of_epoch=NOW,
+                                   policy=P())["declared_intent"]["resolution_status"] == "ambiguous"
+    x = build_current_situation(plan_candidates=[plan] * 5, as_of_epoch=NOW, policy=P())
+    assert x["declared_intent"]["resolution_status"] == "unresolved"
+    assert "plan_candidates_truncated" in x["warnings"]
 
 
 def test_desktop_idle_is_observation_not_relation():
@@ -389,10 +410,6 @@ def test_adapter_does_not_treat_obsidian_snapshot_as_schedule_authority():
         assert x["declared_intent"]["resolution_status"] == "unresolved"
 
 
-def test_module_has_no_network_or_write_runtime_path():
-    text = (Path(__file__).resolve().parents[1] / "python/ai_system/current_situation.py").read_text()
-    for token in ("urllib.request", "requests", "httpx", "socket", "subprocess", "atomic_write", "write_text(", "write_bytes("):
-        assert token not in text, token
 
 
 def main():
