@@ -1,0 +1,431 @@
+"""Planning v0: goals conversation and daily planning through a proposal-only model.
+
+The model sees a bounded context packet and returns a structured proposal: a
+reply, an optional replacement goals note, and candidate tasks. Deterministic
+code validates every proposal; nothing reaches the vault until the user accepts
+it, and then only through create-only task files and a hash-guarded goals note.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any, Protocol
+
+GOALS_NOTE = "Perseverance/Goals.md"
+DEFAULT_TASKS_FOLDER = "TaskNotes/Tasks"
+MAX_GOALS_BYTES = 32 * 1024
+MAX_TASKS_PER_PROPOSAL = 12
+MAX_HORIZON_DAYS = 14
+PRIORITIES = ("none", "low", "normal", "high")
+MODES = ("intake", "morning", "evening", "chat")
+
+PROPOSAL_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["reply", "goals_note", "tasks"],
+    "properties": {
+        "reply": {"type": "string"},
+        "goals_note": {"type": ["string", "null"]},
+        "tasks": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["title", "scheduled", "time_estimate_minutes", "priority",
+                             "project", "why"],
+                "properties": {
+                    "title": {"type": "string"},
+                    "scheduled": {"type": ["string", "null"]},
+                    "time_estimate_minutes": {"type": ["integer", "null"]},
+                    "priority": {"type": "string", "enum": list(PRIORITIES)},
+                    "project": {"type": ["string", "null"]},
+                    "why": {"type": "string"},
+                },
+            },
+        },
+    },
+}
+
+INSTRUCTIONS = """You are the planning partner inside Perseverance AI, a local-first assistant that helps one
+person turn self-endorsed long-term goals into realistic plans and everyday action.
+
+Authority:
+- The user's goals are authoritative. You propose; the user decides. Never present a proposal as decided.
+- Never silently change priorities. Surface conflicts and trade-offs instead and let the user choose.
+- Your output is only a proposal. Code validates it and the user accepts or rejects each part.
+
+Style:
+- Reply in the language the user writes in. Be warm, brief and concrete; no lectures, no guilt.
+- Ask at most two questions per turn. Prefer one good question over a form.
+- Do not invent facts about the user's life, deadlines or availability. Ask when it matters.
+
+Planning rules:
+- Light goal hierarchy: life directions -> goals -> projects -> next actions. Links only where useful.
+- A day holds few real commitments: usually 1-3 meaningful timed blocks plus small tasks. Leave slack.
+- Next actions must be concrete and startable in under two minutes of setup ("open draft X and write the
+  intro paragraph", not "work on thesis").
+- Distinguish backlog (no date), date-only (sometime that day) and timed commitments (YYYY-MM-DDTHH:MM local).
+  Only time things the user actually wants to protect.
+- Missed plans are information, not failure. Propose repair (shrink, reschedule, split, park, drop) and say why.
+- Repeated non-progress may mean the goal or plan needs review; it is allowed to ask whether a goal is still wanted.
+
+Output fields:
+- reply: what you say to the user now.
+- goals_note: null unless you are proposing a full replacement of the goals note (Markdown). Propose it only
+  once goals are clear enough, and keep everything the user said that still holds. Never include "#task".
+- tasks: proposed new tasks (empty list when none). Do not re-propose tasks that already exist in the context.
+  Never propose more than {max_tasks}. scheduled is null, YYYY-MM-DD, or YYYY-MM-DDTHH:MM in the user's local
+  time and within {horizon} days. project is a short project name or null. why is one short sentence linking
+  the task to a goal.
+
+Activity observations are coarse (app/browser availability, active vs idle). Use them only as context and say
+so when you rely on them. Never ask for or speculate about browsing content.
+"""
+
+MODE_GUIDANCE = {
+    "intake": "There is no goals note yet. Start the goals conversation: understand what matters to the user over "
+              "the next months and years, constraints, deadlines, and typical weekly availability. Once enough is "
+              "clear (usually after a few turns), propose the goals note and a small first set of tasks.",
+    "morning": "Morning planning. Using the goals, open tasks and yesterday's results, propose a realistic plan for "
+               "today and ask what to adjust. Check available time and energy if unknown.",
+    "evening": "Evening check-in. Briefly review what was planned for today against task status. Ask what helped "
+               "or got in the way, then propose small repairs or tomorrow's first step.",
+    "chat": "Open conversation. Help with whatever the user brings up: re-planning, a stuck task, or goal review.",
+}
+
+
+class PlanningUnavailable(RuntimeError):
+    """The model could not produce a proposal; ``code`` is safe to show and log."""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(code if not detail else f"{code}: {detail}")
+        self.code = code
+        self.detail = detail
+
+
+class PlanningModel(Protocol):
+    def propose(self, prompt: str) -> dict[str, Any]: ...
+
+
+@dataclass(frozen=True)
+class CodexModel:
+    """Proposal-only call through the user's Codex CLI (ChatGPT login).
+
+    Runs ``codex exec`` inside bubblewrap with only the Codex home and an empty
+    working directory visible: the model cannot read the vault, home, or repo,
+    and any tool use it attempts is read-only inside that empty sandbox.
+    """
+
+    codex: str
+    bwrap: str
+    codex_home: Path = Path.home() / ".codex"
+    model: str | None = None
+    reasoning_effort: str = "medium"
+    timeout_seconds: int = 300
+
+    @classmethod
+    def from_path(cls, **kw: Any) -> CodexModel:
+        codex = os.environ.get("PERSEVERANCE_CODEX") or shutil.which("codex")
+        bwrap = shutil.which("bwrap")
+        if not codex or not bwrap:
+            raise PlanningUnavailable("model_tool_missing", "codex and bwrap must be on PATH")
+        return cls(codex=str(Path(codex).resolve()), bwrap=str(Path(bwrap).resolve()), **kw)
+
+    def argv(self, work: Path) -> list[str]:
+        # Mount order matters: an executable outside /nix (tests) is bound after the tmpfs layers.
+        extra = [] if self.codex.startswith("/nix/") else ["--ro-bind", self.codex, self.codex]
+        command = [self.codex, "exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check",
+                   "-s", "read-only", "-c", f'model_reasoning_effort="{self.reasoning_effort}"',
+                   "--output-schema", "/work/schema.json", "-o", "/work/out.json"]
+        if self.model:
+            command += ["-m", self.model]
+        return [self.bwrap, "--die-with-parent", "--unshare-pid", "--new-session",
+                "--ro-bind", "/nix", "/nix", "--ro-bind", "/etc", "/etc",
+                "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/home", *extra,
+                "--bind", str(self.codex_home), "/home/user/.codex", "--bind", str(work), "/work",
+                "--clearenv", "--setenv", "PATH", os.environ.get("PATH", "/usr/bin"),
+                "--setenv", "HOME", "/home/user", "--setenv", "CODEX_HOME", "/home/user/.codex",
+                "--setenv", "LANG", "C.UTF-8", "--chdir", "/work", *command, "-"]
+
+    def propose(self, prompt: str) -> dict[str, Any]:
+        if not self.codex_home.is_dir():
+            raise PlanningUnavailable("model_not_logged_in", "no Codex home; run `codex login`")
+        with tempfile.TemporaryDirectory(prefix="perseverance-plan-") as tmp:
+            work = Path(tmp)
+            (work / "schema.json").write_text(json.dumps(PROPOSAL_SCHEMA), encoding="utf-8")
+            try:
+                done = subprocess.run(self.argv(work), input=prompt.encode("utf-8"), capture_output=True,
+                                      timeout=self.timeout_seconds, check=False)
+            except subprocess.TimeoutExpired as error:
+                raise PlanningUnavailable("model_timeout") from error
+            log = (done.stdout + done.stderr).decode("utf-8", "replace")
+            out = work / "out.json"
+            if done.returncode != 0 or not out.is_file():
+                raise PlanningUnavailable(*_classify_failure(log))
+            try:
+                return json.loads(out.read_text(encoding="utf-8"))
+            except (ValueError, UnicodeDecodeError) as error:
+                raise PlanningUnavailable("model_invalid_output") from error
+
+
+def _classify_failure(log: str) -> tuple[str, str]:
+    limit = re.search(r"usage limit.*?(try again at [^.\n]+)", log, re.I | re.S)
+    if limit:
+        return "model_usage_limit", limit.group(1).strip()
+    if re.search(r"not logged in|login|401|unauthori[sz]ed", log, re.I):
+        return "model_not_logged_in", "run `codex login`"
+    if re.search(r"network|connect|dns|timed? ?out", log, re.I):
+        return "model_network_error", ""
+    return "model_failed", ""
+
+
+# --- Validation (deterministic gate) -------------------------------------------------
+
+_TITLE_BAD = re.compile(r"[\\/:*?\"<>|#\[\]^\x00-\x1f]")
+_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_TIMED = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")
+
+
+@dataclass
+class TaskProposal:
+    title: str
+    scheduled: str | None
+    time_estimate: int | None
+    priority: str
+    project: str | None
+    why: str
+
+
+@dataclass
+class Proposal:
+    reply: str
+    goals_note: str | None
+    tasks: list[TaskProposal] = field(default_factory=list)
+    rejected: list[str] = field(default_factory=list)
+
+
+def validate_proposal(raw: Any, *, today: date, existing_titles: set[str]) -> Proposal:
+    if not isinstance(raw, dict) or not isinstance(raw.get("reply"), str):
+        raise PlanningUnavailable("model_invalid_output")
+    proposal = Proposal(reply=raw["reply"].strip()[:8000], goals_note=None)
+    note = raw.get("goals_note")
+    if isinstance(note, str) and note.strip():
+        if len(note.encode("utf-8")) > MAX_GOALS_BYTES:
+            proposal.rejected.append("goals note too large")
+        elif re.search(r"#task\b", note, re.I):
+            proposal.rejected.append("goals note contains a #task tag")
+        else:
+            proposal.goals_note = note.rstrip() + "\n"
+    tasks = raw.get("tasks")
+    if not isinstance(tasks, list):
+        tasks = []
+    seen = {t.casefold() for t in existing_titles}
+    for item in tasks:
+        if len(proposal.tasks) >= MAX_TASKS_PER_PROPOSAL:
+            proposal.rejected.append("too many tasks; extra ignored")
+            break
+        problem, task = _validate_task(item, today=today)
+        if task is not None and task.title.casefold() in seen:
+            problem, task = f"duplicate task: {task.title}", None
+        if task is None:
+            proposal.rejected.append(problem)
+            continue
+        seen.add(task.title.casefold())
+        proposal.tasks.append(task)
+    return proposal
+
+
+def _validate_task(item: Any, *, today: date) -> tuple[str, TaskProposal | None]:
+    if not isinstance(item, dict):
+        return "invalid task", None
+    title = item.get("title")
+    if not isinstance(title, str) or not (1 <= len(title.strip()) <= 120):
+        return "task title missing or too long", None
+    title = " ".join(title.split())
+    if _TITLE_BAD.search(title) or title.startswith(".") or title.endswith("."):
+        return f"task title has unsupported characters: {title}", None
+    scheduled = item.get("scheduled")
+    if scheduled is not None:
+        if not isinstance(scheduled, str) or not (_DAY.match(scheduled) or _TIMED.match(scheduled)):
+            return f"invalid schedule for {title}", None
+        try:
+            when = datetime.fromisoformat(scheduled)
+        except ValueError:
+            return f"invalid schedule for {title}", None
+        if not today <= when.date() <= today + timedelta(days=MAX_HORIZON_DAYS):
+            return f"schedule outside today..+{MAX_HORIZON_DAYS} days for {title}", None
+    estimate = item.get("time_estimate_minutes")
+    if estimate is not None and (isinstance(estimate, bool) or not isinstance(estimate, int)
+                                 or not 5 <= estimate <= 480):
+        return f"invalid time estimate for {title}", None
+    priority = item.get("priority") if item.get("priority") in PRIORITIES else "none"
+    project = item.get("project")
+    if project is not None:
+        if not isinstance(project, str) or not project.strip() or len(project) > 80 or _TITLE_BAD.search(project):
+            project = None
+        else:
+            project = " ".join(project.split())
+    why = item.get("why") if isinstance(item.get("why"), str) else ""
+    return "", TaskProposal(title, scheduled, estimate, priority, project, why.strip()[:300])
+
+
+# --- Context packet ------------------------------------------------------------------
+
+def build_prompt(*, mode: str, now: datetime, goals_note: str | None, tasks: list[dict[str, Any]],
+                 tasks_complete: bool, situation: dict[str, Any] | None,
+                 history: list[dict[str, str]]) -> str:
+    if mode not in MODES:
+        raise ValueError("unknown planning mode")
+    open_tasks = [_task_line(t) for t in tasks if not t.get("archived")][:120]
+    lines = [INSTRUCTIONS.format(max_tasks=MAX_TASKS_PER_PROPOSAL, horizon=MAX_HORIZON_DAYS),
+             f"Mode: {mode}. {MODE_GUIDANCE[mode]}",
+             f"Now: {now.strftime('%A %Y-%m-%d %H:%M')} ({now.tzinfo})",
+             "", "## Goals note", goals_note.strip() if goals_note else "(none yet)",
+             "", "## Existing tasks (title | status | scheduled | due | estimate min)"]
+    lines += open_tasks or ["(none)"]
+    if not tasks_complete:
+        lines.append("(Task list may be incomplete; do not assume a task is absent.)")
+    if situation:
+        lines += ["", "## Current observation", json.dumps(situation, sort_keys=True)]
+    lines += ["", "## Conversation so far"]
+    for turn in history[-30:]:
+        lines.append(f"{turn['role'].upper()}: {turn['text']}")
+    lines.append("\nRespond to the latest USER message (or open the conversation if there is none).")
+    return "\n".join(lines)
+
+
+def _task_line(task: dict[str, Any]) -> str:
+    fields = [task.get("title") or task.get("path", ""), task.get("status", ""),
+              task.get("scheduled") or "-", task.get("due") or "-", str(task.get("timeEstimate") or "-")]
+    return " | ".join(str(f)[:120] for f in fields)
+
+
+def situation_summary(situation: dict[str, Any]) -> dict[str, Any]:
+    """Coarse, label-free observation for the model."""
+    desktop = situation.get("observations", {}).get("desktop", {})
+    return {"desktop_availability": desktop.get("availability"),
+            "activity_state": desktop.get("activity_state"),
+            "declared_intent_status": situation.get("declared_intent", {}).get("resolution_status")}
+
+
+# --- Applying accepted proposals -----------------------------------------------------
+
+def read_goals_note(vault: Path) -> tuple[str | None, str]:
+    path = vault / GOALS_NOTE
+    if not path.is_file():
+        return None, ""
+    data = path.read_bytes()[:MAX_GOALS_BYTES + 1]
+    return data.decode("utf-8", "replace"), hashlib.sha256(data).hexdigest()
+
+
+def write_goals_note(vault: Path, text: str, *, expected_hash: str) -> Path:
+    """Replace the goals note only if it is unchanged since it was read."""
+    path = vault / GOALS_NOTE
+    _ensure_inside(vault, path)
+    _, current = read_goals_note(vault)
+    if current != expected_hash:
+        raise PlanningUnavailable("goals_note_changed", "the goals note changed since it was read")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".goals-", suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(text)
+    os.replace(tmp, path)
+    return path
+
+
+def render_task(task: TaskProposal, *, created: datetime) -> str:
+    stamp = created.isoformat(timespec="milliseconds")
+    lines = ["---", f"title: {json.dumps(task.title, ensure_ascii=False)}", "status: open",
+             f"priority: {task.priority}"]
+    if task.scheduled:
+        lines.append(f"scheduled: {json.dumps(task.scheduled)}")
+    if task.time_estimate:
+        lines.append(f"timeEstimate: {task.time_estimate}")
+    if task.project:
+        lines += ["projects:", f"  - {json.dumps(task.project, ensure_ascii=False)}"]
+    lines += [f"dateCreated: {json.dumps(stamp)}", f"dateModified: {json.dumps(stamp)}",
+              "tags:", "  - task", "createdBy: perseverance-planning", "---", ""]
+    if task.why:
+        lines += [task.why, ""]
+    return "\n".join(lines)
+
+
+def tasks_folder(vault: Path) -> str:
+    """The TaskNotes creation folder configured in the vault, else the plugin default."""
+    try:
+        settings = json.loads((vault / ".obsidian/plugins/tasknotes/data.json").read_text(encoding="utf-8"))
+        folder = settings.get("tasksFolder")
+    except (OSError, ValueError, AttributeError):
+        return DEFAULT_TASKS_FOLDER
+    if not isinstance(folder, str) or not folder.strip():
+        return DEFAULT_TASKS_FOLDER
+    relative = Path(folder.strip())
+    if relative.is_absolute() or ".." in relative.parts:
+        raise PlanningUnavailable("unsafe_path", "configured tasks folder")
+    return relative.as_posix()
+
+
+def create_task(vault: Path, task: TaskProposal, *, created: datetime) -> Path:
+    """Create a new TaskNotes task file; never overwrites an existing note."""
+    path = vault / tasks_folder(vault) / f"{task.title}.md"
+    _ensure_inside(vault, path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    except FileExistsError as error:
+        raise PlanningUnavailable("task_exists", task.title) from error
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(render_task(task, created=created))
+    return path
+
+
+def _ensure_inside(vault: Path, path: Path) -> None:
+    root = vault.resolve()
+    parent = path.parent
+    while not parent.exists():
+        parent = parent.parent
+    if not parent.resolve().is_relative_to(root):
+        raise PlanningUnavailable("unsafe_path")
+
+
+# --- Session log ---------------------------------------------------------------------
+
+def session_log_path(now: datetime) -> Path:
+    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    folder = base / "perseverance-ai" / "planning"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return folder / f"{now.strftime('%Y-%m-%dT%H%M%S')}.jsonl"
+
+
+def append_log(path: Path, record: dict[str, Any]) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as stream:
+        stream.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def choose_mode(*, goals_note: str | None, now: datetime) -> str:
+    if not goals_note:
+        return "intake"
+    if now.hour < 12:
+        return "morning"
+    if now.hour >= 18:
+        return "evening"
+    return "chat"
+
+
+def local_zone_name() -> str:
+    tz = os.environ.get("TZ")
+    if tz and not tz.startswith(":"):
+        return tz
+    target = os.path.realpath("/etc/localtime")
+    if "zoneinfo/" in target:
+        return target.split("zoneinfo/", 1)[1]
+    return "UTC"

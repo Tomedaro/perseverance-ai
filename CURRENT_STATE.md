@@ -64,9 +64,13 @@ A read-only adapter reduces recent events to active app, AFK status and browser 
 
 Not yet done in Phase 2: relating observed app/domain to the planned task (needs real examples, no static productivity labels), Android observation, and comparing against/retiring the legacy coach-daemon path.
 
+## Planning v0 — implemented, live conversation pending
+
+The user has no plans in TaskNotes yet and wants the system to build them from goals, so planning assistance moved ahead of Phase 3 ([ADR 0010](docs/adr/0010-planning-assistance-before-outcome.md)). `perseverance-plan` runs a goals/morning/evening/chat conversation through the user's Codex CLI ChatGPT login, sandboxed away from the vault and home. The model only proposes; accepted tasks are created as new TaskNotes files and the goals note (`Perseverance/Goals.md`) is replaced only on acceptance. Offline acceptance and the full gate passed; the live model call reached the account but the ChatGPT plan usage limit was exhausted at the time. See [Change 0007](changes/0007-planning-v0/EVIDENCE.md).
+
 ## Next safe unit
 
-Collect real plan + observation examples to design the activity-relation rules, or proceed to Phase 3 (Outcome) on the current evidence. Requires explicit approval.
+First live goals conversation with the user, then a few days of real use. After that: Phase 3 (Outcome) using the accepted plans, and activity-relation rules from real plan + observation examples. Proactive check-ins (scheduled or drift-triggered) are not built.
 
 ## Target design, not implementation
 
@@ -74,6 +78,7 @@ The [foundation](docs/foundation/02_TARGET_ARCHITECTURE.md) defines TaskNotes/md
 
 ## Unresolved dependencies
 
+- Planning model quality is unevaluated; its context (goals, task titles, conversation) goes to OpenAI under the user's ChatGPT plan limits.
 - Activity relation to the planned task is not classified yet; observations are factual only.
 - ActivityWatch is laptop-only (0.13.2); Android and multi-device sync are out of scope until a 0.14 install is chosen.
 - Current phone configuration and live end-to-end transport remain unverified; the configured Syncthing peer was disconnected.

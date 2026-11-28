@@ -21,9 +21,11 @@ def build_tasknotes_situation(
     ai_dir: str | Path | None = None,
     read_policy: TaskNotesReadPolicy = TaskNotesReadPolicy(),
     activitywatch: ActivityWatchPolicy | None = None,
+    snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    snapshot = read_tasknotes_snapshot(vault, as_of_epoch=as_of_epoch,
-                                       timezone_name=timezone_name, policy=read_policy)
+    if snapshot is None:
+        snapshot = read_tasknotes_snapshot(vault, as_of_epoch=as_of_epoch,
+                                           timezone_name=timezone_name, policy=read_policy)
     candidates, warnings = normalize_tasknotes(snapshot, as_of_epoch=as_of_epoch,
                                                timezone=timezone_name,
                                                max_candidates=read_policy.max_records)

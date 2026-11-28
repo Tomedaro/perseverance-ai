@@ -56,6 +56,14 @@ NixOS remains a separate deployment consumer. No host rebuild helper or product-
 Phase 1 adds a pinned TaskNotes/mdbase planning reader into the existing Current Situation projection. See [usage and safety boundaries](docs/tasknotes-intent.md) and [acceptance evidence](changes/0003-declared-intent/EVIDENCE.md).
 Unscheduled/due-only/date-only records do not become current-now intent; overlapping commitments remain ambiguous. The interface reads an explicit vault under an enforced read-only/no-network boundary and never starts a service or changes tasks.
 
+## Planning conversation
+
+```bash
+nix run ~/perseverance-ai
+```
+
+Talk about goals, plan the day, or check in. The model (your Codex CLI ChatGPT login) only proposes; you accept the goals note and choose which tasks to create in TaskNotes. Options: `--mode intake|morning|evening|chat`, `--model`, `--no-activitywatch`. See [ADR 0010](docs/adr/0010-planning-assistance-before-outcome.md) and [Change 0007](changes/0007-planning-v0/SPEC.md).
+
 ## Implementation references
 
 [PROTOCOLS.md](PROTOCOLS.md), [SAFETY_MODEL.md](SAFETY_MODEL.md), [MODULES.md](MODULES.md), and [docs/SCHEMA_REGISTRY.md](docs/SCHEMA_REGISTRY.md) describe inherited contracts and implementation boundaries. Code and tests establish behavior; historical verification does not certify the current installation.

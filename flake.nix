@@ -11,7 +11,15 @@
         let
           pkgs = import nixpkgs { inherit system; };
           mtn = pkgs.callPackage ./nix/mtn.nix {};
-        in { inherit mtn; default = mtn; });
+          plan = pkgs.writeShellApplication {
+            name = "perseverance-plan";
+            runtimeInputs = [ (pkgs.python3.withPackages (ps: [ ps.tzdata ])) mtn pkgs.codex pkgs.bubblewrap ];
+            text = ''
+              export PYTHONPATH=${./python} PYTHONDONTWRITEBYTECODE=1 PYTHONTZPATH=""
+              exec python3 -m ai_system.planning_cli "$@"
+            '';
+          };
+        in { inherit mtn plan; default = plan; });
       devShells = nixpkgs.lib.genAttrs systems (system:
         let
           pkgs = import nixpkgs { inherit system; };
