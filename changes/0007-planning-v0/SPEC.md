@@ -10,6 +10,8 @@ Approved by the user (option A, cloud model through their Codex/ChatGPT login). 
 - The user accepts the goals note (diff shown) and chooses which tasks to create. Accepted tasks become new files in the vault's configured TaskNotes folder with `tags: [task]`, `status: open`, and `createdBy: perseverance-planning`. Existing files are never overwritten.
 - Decisions are fed back into the conversation. Full conversation logs are kept locally (`~/.local/state/perseverance-ai/planning/`, mode 0600), not in the vault.
 - Model unavailable (usage limit, not logged in, network, invalid output): a clear message and no changes.
+- Model choice (user request): before the first message the user picks from the models the Codex CLI lists for the account (its local model cache) or the account default; Enter keeps the last choice, remembered in local state. `/model` switches during the conversation. On a usage limit or unavailable model, the model is marked "limit reached" and the user may pick another; the same message is resent. `--model` skips the picker.
+- Hotkey (user request): **Super+I** in `~/NixOS` opens kitty with class `perseverance-plan`, floating and centered at 1100×750, running `nix run ~/perseverance-ai`; the window stays open if the program fails.
 
 ## Acceptance
 

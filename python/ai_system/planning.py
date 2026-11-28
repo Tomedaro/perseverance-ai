@@ -14,7 +14,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
@@ -112,7 +112,34 @@ class PlanningUnavailable(RuntimeError):
 
 
 class PlanningModel(Protocol):
+    model: str | None
+
     def propose(self, prompt: str) -> dict[str, Any]: ...
+
+    def with_model(self, slug: str | None) -> PlanningModel: ...
+
+
+@dataclass(frozen=True)
+class ModelChoice:
+    slug: str
+    name: str
+    description: str
+
+
+def list_models(codex_home: Path = Path.home() / ".codex") -> list[ModelChoice]:
+    """Models the Codex CLI lists for this account, from its local model cache (metadata only)."""
+    path = codex_home / "models_cache.json"
+    try:
+        if path.stat().st_size > 4 * 1024 * 1024:
+            return []
+        models = json.loads(path.read_text(encoding="utf-8")).get("models", [])
+    except (OSError, ValueError, AttributeError):
+        return []
+    listed = [m for m in models if isinstance(m, dict) and m.get("visibility") == "list"
+              and isinstance(m.get("slug"), str) and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", m["slug"])]
+    listed.sort(key=lambda m: m.get("priority") if isinstance(m.get("priority"), int) else 1_000)
+    return [ModelChoice(m["slug"], str(m.get("display_name") or m["slug"])[:60],
+                        " ".join(str(m.get("description") or "").split())[:100]) for m in listed[:20]]
 
 
 @dataclass(frozen=True)
@@ -138,6 +165,9 @@ class CodexModel:
         if not codex or not bwrap:
             raise PlanningUnavailable("model_tool_missing", "codex and bwrap must be on PATH")
         return cls(codex=str(Path(codex).resolve()), bwrap=str(Path(bwrap).resolve()), **kw)
+
+    def with_model(self, slug: str | None) -> CodexModel:
+        return replace(self, model=slug)
 
     def argv(self, work: Path) -> list[str]:
         # Mount order matters: an executable outside /nix (tests) is bound after the tmpfs layers.
@@ -177,9 +207,11 @@ class CodexModel:
 
 
 def _classify_failure(log: str) -> tuple[str, str]:
-    limit = re.search(r"usage limit.*?(try again at [^.\n]+)", log, re.I | re.S)
-    if limit:
-        return "model_usage_limit", limit.group(1).strip()
+    if re.search(r"usage limit|rate limit|quota", log, re.I):
+        retry = re.search(r"(try again at [^.\n]+)", log, re.I)
+        return "model_usage_limit", retry.group(1).strip() if retry else ""
+    if re.search(r"model.{0,40}(not found|not supported|does not exist|unknown|not available)", log, re.I):
+        return "model_unavailable", ""
     if re.search(r"not logged in|login|401|unauthori[sz]ed", log, re.I):
         return "model_not_logged_in", "run `codex login`"
     if re.search(r"network|connect|dns|timed? ?out", log, re.I):

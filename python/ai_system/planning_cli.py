@@ -20,6 +20,7 @@ from .declared_intent_cli import build_tasknotes_situation
 from .planning import (
     MODES,
     CodexModel,
+    ModelChoice,
     PlanningModel,
     PlanningUnavailable,
     Proposal,
@@ -27,6 +28,7 @@ from .planning import (
     build_prompt,
     choose_mode,
     create_task,
+    list_models,
     local_zone_name,
     read_goals_note,
     session_log_path,
@@ -50,6 +52,7 @@ class PlanningSession:
     clock: Callable[[], float] = time.time
     history: list[dict[str, str]] = field(default_factory=list)
     goals_hash: str = ""
+    on_model_change: Callable[[str | None], None] | None = None
 
     def now(self) -> datetime:
         return datetime.fromtimestamp(self.clock(), ZoneInfo(self.timezone_name))
@@ -149,16 +152,62 @@ def present(session: PlanningSession, proposal: Proposal, *, ask: Callable[[str]
             show("  - " + line)
 
 
-def run(session: PlanningSession, *, ask: Callable[[str], str] = input,
+FATAL = ("model_not_logged_in", "model_tool_missing")
+SWITCHABLE = ("model_usage_limit", "model_unavailable")
+
+
+def pick_model(session: PlanningSession, models: list[ModelChoice], *, ask: Callable[[str], str],
+               show: Callable[[str], None], exhausted: set[str | None], retry: bool = False) -> bool:
+    """Let the user choose a model; returns False if they decline (retry mode only)."""
+    current = session.model.model
+    show("\nModels:")
+    show(f"  0. Account default{'  (current)' if current is None else ''}"
+         f"{'  (limit reached)' if None in exhausted else ''}")
+    for number, choice in enumerate(models, 1):
+        marks = ("  (current)" if choice.slug == current else "") + \
+                ("  (limit reached)" if choice.slug in exhausted else "")
+        show(f"  {number}. {choice.name}{marks}" + (f" — {choice.description}" if choice.description else ""))
+    prompt = ("Pick another model to retry, or Enter to stop: " if retry
+              else "Model number, or Enter to keep current: ")
+    try:
+        answer = ask(prompt).strip()
+    except EOFError:
+        return False
+    if not answer:
+        return not retry
+    if not answer.isdigit() or not 0 <= int(answer) <= len(models):
+        show("Unknown choice; keeping the current model.")
+        return not retry
+    slug = None if int(answer) == 0 else models[int(answer) - 1].slug
+    session.model = session.model.with_model(slug)
+    if session.on_model_change is not None:
+        session.on_model_change(slug)
+    show(f"Using {next((m.name for m in models if m.slug == slug), 'the account default')}.")
+    return True
+
+
+def run(session: PlanningSession, *, models: list[ModelChoice] = (), ask: Callable[[str], str] = input,
         show: Callable[[str], None] = print) -> int:
-    show(f"Perseverance planning ({session.mode or 'auto'} mode). Type /quit to stop.")
+    show(f"Perseverance planning ({session.mode or 'auto'} mode). /model switches model, /quit stops.")
+    exhausted: set[str | None] = set()
+    if models:
+        pick_model(session, list(models), ask=ask, show=show, exhausted=exhausted)
     user_text: str | None = None
     while True:
         try:
             proposal = session.turn(user_text)
         except PlanningUnavailable as error:
-            show(f"\nThe planning model is unavailable ({error}). Nothing was changed.")
-            if error.code in ("model_usage_limit", "model_not_logged_in", "model_tool_missing"):
+            if error.code == "model_usage_limit":
+                exhausted.add(session.model.model)
+                show(f"\nThis model is out of usage{f' ({error.detail})' if error.detail else ''}. Nothing was changed.")
+            else:
+                show(f"\nThe planning model is unavailable ({error}). Nothing was changed.")
+            if error.code in SWITCHABLE:
+                if models and pick_model(session, list(models), ask=ask, show=show, exhausted=exhausted,
+                                         retry=True):
+                    continue  # resend the same message with the new model
+                return 3
+            if error.code in FATAL:
                 return 3
             proposal = None
         if proposal is not None:
@@ -170,6 +219,12 @@ def run(session: PlanningSession, *, ask: Callable[[str], str] = input,
                 return 0
             if line in ("/quit", "/q", "/exit"):
                 return 0
+            if line == "/model":
+                if models:
+                    pick_model(session, list(models), ask=ask, show=show, exhausted=exhausted)
+                else:
+                    show("No model list available; start with --model to choose one.")
+                continue
             if line:
                 user_text = line
                 break
@@ -181,23 +236,35 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--vault", type=Path, default=DEFAULT_VAULT)
     parser.add_argument("--timezone", default=None, help="IANA zone (default: system)")
     parser.add_argument("--mode", choices=MODES, default=None, help="default: chosen from goals note and time of day")
-    parser.add_argument("--model", default=None, help="Codex model slug (default: account default)")
+    parser.add_argument("--model", default=None,
+                        help="Codex model slug; skips the model picker (default: pick at start)")
     parser.add_argument("--no-activitywatch", action="store_true")
     args = parser.parse_args(argv)
+    return _start(args, parser)
+
+
+def _start(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     zone_name = args.timezone or local_zone_name()
     try:
         ZoneInfo(zone_name)
-        model = CodexModel.from_path(model=args.model)
+    except Exception:
+        parser.error(f"unknown timezone {zone_name}")
+    memory = session_log_path(datetime.now()).parent / "model"
+    remembered = memory.read_text(encoding="utf-8").strip() if memory.is_file() else ""
+    try:
+        model = CodexModel.from_path(model=args.model or remembered or None)
     except PlanningUnavailable as error:
         print(f"Cannot start planning: {error}", file=sys.stderr)
         return 3
-    except Exception:
-        parser.error(f"unknown timezone {zone_name}")
+    models = [] if args.model else list_models(model.codex_home)
+    if model.model and models and model.model not in {m.slug for m in models}:
+        model = model.with_model(None)  # remembered model no longer offered
     session = PlanningSession(vault=args.vault.expanduser(), model=model, timezone_name=zone_name,
                               mode=args.mode,
-                              activitywatch=None if args.no_activitywatch else ActivityWatchPolicy())
+                              activitywatch=None if args.no_activitywatch else ActivityWatchPolicy(),
+                              on_model_change=lambda slug: memory.write_text(slug or "", encoding="utf-8"))
     session.log_path = session_log_path(session.now())
-    return run(session)
+    return run(session, models=models)
 
 
 if __name__ == "__main__":

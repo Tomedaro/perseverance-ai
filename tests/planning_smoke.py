@@ -13,9 +13,11 @@ from pathlib import Path
 from ai_system.planning import (
     GOALS_NOTE,
     CodexModel,
+    ModelChoice,
     PlanningUnavailable,
     TaskProposal,
     create_task,
+    list_models,
     validate_proposal,
 )
 from ai_system.planning_cli import PlanningSession, parse_selection, run
@@ -35,13 +37,67 @@ class FakeModel:
     def __init__(self, *responses):
         self.responses = list(responses)
         self.prompts: list[str] = []
+        self.model = None
+        self.used: list[str | None] = []
+
+    def with_model(self, slug):
+        self.model = slug
+        return self
 
     def propose(self, prompt):
         self.prompts.append(prompt)
+        self.used.append(self.model)
         response = self.responses.pop(0)
         if isinstance(response, Exception):
             raise response
         return response
+
+
+MODELS = [ModelChoice("big", "Big", "deep"), ModelChoice("small", "Small", "fast")]
+
+
+def test_model_picked_before_first_message_and_remembered():
+    with tempfile.TemporaryDirectory() as tmp:
+        vault = empty_vault(Path(tmp) / "vault")
+        model = FakeModel({"reply": "Hi", "goals_note": None, "tasks": []},
+                          {"reply": "Ok", "goals_note": None, "tasks": []})
+        s = session(vault, model)
+        remembered = []
+        s.on_model_change = remembered.append
+        code = run(s, models=MODELS, ask=scripted("2", "/model", "1", "hello", "/quit"), show=lambda _: None)
+        assert code == 0 and model.used == ["small", "big"] and remembered == ["small", "big"]
+
+
+def test_usage_limit_offers_another_model_and_resends_the_same_message():
+    with tempfile.TemporaryDirectory() as tmp:
+        vault = empty_vault(Path(tmp) / "vault")
+        before = digest(vault)
+        model = FakeModel({"reply": "Hi", "goals_note": None, "tasks": []},
+                          PlanningUnavailable("model_usage_limit", "try again at 2:15 AM"),
+                          {"reply": "Answer", "goals_note": None, "tasks": []})
+        lines = []
+        s = session(vault, model)
+        code = run(s, models=MODELS, ask=scripted("1", "plan my day", "2", "/quit"), show=lines.append)
+        assert code == 0 and model.used == ["big", "big", "small"]
+        assert model.prompts[2].count("USER: plan my day") == 1
+        assert any("out of usage (try again at 2:15 AM)" in line for line in lines)
+        assert any("Big  (current)  (limit reached)" in line for line in lines)
+        assert digest(vault) == before
+        stop = FakeModel(PlanningUnavailable("model_usage_limit"))
+        assert run(session(vault, stop), models=MODELS, ask=scripted("", ""), show=lambda _: None) == 3
+
+
+def test_model_list_comes_from_codex_cache_listing_only():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        (home / "models_cache.json").write_text(json.dumps({"models": [
+            {"slug": "b", "display_name": "B", "visibility": "list", "priority": 2, "description": "x\ny"},
+            {"slug": "hidden", "visibility": "hide", "priority": 0},
+            {"slug": "bad slug;rm", "visibility": "list", "priority": 0},
+            {"slug": "a", "display_name": "A", "visibility": "list", "priority": 1},
+        ]}), encoding="utf-8")
+        assert list_models(home) == [ModelChoice("a", "A", ""), ModelChoice("b", "B", "x y")]
+        assert list_models(home / "missing") == []
 
 
 def session(vault, model):
@@ -158,7 +214,7 @@ def test_model_failure_keeps_history_and_vault_unchanged():
         model = FakeModel(PlanningUnavailable("model_usage_limit", "try again at 2:15 AM"))
         lines = []
         assert run(session(vault, model), ask=scripted("hi"), show=lines.append) == 3
-        assert any("model_usage_limit" in line for line in lines) and digest(vault) == before
+        assert any("out of usage (try again at 2:15 AM)" in line for line in lines) and digest(vault) == before
         s = session(vault, FakeModel(PlanningUnavailable("model_network_error")))
         try:
             s.turn("hello")
@@ -208,6 +264,7 @@ def test_codex_failures_are_classified_without_raw_logs():
             "model_usage_limit": "echo \"ERROR: You've hit your usage limit. Upgrade. or try again at Nov 29th, 2026 2:15 AM.\" >&2; exit 1",
             "model_not_logged_in": "echo 'Not logged in' >&2; exit 1",
             "model_invalid_output": 'for a in "$@"; do [ "$p" = "-o" ] && echo "{not json" > "$a"; p="$a"; done',
+            "model_unavailable": "echo 'error: The model gpt-x does not exist or you do not have access' >&2; exit 1",
         }
         for code, body in cases.items():
             folder = root / code
