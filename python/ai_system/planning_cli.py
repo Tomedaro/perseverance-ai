@@ -31,6 +31,7 @@ from .planning import (
     append_log,
     build_prompt,
     choose_mode,
+    claude_config_dir,
     create_task,
     list_models,
     local_zone_name,

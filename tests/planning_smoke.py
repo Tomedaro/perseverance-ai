@@ -22,6 +22,7 @@ from ai_system.planning import (
     validate_proposal,
 )
 from ai_system.planning_cli import PlanningSession, parse_selection, run
+from ai_system.planning_cli import main as planning_main
 from ai_system.tasknotes_reader import read_tasknotes_snapshot
 from tasknotes_reader_smoke import digest, empty_vault, task
 
@@ -373,6 +374,24 @@ def test_claude_failures_are_classified():
                     assert error.detail == "resets 3am (Europe/Paris)", error.detail
             else:
                 raise AssertionError(code)
+
+
+def test_login_claude_runs_claude_auth_with_the_planner_config_dir():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        record = root / "args"
+        claude = _fake_tool(root, "claude", f'echo "$CLAUDE_CONFIG_DIR $*" > {record}')
+        config = root / "claude-config"
+        env = {"PERSEVERANCE_CLAUDE": str(claude), "PERSEVERANCE_CLAUDE_CONFIG": str(config)}
+        saved = {key: os.environ.get(key) for key in env}
+        os.environ.update(env)
+        try:
+            assert planning_main(["--login-claude"]) == 0
+        finally:
+            for key, value in saved.items():
+                os.environ.pop(key) if value is None else os.environ.__setitem__(key, value)
+        assert record.read_text(encoding="utf-8").split() == [str(config), "auth", "login", "--claudeai"]
+        assert config.is_dir()
 
 
 def main():
