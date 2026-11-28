@@ -275,12 +275,15 @@ def project_desktop(
         "coach_verdict": "",
         "coach_reason": "",
         "session_id": "",
+        "domain": "",
     }
     if not isinstance(snapshot, Mapping) or not snapshot:
         return result, []
 
     observed = _time(snapshot.get("updated_at"))
     result.update({
+        "source": _text(snapshot.get("source"), 40) or "desktop_now",
+        "domain": _text(snapshot.get("domain"), 253).lower(),
         "observed_at_epoch": observed,
         "app": _text(snapshot.get("app"), 300),
         "title": _text(snapshot.get("title")),
@@ -597,18 +600,27 @@ def build_current_situation_from_ai_dir(
     as_of_epoch: int,
     policy: CurrentSituationPolicy = DEFAULT_POLICY,
     plan_candidates: Sequence[Mapping[str, Any]] | None = None,
+    desktop_snapshot: Mapping[str, Any] | None = None,
+    desktop_warnings: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """Read only known evidence paths; Obsidian schedule resolution is M4A.2."""
+    """Read only known evidence paths.
+
+    A supplied ``desktop_snapshot`` (e.g. from ActivityWatch) replaces the
+    legacy coach file as the desktop observation source.
+    """
 
     root = Path(ai_dir).expanduser()
     session, w1 = _read_json_object(
         root, "state/session/current.json", max_bytes=policy.max_json_bytes,
         warning="active_session",
     )
-    desktop, w2 = _read_json_object(
-        root, "state/desktop/now.json", max_bytes=policy.max_json_bytes,
-        warning="desktop_now",
-    )
+    if desktop_snapshot is None:
+        desktop, w2 = _read_json_object(
+            root, "state/desktop/now.json", max_bytes=policy.max_json_bytes,
+            warning="desktop_now",
+        )
+    else:
+        desktop, w2 = desktop_snapshot, list(desktop_warnings)
     phone, w3 = _read_phone_events(root, policy)
     return build_current_situation(
         as_of_epoch=as_of_epoch,

@@ -1,4 +1,7 @@
-"""Explicit read-only Phase 1 entry point; never starts a service or changes tasks."""
+"""Explicit read-only entry point: declared intent plus optional local observation.
+
+Never starts a service, changes tasks, or writes ActivityWatch data.
+"""
 from __future__ import annotations
 
 import argparse
@@ -7,6 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .activitywatch_observation import ActivityWatchPolicy, read_activitywatch_snapshot
 from .current_situation import build_current_situation, build_current_situation_from_ai_dir
 from .tasknotes_intent import normalize_tasknotes
 from .tasknotes_reader import TaskNotesReadPolicy, read_tasknotes_snapshot
@@ -16,17 +20,29 @@ def build_tasknotes_situation(
     vault: str | Path, *, as_of_epoch: int, timezone_name: str,
     ai_dir: str | Path | None = None,
     read_policy: TaskNotesReadPolicy = TaskNotesReadPolicy(),
+    activitywatch: ActivityWatchPolicy | None = None,
 ) -> dict[str, Any]:
     snapshot = read_tasknotes_snapshot(vault, as_of_epoch=as_of_epoch,
                                        timezone_name=timezone_name, policy=read_policy)
     candidates, warnings = normalize_tasknotes(snapshot, as_of_epoch=as_of_epoch,
                                                timezone=timezone_name,
                                                max_candidates=read_policy.max_records)
+    desktop: dict[str, Any] | None = None
+    desktop_warnings: list[str] = []
+    if activitywatch is not None:
+        observed, desktop_warnings = read_activitywatch_snapshot(as_of_epoch=as_of_epoch,
+                                                                 policy=activitywatch)
+        # An unavailable server is "cannot observe": never fall back silently.
+        desktop = observed if observed is not None else {"source": "activitywatch"}
     if ai_dir is None:
-        situation = build_current_situation(as_of_epoch=as_of_epoch, plan_candidates=candidates)
+        situation = build_current_situation(as_of_epoch=as_of_epoch, plan_candidates=candidates,
+                                            desktop_snapshot=desktop,
+                                            source_warnings=desktop_warnings)
     else:
         situation = build_current_situation_from_ai_dir(ai_dir, as_of_epoch=as_of_epoch,
-                                                       plan_candidates=candidates)
+                                                       plan_candidates=candidates,
+                                                       desktop_snapshot=desktop,
+                                                       desktop_warnings=desktop_warnings)
     situation["warnings"] = sorted(set(situation["warnings"]) | set(warnings))
     situation["planning_source"] = {
         "source_version": snapshot.get("source_version", "unknown"),
@@ -48,12 +64,15 @@ def main() -> int:
     parser.add_argument("--ai-dir", type=Path, help="Optional existing AI state directory for explicit active session")
     parser.add_argument("--max-records", type=int, default=256)
     parser.add_argument("--summary", action="store_true", help="Print only status/counts/warning codes, no task labels")
+    parser.add_argument("--activitywatch", action="store_true",
+                        help="Also read recent activity from the local ActivityWatch server (read-only)")
     args = parser.parse_args()
     try:
         policy = TaskNotesReadPolicy(max_records=args.max_records)
         situation = build_tasknotes_situation(args.vault,
             as_of_epoch=args.as_of if args.as_of is not None else int(time.time()),
-            timezone_name=args.timezone, ai_dir=args.ai_dir, read_policy=policy)
+            timezone_name=args.timezone, ai_dir=args.ai_dir, read_policy=policy,
+            activitywatch=ActivityWatchPolicy() if args.activitywatch else None)
     except ValueError as error:
         parser.error(str(error))
     if args.summary:
@@ -61,6 +80,11 @@ def main() -> int:
                   "resolution_status": situation["declared_intent"]["resolution_status"],
                   "freshness": situation["declared_intent"]["freshness"],
                   "planning_source": situation["planning_source"],
+                  "desktop": {key: situation["observations"]["desktop"][key]
+                              for key in ("source", "availability", "activity_state")}
+                  | {"has_app": bool(situation["observations"]["desktop"]["app"]),
+                     "has_browser_domain": bool(situation["observations"]["desktop"]["domain"])},
+                  "activity_relation": situation["activity_relation"]["status"],
                   "warnings": situation["warnings"]}
     else:
         output = situation

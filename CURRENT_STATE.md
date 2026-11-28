@@ -56,9 +56,17 @@ Task discovery follows the vault's TaskNotes identification settings (`#task` in
 
 Live read-only probe (**Europe/Paris**): source complete, **24 tasks** discovered, 5 unrelated malformed notes skipped, no cache written, nothing changed. Intent was `unresolved` because nothing was planned for that instant — a valid answer.
 
+## Phase 2 — desktop observation working (laptop only)
+
+ActivityWatch 0.13.2 (aw-server-rust + awatcher on Hyprland) runs as Home Manager user services from `~/NixOS`, loopback only; the user installed aw-watcher-web 0.6.0 in Zen. See [install evidence](changes/0005-activitywatch-install/EVIDENCE.md).
+
+A read-only adapter reduces recent events to active app, AFK status and browser domain (no titles, URLs or history) and feeds Current Situation's desktop observation; unavailable or stale data never reads as idle. Full isolated gate passed; live probe: desktop fresh/active with app and domain present. See [adapter evidence](changes/0006-activitywatch-observation/EVIDENCE.md).
+
+Not yet done in Phase 2: relating observed app/domain to the planned task (needs real examples, no static productivity labels), Android observation, and comparing against/retiring the legacy coach-daemon path.
+
 ## Next safe unit
 
-Phase 2: bounded ActivityWatch observations. ActivityWatch is not currently installed or running; the first unit is a scoped install/evaluation spec, not adapter code against guessed formats. Requires explicit approval.
+Collect real plan + observation examples to design the activity-relation rules, or proceed to Phase 3 (Outcome) on the current evidence. Requires explicit approval.
 
 ## Target design, not implementation
 
@@ -66,9 +74,8 @@ The [foundation](docs/foundation/02_TARGET_ARCHITECTURE.md) defines TaskNotes/md
 
 ## Unresolved dependencies
 
-- Phase 1 reads plans only; it does not yet observe activity, intervene, or measure outcomes.
-- Compatibility is pinned to tasknotes.task 0.3.0-rc.6 and ISO native daily-note filenames; unsupported variants and ambiguous DST/native block intervals remain conservative failures.
-- No ActivityWatch runtime was observed; a separately approved installation/canonical-query/browser/Android validation is required before observation-adapter acceptance.
+- Activity relation to the planned task is not classified yet; observations are factual only.
+- ActivityWatch is laptop-only (0.13.2); Android and multi-device sync are out of scope until a 0.14 install is chosen.
 - Current phone configuration and live end-to-end transport remain unverified; the configured Syncthing peer was disconnected.
 - Pinned NixOS consumption still needs standalone package/tests, explicit service/path selection, activation acceptance, and state-compatible rollback.
 - Current Situation is not yet a complete intention–intervention–outcome product loop; legacy outcome summaries do not establish the new Outcome engine or behavioral usefulness.
