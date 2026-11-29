@@ -22,7 +22,7 @@ Read-only inventory may finish with explicit portability/external blockers. Reso
 | --- | --- | --- |
 | 1 | Declared Intent adapter — **complete**; offline and live read-only acceptance passed | [Change 0003](changes/0003-declared-intent/SPEC.md), [0004 discovery fix](changes/0004-task-discovery/EVIDENCE.md) |
 | 2 | ActivityWatch observations — **in progress**: installed, read-only desktop adapter accepted live; relation classification, Android and legacy retirement remain | [0005 install](changes/0005-activitywatch-install/EVIDENCE.md), [0006 adapter](changes/0006-activitywatch-observation/EVIDENCE.md) |
-| 2b | Planning v0: goals conversation and daily planning through one cloud model, proposal-only, user-accepted writes — **implemented; live conversation pending** | [ADR 0010](docs/adr/0010-planning-assistance-before-outcome.md), [Change 0007](changes/0007-planning-v0/SPEC.md) |
+| 2b | Planning v0: goals conversation and daily planning (Codex or Claude), proposal-only, user-accepted writes — **in use**; goals note accepted live, first daily plan pending | [ADR 0010](docs/adr/0010-planning-assistance-before-outcome.md), [Change 0007](changes/0007-planning-v0/EVIDENCE.md) |
 | 3 | Deterministic Outcome projection | Foundation 05, Phase 3 |
 | 4 | Deterministic closed loop, receptivity, resume capsule, resource preparation | Foundation 05, Phase 4 |
 | 5 | Approximately two-week feature-frozen real-use trial | Foundation 05, Phase 5 |

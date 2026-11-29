@@ -64,13 +64,13 @@ A read-only adapter reduces recent events to active app, AFK status and browser 
 
 Not yet done in Phase 2: relating observed app/domain to the planned task (needs real examples, no static productivity labels), Android observation, and comparing against/retiring the legacy coach-daemon path.
 
-## Planning v0 — implemented, live conversation pending
+## Planning v0 — in use
 
-The user has no plans in TaskNotes yet and wants the system to build them from goals, so planning assistance moved ahead of Phase 3 ([ADR 0010](docs/adr/0010-planning-assistance-before-outcome.md)). `perseverance-plan` runs a goals/morning/evening/chat conversation through the user's Codex CLI ChatGPT login, sandboxed away from the vault and home. The model only proposes; accepted tasks are created as new TaskNotes files and the goals note (`Perseverance/Goals.md`) is replaced only on acceptance. Offline acceptance and the full gate passed; the live model call reached the account but the ChatGPT plan usage limit was exhausted at the time. See [Change 0007](changes/0007-planning-v0/EVIDENCE.md).
+The user has no plans in TaskNotes yet and wants the system to build them from goals, so planning assistance moved ahead of Phase 3 ([ADR 0010](docs/adr/0010-planning-assistance-before-outcome.md)). `perseverance-plan` (Super+I, floating window) runs a goals/morning/evening/chat conversation with a model the user picks: ChatGPT/Codex models through the Codex CLI or Claude models through Claude Code, both sandboxed away from the vault and home. The model only proposes; accepted tasks are created as new TaskNotes files and the goals note (`Perseverance/Goals.md`) is replaced only on acceptance. Live: Claude answered and the user accepted a goals note; no planner-created tasks yet. See [Change 0007](changes/0007-planning-v0/EVIDENCE.md).
 
 ## Next safe unit
 
-First live goals conversation with the user, then a few days of real use. After that: Phase 3 (Outcome) using the accepted plans, and activity-relation rules from real plan + observation examples. Proactive check-ins (scheduled or drift-triggered) are not built.
+A few days of real use (morning plan, evening check-in) so accepted plans exist. Then Phase 3: deterministic Outcome projection of planned versus done. Proactive check-ins (scheduled or drift-triggered) are not built.
 
 ## Target design, not implementation
 

@@ -25,4 +25,4 @@ Claude provider: `ClaudeModel` with a shared `_sandbox`; flags checked against t
 
 ## Live acceptance
 
-Pending: first real conversation after the usage limit resets.
+2026-11-29, reported by the user: Super+I opened the floating planner, Claude answered, and the user accepted the proposed goals note. Observed metadata only (contents not read): `Perseverance/Goals.md` exists (779 bytes); two local session logs; three recorded decision turns; remembered model `claude:opus`; no planner-created tasks yet. The task-creation path has offline coverage only (real-reader round trip) until the first accepted daily plan.
