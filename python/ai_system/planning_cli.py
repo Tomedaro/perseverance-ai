@@ -41,6 +41,7 @@ from .planning import (
     validate_proposal,
     write_goals_note,
 )
+from .reminders import KINDS, remind
 from .tasknotes_reader import read_tasknotes_snapshot
 
 DEFAULT_VAULT = Path.home() / "Sync" / "Perseverance.Gu"
@@ -256,9 +257,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-activitywatch", action="store_true")
     parser.add_argument("--login-claude", action="store_true",
                         help="Sign in to Claude Code with your Claude subscription, then exit")
+    parser.add_argument("--remind", choices=sorted(KINDS), default=None,
+                        help="Show the morning/evening reminder if still due (no model call), then exit")
+    parser.add_argument("--open", default="perseverance-open",
+                        help="Command run when the reminder is clicked")
     args = parser.parse_args(argv)
     if args.login_claude:
         return _login_claude()
+    if args.remind:
+        zone_name = args.timezone or local_zone_name()
+        now = datetime.now(ZoneInfo(zone_name))
+        print(remind(args.remind, now=now, log_dir=session_log_path(now).parent, open_command=args.open))
+        return 0
     return _start(args, parser)
 
 

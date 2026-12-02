@@ -70,7 +70,7 @@ The user has no plans in TaskNotes yet and wants the system to build them from g
 
 ## Next safe unit
 
-A few days of real use (morning plan, evening check-in) so accepted plans exist. Then Phase 3: deterministic Outcome projection of planned versus done. Proactive check-ins (scheduled or drift-triggered) are not built.
+No planning sessions or planner tasks followed in the first three days, so fixed-time morning/evening reminders were added ([Change 0008](changes/0008-planning-reminders/SPEC.md)). Next: a few days of real use so accepted plans exist, then Phase 3: deterministic Outcome projection of planned versus done. Model-generated or drift-triggered prompts are not built.
 
 ## Target design, not implementation
 

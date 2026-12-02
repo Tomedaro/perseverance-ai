@@ -17,7 +17,7 @@
           mtn = pkgs.callPackage ./nix/mtn.nix {};
           plan = pkgs.writeShellApplication {
             name = "perseverance-plan";
-            runtimeInputs = [ (pkgs.python3.withPackages (ps: [ ps.tzdata ])) mtn pkgs.codex pkgs.claude-code pkgs.bubblewrap ];
+            runtimeInputs = [ (pkgs.python3.withPackages (ps: [ ps.tzdata ])) mtn pkgs.codex pkgs.claude-code pkgs.bubblewrap pkgs.libnotify ];
             text = ''
               export PYTHONPATH=${./python} PYTHONDONTWRITEBYTECODE=1 PYTHONTZPATH=""
               exec python3 -m ai_system.planning_cli "$@"
