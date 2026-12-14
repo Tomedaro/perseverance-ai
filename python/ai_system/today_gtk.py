@@ -51,11 +51,12 @@ TITLES = {
 
 
 FOOTERS = {
-    "now": "Enter Open    Esc Close",
-    "choose": "↑↓ or 1–9 Select    Enter Open    Esc Close",
-    "today": "↑↓ or 1–9 Select    Enter Open    Esc Close",
-    "empty": "Tab Move    Enter Activate    Esc Close",
+    "now": "Enter Open    Ctrl+P Plan    Esc Close",
+    "choose": "↑↓ or 1–9 Select    Enter Open    Ctrl+P Plan    Esc Close",
+    "today": "↑↓ or 1–9 Select    Enter Open    Ctrl+P Plan    Esc Close",
+    "empty": "Tab Move    Enter Activate    Ctrl+P Plan    Esc Close",
 }
+DEFAULT_FOOTER = "Ctrl+P Plan    Esc Close"
 
 
 def launch_uri(uri: str) -> None:
@@ -63,12 +64,14 @@ def launch_uri(uri: str) -> None:
 
 
 class TodayWindow(Gtk.ApplicationWindow):
-    def __init__(self, app: Gtk.Application, vault: Path, zone: str, state_dir: Path):
+    def __init__(self, app: Gtk.Application, vault: Path, zone: str, state_dir: Path, plan_command: str):
         super().__init__(application=app, title="Perseverance")
         self.vault, self.zone, self.state_dir = vault, zone, state_dir
+        self.plan_command = plan_command
         self.generation = 0
         self.session: today.Session | None = None
         self.picked: str | None = None
+        self._default: Gtk.Button | None = None
         self.add_css_class("today")
         self.set_default_size(768, -1)
         self.set_resizable(False)
@@ -78,12 +81,17 @@ class TodayWindow(Gtk.ApplicationWindow):
         self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.status = Gtk.Label(xalign=0, wrap=True)
         self.status.add_css_class("error")
-        self.footer = Gtk.Label(label="Esc Close", xalign=0)
+        self.footer = Gtk.Label(label=DEFAULT_FOOTER, xalign=0, hexpand=True)
         self.footer.add_css_class("hint")
-        self.footer.add_css_class("footer")
+        self.plan_button = Gtk.Button(label="Plan")
+        self.plan_button.connect("clicked", lambda _b: self._plan())
+        footer_row = Gtk.Box(spacing=8)
+        footer_row.add_css_class("footer")
+        footer_row.append(self.footer)
+        footer_row.append(self.plan_button)
         outer.append(self.content)
         outer.append(self.status)
-        outer.append(self.footer)
+        outer.append(footer_row)
         self.set_child(outer)
 
         keys = Gtk.EventControllerKey()
@@ -102,6 +110,8 @@ class TodayWindow(Gtk.ApplicationWindow):
         self._kicker("TODAY")
         self._text("Reading today's plan…", "body")
         self.status.set_text("")
+        self.footer.set_text(DEFAULT_FOOTER)
+        self.plan_button.set_visible(True)
 
         def work() -> None:
             try:
@@ -143,15 +153,27 @@ class TodayWindow(Gtk.ApplicationWindow):
             button = Gtk.Button(label=text)
             if primary:
                 button.add_css_class("primary")
+                if self._default is None:
+                    self._default = button
             button.connect("clicked", lambda _b, cb=callback: cb())
             box.append(button)
         self.content.append(box)
         return box
 
     def _render(self, view: today.TodayView) -> None:
+        """Build the state, then focus its labelled default (never Plan): the first
+        highlighted button, or the unselected list so Enter opens nothing yet."""
+        self._default = None
+        self._build(view)
+        if self._default is not None:
+            self._default.grab_focus()
+        elif view.state in ("choose", "today"):
+            self.rows.grab_focus()
+
+    def _build(self, view: today.TodayView) -> None:
         self._clear()
         self._kicker(TITLES[view.state])
-        self.footer.set_text(FOOTERS.get(view.state, "Esc Close"))
+        self.footer.set_text(FOOTERS.get(view.state, DEFAULT_FOOTER))
         if view.state == "incomplete":
             self._text("I couldn't read the full plan.", "body")
             self._buttons(("Retry", self.refresh, True), ("Open vault", self._open_vault, False),
@@ -204,10 +226,8 @@ class TodayWindow(Gtk.ApplicationWindow):
         if state.status == "valid":
             name = pointer.label + (f" · {pointer.target.heading}" if pointer.target.heading else "")
             self._text(f"Remembered {pointer.saved_at[:10]}", "hint")
-            box = self._buttons((f"Open {name}", lambda: self._open(pointer.target), primary),
-                                ("Forget", self._forget, False))
-            if primary:
-                box.get_first_child().grab_focus()
+            self._buttons((f"Open {name}", lambda: self._open(pointer.target), primary),
+                          ("Forget", self._forget, False))
         elif state.status == "note_missing":
             self._text("The saved note moved.", "body")
             self._buttons(("Choose again", self._choose_note, False), ("Forget", self._forget, False))
@@ -253,9 +273,18 @@ class TodayWindow(Gtk.ApplicationWindow):
         except GLib.Error:
             self._failed(self._open_vault)
 
-    def _failed(self, retry) -> None:
-        self.status.set_text("Couldn't open Obsidian.")
+    def _failed(self, retry, message: str = "Couldn't open Obsidian.") -> None:
+        self.status.set_text(message)
         self._buttons(("Retry", retry, False))
+
+    def _plan(self) -> None:
+        """Hand over to the existing planner; argv only, no shell."""
+        try:
+            Gio.Subprocess.new([self.plan_command], Gio.SubprocessFlags.NONE)
+        except GLib.Error:
+            self._failed(self._plan, "Couldn't open the planner.")
+            return
+        self.close()
 
     def _forget(self) -> None:
         today.forget_pointer(self.state_dir)
@@ -285,6 +314,8 @@ class TodayWindow(Gtk.ApplicationWindow):
         self.picked = relative
         self.session = None
         self.generation += 1  # a late plan read must not replace the chooser
+        self.plan_button.set_visible(False)
+        self.footer.set_text("Esc Back")
         self._clear()
         self._kicker("CHOOSE A SECTION")
         self._text(relative[:-3], "body")
@@ -314,12 +345,17 @@ class TodayWindow(Gtk.ApplicationWindow):
         self._open(target)
 
     def _on_key(self, _controller, keyval, _code, state) -> bool:
+        choosing_note = self.picked is not None and self.session is None
         if keyval == Gdk.KEY_Escape:
-            if self.picked is not None and self.session is None:
+            if choosing_note:
                 self.picked = None
                 self.refresh()
             else:
                 self.close()
+            return True
+        if keyval in (Gdk.KEY_p, Gdk.KEY_P) and state & Gdk.ModifierType.CONTROL_MASK:
+            if not choosing_note:
+                self._plan()
             return True
         if self.session is None or state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
             return False
@@ -338,9 +374,10 @@ class TodayWindow(Gtk.ApplicationWindow):
 
 
 class TodayApp(Gtk.Application):
-    def __init__(self, vault: Path, zone: str, state_dir: Path):
+    def __init__(self, vault: Path, zone: str, state_dir: Path, plan_command: str):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
         self.vault, self.zone, self.state_dir = vault, zone, state_dir
+        self.plan_command = plan_command
 
     def do_startup(self) -> None:
         Gtk.Application.do_startup(self)
@@ -352,7 +389,7 @@ class TodayApp(Gtk.Application):
     def do_activate(self) -> None:
         window = self.get_active_window()
         if window is None:
-            window = TodayWindow(self, self.vault, self.zone, self.state_dir)
+            window = TodayWindow(self, self.vault, self.zone, self.state_dir, self.plan_command)
         window.present()
 
 
@@ -361,8 +398,11 @@ def main(argv: list[str] | None = None) -> int:
                                      description="Read-only Today view: open what is planned")
     parser.add_argument("--vault", type=Path, default=DEFAULT_VAULT)
     parser.add_argument("--timezone", default=None, help="IANA zone (default: system)")
+    parser.add_argument("--plan-command", default="perseverance-open",
+                        help="program started by Plan / Ctrl+P (default: perseverance-open)")
     args = parser.parse_args(argv)
-    app = TodayApp(args.vault.expanduser(), args.timezone or local_zone_name(), today.default_state_dir())
+    app = TodayApp(args.vault.expanduser(), args.timezone or local_zone_name(), today.default_state_dir(),
+                   args.plan_command)
     return app.run([sys.argv[0]])
 
 
