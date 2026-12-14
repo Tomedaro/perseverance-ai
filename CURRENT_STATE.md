@@ -74,7 +74,7 @@ There were no planning sessions after 2026-11-29. From 2026-12-05 to 2026-12-14,
 
 ## Next safe unit
 
-[ADR 0011](docs/adr/0011-navigation-before-outcome.md) puts read-only Today navigation (design unit 9.1, then 9.2) ahead of Phase 3, following the [2026-12-12 design](docs/design/2026-12-12/Perseverance-Engineering.md). Next: a change spec for 9.1. Phase 3 (deterministic Outcome projection of planned versus done) follows. Model-generated or drift-triggered prompts are not built.
+[ADR 0011](docs/adr/0011-navigation-before-outcome.md) puts read-only Today navigation (design unit 9.1, then 9.2) ahead of Phase 3, following the [2026-12-12 design](docs/design/2026-12-12/Perseverance-Engineering.md). Proposed: [change 0010](changes/0010-today-view/SPEC.md), awaiting approval. Phase 3 (deterministic Outcome projection of planned versus done) follows. Model-generated or drift-triggered prompts are not built.
 
 ## Target design, not implementation
 
