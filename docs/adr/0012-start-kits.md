@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-14. Awaiting the user's approval together with [change 0013](../../changes/0013-start-kits/SPEC.md).
+Accepted, 2026-12-14, by the user, with decision A1 (move already-open kit apps to the task workspace). Implemented in [change 0013](../../changes/0013-start-kits/EVIDENCE.md).
 
 ## Context
 

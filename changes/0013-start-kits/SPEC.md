@@ -1,6 +1,6 @@
 # Change 0013 — Start kits: one press opens what a task needs
 
-Status: proposed, awaiting approval, together with [ADR 0012](../../docs/adr/0012-start-kits.md). Builds on [0010](../0010-today-view/EVIDENCE.md), [0011](../0011-today-shortcut/EVIDENCE.md) and [0012](../0012-planner-friction/EVIDENCE.md).
+Status: approved by the user 2026-12-14 with decision A1, together with [ADR 0012](../../docs/adr/0012-start-kits.md); implemented, live check pending. See [evidence](EVIDENCE.md). Builds on [0010](../0010-today-view/EVIDENCE.md), [0011](../0011-today-shortcut/EVIDENCE.md) and [0012](../0012-planner-friction/EVIDENCE.md).
 
 ## Why
 
