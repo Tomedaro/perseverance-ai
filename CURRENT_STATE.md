@@ -68,9 +68,13 @@ Not yet done in Phase 2: relating observed app/domain to the planned task (needs
 
 The user has no plans in TaskNotes yet and wants the system to build them from goals, so planning assistance moved ahead of Phase 3 ([ADR 0010](docs/adr/0010-planning-assistance-before-outcome.md)). `perseverance-plan` (Super+I, floating window) runs a goals/morning/evening/chat conversation with a model the user picks: ChatGPT/Codex models through the Codex CLI or Claude models through Claude Code, both sandboxed away from the vault and home. The model only proposes; accepted tasks are created as new TaskNotes files and the goals note (`Perseverance/Goals.md`) is replaced only on acceptance. Live: Claude answered and the user accepted a goals note; no planner-created tasks yet. See [Change 0007](changes/0007-planning-v0/EVIDENCE.md).
 
+## Launcher reliability — 2026-12-14
+
+There were no planning sessions after 2026-11-29. From 2026-12-05 to 2026-12-14, reminders were dismissed 8 times and opened twice, and 8 runs failed before showing because every launch ran `nix run` on the checkout. [Change 0009](changes/0009-pinned-launcher/SPEC.md) moves Super+I and the reminders to a pinned package in the system generation.
+
 ## Next safe unit
 
-No planning sessions or planner tasks followed in the first three days, so fixed-time morning/evening reminders were added ([Change 0008](changes/0008-planning-reminders/SPEC.md)). Next: a few days of real use so accepted plans exist, then Phase 3: deterministic Outcome projection of planned versus done. Model-generated or drift-triggered prompts are not built.
+[ADR 0011](docs/adr/0011-navigation-before-outcome.md) puts read-only Today navigation (design unit 9.1, then 9.2) ahead of Phase 3, following the [2026-12-12 design](docs/design/2026-12-12/Perseverance-Engineering.md). Next: a change spec for 9.1. Phase 3 (deterministic Outcome projection of planned versus done) follows. Model-generated or drift-triggered prompts are not built.
 
 ## Target design, not implementation
 
