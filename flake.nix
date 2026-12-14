@@ -23,7 +23,26 @@
               exec python3 -m ai_system.planning_cli "$@"
             '';
           };
-        in { inherit mtn plan; default = plan; });
+          # Read-only Today window (change 0010); development command only.
+          today = pkgs.stdenvNoCC.mkDerivation {
+            pname = "perseverance-today";
+            version = "0";
+            dontUnpack = true;
+            nativeBuildInputs = [ pkgs.wrapGAppsHook4 pkgs.gobject-introspection ];
+            buildInputs = [ pkgs.gtk4 ];
+            installPhase = ''
+              mkdir -p $out/bin
+              cat > $out/bin/perseverance-today <<EOF
+              #!${pkgs.runtimeShell}
+              export PYTHONPATH=${./python} PYTHONDONTWRITEBYTECODE=1 PYTHONTZPATH=""
+              export PATH=${pkgs.lib.makeBinPath [ mtn pkgs.bubblewrap ]}:\$PATH
+              exec ${pkgs.python3.withPackages (ps: [ ps.pygobject3 ps.tzdata ])}/bin/python3 -m ai_system.today_gtk "\$@"
+              EOF
+              chmod +x $out/bin/perseverance-today
+            '';
+            meta.mainProgram = "perseverance-today";
+          };
+        in { inherit mtn plan today; default = plan; });
       devShells = nixpkgs.lib.genAttrs systems (system:
         let
           pkgs = import nixpkgs { inherit system; };

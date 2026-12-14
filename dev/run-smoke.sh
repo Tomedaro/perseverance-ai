@@ -45,6 +45,7 @@ tests=(
   tests/activitywatch_observation_smoke.py
   tests/planning_smoke.py
   tests/reminders_smoke.py
+  tests/today_smoke.py
   tests/interaction_lifecycle_smoke.py
   tests/interaction_surface_smoke.py
   tests/interaction_projection_smoke.py

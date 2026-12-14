@@ -1,6 +1,6 @@
 # Change 0010 — Read-only Today view (design unit 9.1)
 
-Status: proposed, awaiting approval. Authority: [ADR 0011](../../docs/adr/0011-navigation-before-outcome.md). Design: [Engineering §9.1](../../docs/design/2026-12-12/Perseverance-Engineering.md), [UX §4](../../docs/design/2026-12-12/Perseverance-UX-UI.md).
+Status: approved by the user 2026-12-14; implemented, see [evidence](EVIDENCE.md). Authority: [ADR 0011](../../docs/adr/0011-navigation-before-outcome.md). Design: [Engineering §9.1](../../docs/design/2026-12-12/Perseverance-Engineering.md), [UX §4](../../docs/design/2026-12-12/Perseverance-UX-UI.md).
 
 ## Why
 

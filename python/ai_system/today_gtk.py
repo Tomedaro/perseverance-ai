@@ -1,0 +1,370 @@
+"""GTK 4 window for the read-only Today view (change 0010).
+
+A thin shell over `ai_system.today`: it renders the chosen state, reads the plan
+off the UI thread, and dispatches Obsidian URIs. Its only write is the
+remembered-note pointer, and only on an explicit Remember.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("Pango", "1.0")
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
+
+from . import today  # noqa: E402
+from .planning import local_zone_name  # noqa: E402
+from .planning_cli import DEFAULT_VAULT  # noqa: E402
+
+APP_ID = "ai.perseverance.Today"
+CSS = b"""
+window.today, window.today > box { background-color: #20212C; background-image: none; color: #F5F2EE; }
+.kicker { font-family: "IBM Plex Mono", monospace; font-size: 13px; color: #BABCCC; letter-spacing: 1px; }
+.headline { font-size: 34px; font-weight: 600; }
+.time { font-family: "IBM Plex Mono", monospace; color: #C4B8FF; font-size: 15px; }
+.body { font-size: 18px; color: #BABCCC; }
+.error { color: #FFB5B5; }
+.hint { font-family: "IBM Plex Mono", monospace; font-size: 13px; color: #BABCCC; }
+button { border-radius: 9px; min-height: 46px; padding: 0 16px; background-image: none; }
+button.primary { background-color: #FFCAAB; color: #30201D; font-weight: 600; }
+list { background: transparent; }
+row { min-height: 48px; padding: 0 8px; border-radius: 9px; }
+row:selected { background: #383A48; }
+.footer { border-top: 1px solid #383A48; padding-top: 12px; }
+"""
+
+TITLES = {
+    "incomplete": "COULDN'T READ THE PLAN",
+    "now": "PLANNED NOW",
+    "choose": "SEVERAL THINGS ARE PLANNED NOW",
+    "today": "FOR TODAY",
+    "empty": "TODAY",
+}
+
+
+FOOTERS = {
+    "now": "Enter Open    Esc Close",
+    "choose": "↑↓ or 1–9 Select    Enter Open    Esc Close",
+    "today": "↑↓ or 1–9 Select    Enter Open    Esc Close",
+    "empty": "Tab Move    Enter Activate    Esc Close",
+}
+
+
+def launch_uri(uri: str) -> None:
+    Gio.AppInfo.launch_default_for_uri(uri, None)
+
+
+class TodayWindow(Gtk.ApplicationWindow):
+    def __init__(self, app: Gtk.Application, vault: Path, zone: str, state_dir: Path):
+        super().__init__(application=app, title="Perseverance")
+        self.vault, self.zone, self.state_dir = vault, zone, state_dir
+        self.generation = 0
+        self.session: today.Session | None = None
+        self.picked: str | None = None
+        self.add_css_class("today")
+        self.set_default_size(768, -1)
+        self.set_resizable(False)
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
+                        margin_top=28, margin_bottom=20, margin_start=36, margin_end=36)
+        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.status = Gtk.Label(xalign=0, wrap=True)
+        self.status.add_css_class("error")
+        self.footer = Gtk.Label(label="Esc Close", xalign=0)
+        self.footer.add_css_class("hint")
+        self.footer.add_css_class("footer")
+        outer.append(self.content)
+        outer.append(self.status)
+        outer.append(self.footer)
+        self.set_child(outer)
+
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self._on_key)
+        self.add_controller(keys)
+        self.refresh()
+
+    # --- reading -------------------------------------------------------------
+
+    def refresh(self) -> None:
+        self.generation += 1
+        generation = self.generation
+        self.session = None
+        self._clear()
+        self._kicker("TODAY")
+        self._text("Reading today's plan…", "body")
+        self.status.set_text("")
+
+        def work() -> None:
+            try:
+                view = today.read_today(self.vault, as_of_epoch=int(time.time()),
+                                        timezone_name=self.zone, state_dir=self.state_dir)
+            except Exception:  # noqa: BLE001 - any read failure is shown as Incomplete
+                view = None
+            GLib.idle_add(self._show, generation, view)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show(self, generation: int, view: today.TodayView | None) -> bool:
+        if generation != self.generation:
+            return False  # a newer request owns the window
+        if view is None:
+            view = today.TodayView("incomplete", (), 0, None, today.PointerState("none"), ())
+        self.session = today.Session(self.vault, view, launch_uri)
+        self._render(view)
+        return False
+
+    # --- rendering -----------------------------------------------------------
+
+    def _clear(self) -> None:
+        while (child := self.content.get_first_child()) is not None:
+            self.content.remove(child)
+
+    def _kicker(self, text: str) -> None:
+        self._text(text, "kicker")
+
+    def _text(self, text: str, css: str) -> Gtk.Label:
+        label = Gtk.Label(label=text, xalign=0, wrap=True)
+        label.add_css_class(css)
+        self.content.append(label)
+        return label
+
+    def _buttons(self, *specs: tuple[str, object, bool]) -> Gtk.Box:
+        box = Gtk.Box(spacing=8)
+        for text, callback, primary in specs:
+            button = Gtk.Button(label=text)
+            if primary:
+                button.add_css_class("primary")
+            button.connect("clicked", lambda _b, cb=callback: cb())
+            box.append(button)
+        self.content.append(box)
+        return box
+
+    def _render(self, view: today.TodayView) -> None:
+        self._clear()
+        self._kicker(TITLES[view.state])
+        self.footer.set_text(FOOTERS.get(view.state, "Esc Close"))
+        if view.state == "incomplete":
+            self._text("I couldn't read the full plan.", "body")
+            self._buttons(("Retry", self.refresh, True), ("Open vault", self._open_vault, False),
+                          ("Close", self.close, False))
+            return
+        if view.state == "now":
+            row = view.rows[0]
+            self._text(row.label, "headline")
+            self._text(row.when, "time")
+            self._buttons((f"{row.open_label}  Enter", self._activate, True))
+        elif view.state in ("choose", "today"):
+            self._list(view)
+        else:
+            self._text("Nothing scheduled.", "body")
+            remembered = view.pointer.status == "valid"
+            if remembered:
+                # The note the user chose to remember is the Enter default on an empty day.
+                self._pointer(view.pointer, primary=True)
+            specs = [("Choose a note", self._choose_note, view.goals is None and not remembered)]
+            if view.goals is not None:
+                specs.insert(0, ("Open goals", lambda: self._open(view.goals), not remembered))
+            self._buttons(*specs)
+            if remembered:
+                return
+        self._pointer(view.pointer)
+
+    def _list(self, view: today.TodayView) -> None:
+        self.rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.rows.set_activate_on_single_click(True)
+        for index, row in enumerate(view.rows):
+            line = Gtk.Box(spacing=16)
+            number = Gtk.Label(label=str(index + 1) if index < 9 else " ")
+            number.add_css_class("hint")
+            when = Gtk.Label(label=row.when, xalign=0, width_chars=12)
+            when.add_css_class("time")
+            label = Gtk.Label(label=row.label, xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
+            line.append(number)
+            line.append(when)
+            line.append(label)
+            self.rows.append(line)
+        self.rows.unselect_all()
+        self.rows.connect("row-selected", self._on_row_selected)
+        self.rows.connect("row-activated", lambda _l, r: self._select_and_open(r.get_index()))
+        self.content.append(self.rows)
+        if view.more:
+            self._text(f"+{view.more} more in TaskNotes", "hint")
+
+    def _pointer(self, state: today.PointerState, *, primary: bool = False) -> None:
+        pointer = state.pointer
+        if state.status == "valid":
+            name = pointer.label + (f" · {pointer.target.heading}" if pointer.target.heading else "")
+            self._text(f"Remembered {pointer.saved_at[:10]}", "hint")
+            box = self._buttons((f"Open {name}", lambda: self._open(pointer.target), primary),
+                                ("Forget", self._forget, False))
+            if primary:
+                box.get_first_child().grab_focus()
+        elif state.status == "note_missing":
+            self._text("The saved note moved.", "body")
+            self._buttons(("Choose again", self._choose_note, False), ("Forget", self._forget, False))
+        elif state.status == "heading_missing":
+            self._text("The saved section moved.", "body")
+            self._buttons(("Open note", lambda: self._open(today.Target(pointer.target.relative_note)), False),
+                          ("Choose again", self._choose_note, False), ("Forget", self._forget, False))
+        elif state.status == "invalid":
+            self._text("The saved note can't be read.", "body")
+            self._buttons(("Choose again", self._choose_note, False), ("Forget", self._forget, False))
+
+    # --- actions -------------------------------------------------------------
+
+    def _on_row_selected(self, _list, row) -> None:
+        if self.session is not None:
+            self.session.select(row.get_index() if row is not None else None)
+
+    def _select_and_open(self, index: int) -> None:
+        if self.session is not None:
+            self.session.select(index)
+            self._activate()
+
+    def _activate(self) -> None:
+        if self.session is None:
+            return
+        try:
+            if self.session.activate() is not None:
+                self.close()
+        except (GLib.Error, ValueError):
+            self._failed(self._activate)
+
+    def _open(self, target: today.Target) -> None:
+        try:
+            launch_uri(today.target_uri(self.vault, target))
+            self.close()
+        except (GLib.Error, ValueError):
+            self._failed(lambda: self._open(target))
+
+    def _open_vault(self) -> None:
+        try:
+            launch_uri(today.vault_uri(self.vault))
+            self.close()
+        except GLib.Error:
+            self._failed(self._open_vault)
+
+    def _failed(self, retry) -> None:
+        self.status.set_text("Couldn't open Obsidian.")
+        self._buttons(("Retry", retry, False))
+
+    def _forget(self) -> None:
+        today.forget_pointer(self.state_dir)
+        self.refresh()
+
+    def _choose_note(self) -> None:
+        dialog = Gtk.FileDialog(title="Choose a note", modal=True)
+        dialog.set_initial_folder(Gio.File.new_for_path(str(self.vault)))
+        notes = Gtk.FileFilter(name="Notes")
+        notes.add_suffix("md")
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(notes)
+        dialog.set_filters(filters)
+        dialog.open(self, None, self._picked)
+
+    def _picked(self, dialog, result) -> None:
+        try:
+            file = dialog.open_finish(result)
+        except GLib.Error:
+            return  # cancelled
+        try:
+            relative = today.relative_from_picked(self.vault, file.get_path())
+            headings = today.note_headings(today.resolve_note(self.vault, relative))
+        except (today.NoteRejected, OSError, TypeError):
+            self.status.set_text("Choose a Markdown note inside the vault.")
+            return
+        self.picked = relative
+        self.session = None
+        self.generation += 1  # a late plan read must not replace the chooser
+        self._clear()
+        self._kicker("CHOOSE A SECTION")
+        self._text(relative[:-3], "body")
+        self.sections = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        for text in ("Whole note", *headings):
+            self.sections.append(Gtk.Label(label=text, xalign=0))
+        self.sections.select_row(self.sections.get_row_at_index(0))
+        self.content.append(self.sections)
+        self._buttons(("Open", lambda: self._open(self._chosen()), False),
+                      ("Remember and open", self._remember, True),
+                      ("Back", self.refresh, False))
+        self.status.set_text("")
+
+    def _chosen(self) -> today.Target:
+        row = self.sections.get_selected_row()
+        index = row.get_index() if row is not None else 0
+        heading = None if index == 0 else row.get_child().get_label()
+        return today.Target(self.picked, heading)
+
+    def _remember(self) -> None:
+        target = self._chosen()
+        try:
+            today.save_pointer(self.state_dir, self.vault, target, now=datetime.now().astimezone())
+        except (today.NoteRejected, ValueError, OSError):
+            self.status.set_text("Couldn't remember that note.")
+            return
+        self._open(target)
+
+    def _on_key(self, _controller, keyval, _code, state) -> bool:
+        if keyval == Gdk.KEY_Escape:
+            if self.picked is not None and self.session is None:
+                self.picked = None
+                self.refresh()
+            else:
+                self.close()
+            return True
+        if self.session is None or state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
+            return False
+        view = self.session.view
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and view.state in ("now", "choose", "today"):
+            if isinstance(self.get_focus(), Gtk.Button):
+                return False  # a focused button activates natively
+            self._activate()  # Enter opens the selected row; with none selected, nothing happens
+            return True
+        if view.state in ("choose", "today") and Gdk.KEY_1 <= keyval <= Gdk.KEY_9:
+            index = keyval - Gdk.KEY_1
+            if index < len(view.rows):
+                self.rows.select_row(self.rows.get_row_at_index(index))
+            return True
+        return False
+
+
+class TodayApp(Gtk.Application):
+    def __init__(self, vault: Path, zone: str, state_dir: Path):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+        self.vault, self.zone, self.state_dir = vault, zone, state_dir
+
+    def do_startup(self) -> None:
+        Gtk.Application.do_startup(self)
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def do_activate(self) -> None:
+        window = self.get_active_window()
+        if window is None:
+            window = TodayWindow(self, self.vault, self.zone, self.state_dir)
+        window.present()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="perseverance-today",
+                                     description="Read-only Today view: open what is planned")
+    parser.add_argument("--vault", type=Path, default=DEFAULT_VAULT)
+    parser.add_argument("--timezone", default=None, help="IANA zone (default: system)")
+    args = parser.parse_args(argv)
+    app = TodayApp(args.vault.expanduser(), args.timezone or local_zone_name(), today.default_state_dir())
+    return app.run([sys.argv[0]])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
