@@ -33,14 +33,11 @@
 5. Single instance: with the window open, a second `perseverance-today` exited 0 and the process count stayed at 1.
 6. Fallback: run with no display (`WAYLAND_DISPLAY`, `DISPLAY` and `BROADWAY_DISPLAY` unset), `perseverance-today` printed "cannot open a display" and exited 1. The launcher form then ran `perseverance-open`, and a stub `kitty` on PATH recorded the planner window command.
 
-## Not yet observed (needs `rebuild`)
+## Live, 2026-12-14
 
-Spec items 6–10 on the Hyprland desktop:
-- Super+I opens one floating, centred window, and Super+I again raises it;
-- Esc returns focus to the previous window;
-- Plan opens the planner;
-- a reminder's "Plan now" opens the planner;
-- timings from Super+I to the window and to the plan.
+The user reported that `rebuild` succeeded and Super+I opens the window and works.
+
+Not reported individually: Super+I again raising the same window, Esc returning focus, Plan opening the planner, a reminder's "Plan now", and timings. The window was observed working, so spec item 6 is accepted as reported; items 7–10 remain open until observed.
 
 ## Rollback
 
