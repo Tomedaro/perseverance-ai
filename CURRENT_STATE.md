@@ -66,7 +66,13 @@ Not yet done in Phase 2: relating observed app/domain to the planned task (needs
 
 ## Planning v0 — in use
 
-The user has no plans in TaskNotes yet and wants the system to build them from goals, so planning assistance moved ahead of Phase 3 ([ADR 0010](docs/adr/0010-planning-assistance-before-outcome.md)). `perseverance-plan` (Super+I, floating window) runs a goals/morning/evening/chat conversation with a model the user picks: ChatGPT/Codex models through the Codex CLI or Claude models through Claude Code, both sandboxed away from the vault and home. The model only proposes; accepted tasks are created as new TaskNotes files and the goals note (`Perseverance/Goals.md`) is replaced only on acceptance. Live: Claude answered and the user accepted a goals note; no planner-created tasks yet. See [Change 0007](changes/0007-planning-v0/EVIDENCE.md).
+The user had no plans in TaskNotes and wanted the system to build them from goals, so planning assistance moved ahead of Phase 3 ([ADR 0010](docs/adr/0010-planning-assistance-before-outcome.md)).
+
+- **What it is:** `perseverance-plan` (reached from the Today window's Plan / Ctrl+P and from reminders) runs a conversation with a model the user picks: ChatGPT/Codex models through the Codex CLI or Claude models through Claude Code, both sandboxed away from the vault and home.
+- **What it may write:** the model only proposes. Accepted tasks are created as new TaskNotes files, and the goals note (`Perseverance/Goals.md`) is replaced only on acceptance.
+- **Live:**
+  - a goals note was accepted on 2026-11-29 ([Change 0007](changes/0007-planning-v0/EVIDENCE.md));
+  - after [change 0012](changes/0012-planner-friction/EVIDENCE.md), the first planner-created task (a 5-minute date-only French speaking task) was accepted on 2026-12-14, and the Today window now lists it.
 
 ## Launcher reliability — 2026-12-14
 

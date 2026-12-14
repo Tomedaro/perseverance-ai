@@ -44,12 +44,16 @@ Spec acceptance 1–7:
 6. Intake, decline, no-overwrite, goals-guard, failure, sandbox and login tests pass, adapted to send a first message. `test_model_picked_before_first_message_and_remembered` is replaced by the tests in items 1 and 4.
 7. Isolated gate `nix develop -c bash dev/check.sh`: exit 0, `Standalone offline verification: PASS`, 131 sources compiled. The NixOS system build with the new pin succeeded. Its `perseverance-plan` contains the new instructions, and `printf '/quit\n' | unshare -rn perseverance-plan` printed the header and "What would you like to plan?" with networking unshared, exited 0, and left the planning state directory unchanged.
 
-## Not yet observed (needs `rebuild`)
+## Live, 2026-12-14 (user's terminal output; task wording not repeated here)
 
-Spec items 8–10:
-- Plan / Ctrl+P shows the header and opening line without a model list or wait;
-- one real request gets a short reply with at most one question (record the number of proposed tasks and whether anything felt pushy);
-- `/quit` at the opening line leaves no session log.
+- **Item 8 — accepted.** The planner showed `Perseverance planning · ChatGPT / Codex (account default) · /model changes it · /quit leaves` and "What would you like to plan?", with no model list and no model call before input.
+- **Item 9 — accepted.**
+  - The request "What should I do?" got a two-sentence reply, word-wrapped, with no question, one concrete 5-minute date-only French speaking task with a goal-linked why, and no review prompt.
+  - The user accepted it (`a`); the planner printed `created task: …`.
+  - This is the first planner-created task since Planning v0 went live.
+  - Whether anything felt pushy was not reported.
+- **Follow-through to 0010/0011.** A read-only `read_today` on the live vault (networking unshared) now returns state `today` with one "Today" row whose target is a `TaskNotes/` note, so Super+I offers the created task directly.
+- **Item 10 — not yet observed:** `/quit` at the opening line leaving no session log. A logged session exists for the real request, as expected.
 
 ## Rollback
 
