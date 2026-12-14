@@ -37,6 +37,14 @@ Start with the top-level canonical docs:
 - [Policy and configuration lifecycle](./POLICY_AND_CONFIGURATION_LIFECYCLE.md)
 - [Future capabilities and modularity](./FUTURE_CAPABILITIES_AND_MODULARITY.md)
 
+## Design proposals
+
+The 2026-12-12 experience and interface redesign. It is a proposal, not implemented behaviour, and is adopted unit by unit through [ADR 0011](./adr/0011-navigation-before-outcome.md):
+
+- [Experience and interface](./design/2026-12-12/Perseverance-UX-UI.md)
+- [Technical design and build units](./design/2026-12-12/Perseverance-Engineering.md)
+- [Evidence and design precedents](./design/2026-12-12/Perseverance-Research.md)
+
 ## Historical transition records
 
 These explain how the current documentation set was created. They are not current implementation plans:
