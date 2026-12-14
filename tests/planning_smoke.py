@@ -237,6 +237,7 @@ def test_start_kit_is_shown_resolved_and_saved_only_on_yes():
             text = "\n".join(lines)
             assert "Proposed Start kit for French speaking:" in text and "App    Anki (anki.desktop)" in text
             assert "Link   https://chatgpt.com/g/g-p-1/project (opens in ChatGPT, chatgpt.desktop)" in text
+            assert "Start will appear on 1 task(s) with project French speaking." in text, text
             assert "(ignored invalid suggestion: start kit: no single installed app named in your message: " \
                    "Telegram)" in text, text
             assert ("saved Start kit: French speaking" if saved else "declined Start kit: French speaking") in text
@@ -252,6 +253,17 @@ def test_start_kit_is_shown_resolved_and_saved_only_on_yes():
         context = model.prompts[0].split("## Conversation so far")[0]
         assert "## Projects that already have a Start kit\n- French speaking" in context
         assert "chatgpt.com" not in context and "anki.desktop" not in context
+
+
+def test_kit_for_an_unused_project_name_says_which_projects_exist():
+    from ai_system.today import Kit, Step
+    kit = Kit(("French speaking",), (Step("app", "anki.desktop", "Anki"),))
+    tasks = [{"title": "a", "projects": ["French"]}, {"title": "b", "projects": ["Anki Recovery"]},
+             {"title": "c", "projects": ["Old"], "archived": True}]
+    assert planning_cli._kit_reach(kit, tasks) == \
+        "No task uses project French speaking yet. Projects in use: Anki Recovery, French."
+    assert planning_cli._kit_reach(Kit(("french",), kit.steps), tasks) == \
+        "Start will appear on 1 task(s) with project french."
 
 
 def test_model_list_comes_from_codex_cache_listing_only():

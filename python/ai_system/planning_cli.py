@@ -49,9 +49,11 @@ from .tasknotes_reader import read_tasknotes_snapshot
 from .today import (
     HINTS,
     DesktopApp,
+    Kit,
     Step,
     default_state_dir,
     installed_apps,
+    kit_for,
     load_kits,
     resolve_kit,
     save_kit,
@@ -76,6 +78,7 @@ class PlanningSession:
     # Start kits (change 0013): where approved kits live and how installed apps are listed.
     kit_dir: Path | None = None
     apps: Callable[[], Mapping[str, DesktopApp]] = installed_apps
+    last_tasks: list[dict[str, Any]] = field(default_factory=list)  # from the latest read, for local display
 
     def now(self) -> datetime:
         return datetime.fromtimestamp(self.clock(), ZoneInfo(self.timezone_name))
@@ -96,6 +99,7 @@ class PlanningSession:
             self.mode = choose_mode(has_goals=bool(goals), now=now)
         pending = [{"role": "user", "text": user_text}]
         tasks = snapshot.get("tasks") if isinstance(snapshot.get("tasks"), list) else []
+        self.last_tasks = tasks
         kits = load_kits(self.kit_dir) if self.kit_dir is not None else {}
         kit_projects = sorted({name for kit in kits.values() for name in kit.projects}, key=str.casefold)
         prompt = build_prompt(mode=self.mode, now=now, goals_note=goals, tasks=tasks,
@@ -211,6 +215,7 @@ def present(session: PlanningSession, proposal: Proposal, *, ask: Callable[[str]
         show(f"Proposed Start kit for {kit.projects[0]}:")
         for number, step in enumerate(kit.steps, 1):
             show(wrap(f"  {number}. {_describe_step(step)}", width, hang="     "))
+        show(wrap(_kit_reach(kit, session.last_tasks), width, hang="  "))
         accept_kit = ask(f"Save this Start kit for {kit.projects[0]}? [y/N] ").strip().lower() in ("y", "yes")
     if proposal.goals_note is not None or proposal.tasks or proposal.start_kit is not None:
         for line in session.apply(proposal, accept_goals=accept_goals, task_numbers=numbers,
@@ -227,6 +232,19 @@ def _describe_step(step: Step) -> str:
     if step.kind == "link":
         return f"Link   {step.target}" + (f" (opens in {step.label}, {step.via})" if step.via else " (default browser)")
     return f"Hint   {HINTS[step.target]}"
+
+
+def _kit_reach(kit: Kit, tasks: list[dict[str, Any]]) -> str:
+    """Which open tasks would get Start, computed locally, so a mismatched project name is visible."""
+    project = kit.projects[0]
+    kits = {name.casefold(): kit for name in kit.projects}
+    live = [t for t in tasks if isinstance(t, dict) and not t.get("archived")]
+    reached = [t for t in live if kit_for(t, kits) is not None]
+    if reached:
+        return f"Start will appear on {len(reached)} task(s) with project {project}."
+    names = sorted({p for t in live for p in t.get("projects", []) if isinstance(p, str)}, key=str.casefold)
+    used = f" Projects in use: {', '.join(names)}." if names else ""
+    return f"No task uses project {project} yet.{used}"
 
 
 FATAL = ("model_tool_missing",)
