@@ -19,6 +19,10 @@ The user's `rebuild` failed at 19:23. The 19:00 evening reminder was still runni
 
 Fix: the reminder units set `X-SwitchMethod=keep-old` (supported by the pinned Home Manager option and `sd-switch` 0.6.4). A running reminder finishes on its old definition; the new one applies at the next timer run. Verification: with the evening reminder still running (PID 128773), the rebuilt Home Manager generation activated as the user in 0.46 s and logged `Keeping old units: perseverance-remind-evening.service`. The reminder kept its PID. The generated unit contains `X-SwitchMethod=keep-old`.
 
+## Second activation, 2026-12-14
+
+The user reported `rebuild` succeeded. Observed afterwards: the current system is a new generation (`system-509-link`), `home-manager-daniil.service` is active, and both reminder units run `…-perseverance-plan/bin/perseverance-plan --remind …`.
+
 ## Not yet observed
 
-A successful `rebuild` that adds the boot entry. After that: a timer firing, and Super+I opening the planner with no evaluation or download, including while offline.
+A timer firing under the new units, and Super+I opening the planner with no evaluation or download, including while offline.
