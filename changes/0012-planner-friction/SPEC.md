@@ -1,6 +1,6 @@
 # Change 0012 — Planner without the friction
 
-Status: proposed, awaiting approval. Authority: [ADR 0010](../../docs/adr/0010-planning-assistance-before-outcome.md). This is planning work, so it is not gated by ADR 0011. Design: [UX §5 "Change to 30_PLANNER_PROMPT_AND_SCHEMA.md"](../../docs/design/2026-12-12/Perseverance-UX-UI.md) and the parts of [Engineering §9.4](../../docs/design/2026-12-12/Perseverance-Engineering.md) that apply to the existing terminal planner. It is reached through Plan / Ctrl+P in the Today window ([change 0011](../0011-today-shortcut/SPEC.md)) and from reminders.
+Status: approved by the user 2026-12-14; implemented, live check pending — see [evidence](EVIDENCE.md). Authority: [ADR 0010](../../docs/adr/0010-planning-assistance-before-outcome.md). This is planning work, so it is not gated by ADR 0011. Design: [UX §5 "Change to 30_PLANNER_PROMPT_AND_SCHEMA.md"](../../docs/design/2026-12-12/Perseverance-UX-UI.md) and the parts of [Engineering §9.4](../../docs/design/2026-12-12/Perseverance-Engineering.md) that apply to the existing terminal planner. It is reached through Plan / Ctrl+P in the Today window ([change 0011](../0011-today-shortcut/SPEC.md)) and from reminders.
 
 ## Why
 

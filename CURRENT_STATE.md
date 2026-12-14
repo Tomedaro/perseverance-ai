@@ -78,7 +78,7 @@ There were no planning sessions after 2026-11-29. From 2026-12-05 to 2026-12-14,
 
 - [Change 0010](changes/0010-today-view/EVIDENCE.md): a GTK window that shows what is planned now or today, opens the task note in Obsidian, and can remember one note section. It makes no model calls and no vault writes. Accepted live: Obsidian reached the remembered heading; about 10 s one-time setup.
 - [Change 0011](changes/0011-today-shortcut/EVIDENCE.md): Super+I opens that window, which hands over to the planner via Plan / Ctrl+P and falls back to the planner if it cannot start. Live: opens and works; the remaining desktop checks are listed in its evidence.
-- Proposed: [change 0012](changes/0012-planner-friction/SPEC.md), awaiting approval. The planner stops showing the model list at start and stops calling the model before the user asks, and adopts the design's shorter prompt.
+- [Change 0012](changes/0012-planner-friction/EVIDENCE.md): the planner starts with one header naming the model and a local opening line. It reads and sends nothing until the user's first message, shows the model list only on `/model`, uses the design's shorter prompt, and wraps text. Offline gate passed; live check pending after rebuild.
 
 Phase 3 (deterministic Outcome projection of planned versus done) follows. Model-generated or drift-triggered prompts are not built.
 
