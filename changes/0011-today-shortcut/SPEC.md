@@ -1,6 +1,6 @@
 # Change 0011 — Super+I opens the Today window (design unit 9.2)
 
-Status: proposed, awaiting approval. Authority: [ADR 0011](../../docs/adr/0011-navigation-before-outcome.md). Design: [Engineering §9.2](../../docs/design/2026-12-12/Perseverance-Engineering.md). Depends on [change 0010](../0010-today-view/EVIDENCE.md) (accepted live) and the pinned launcher from [change 0009](../0009-pinned-launcher/SPEC.md).
+Status: approved by the user 2026-12-14; implemented, live check pending — see [evidence](EVIDENCE.md). Authority: [ADR 0011](../../docs/adr/0011-navigation-before-outcome.md). Design: [Engineering §9.2](../../docs/design/2026-12-12/Perseverance-Engineering.md). Depends on [change 0010](../0010-today-view/EVIDENCE.md) (accepted live) and the pinned launcher from [change 0009](../0009-pinned-launcher/SPEC.md).
 
 ## Why
 
