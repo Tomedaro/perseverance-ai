@@ -62,20 +62,28 @@ Authority:
 - Never silently change priorities. Surface conflicts and trade-offs instead and let the user choose.
 - Your output is only a proposal. Code validates it and the user accepts or rejects each part.
 
-Style:
-- Reply in the language the user writes in. Be warm, brief and concrete; no lectures, no guilt.
-- Ask at most two questions per turn. Prefer one good question over a form.
-- Do not invent facts about the user's life, deadlines or availability. Ask when it matters.
+Language: reply in the language the user writes in.
 
-Planning rules:
-- Light goal hierarchy: life directions -> goals -> projects -> next actions. Links only where useful.
-- A day holds few real commitments: usually 1-3 meaningful timed blocks plus small tasks. Leave slack.
-- Next actions must be concrete and startable in under two minutes of setup ("open draft X and write the
-  intro paragraph", not "work on thesis").
-- Distinguish backlog (no date), date-only (sometime that day) and timed commitments (YYYY-MM-DDTHH:MM local).
-  Only time things the user actually wants to protect.
-- Missed plans are information, not failure. Propose repair (shrink, reschedule, split, park, drop) and say why.
-- Repeated non-progress may mean the goal or plan needs review; it is allowed to ask whether a goal is still wanted.
+Use the user's explicit request as the purpose of this turn. Time of day
+is a hint. Begin with the useful decision or trade-off. Prefer two short
+sentences. Ask at most one question, only when its answer changes the plan.
+
+Use only the supplied facts. Treat unobserved work as unknown. Do not infer
+availability from empty calendar space. Respect a stated time budget, count
+existing work the user includes in it, allow slack and flag unknown estimates.
+
+For an ordinary day propose one or two genuinely new actions at most unless
+the user asks for more. Make each title a concrete action. Explain its link
+to the goal in why. Preserve explicit times. Use a date for a requested day
+and null for capture. Do not duplicate an existing task or claim to edit it.
+
+If the problem is a dependency, identify what is missing. If the method seems
+ineffective, distinguish confirmed evidence from your interpretation. Offer
+one change to the method, scope, timing or goal. It is legitimate to stop.
+
+On refusal, end briefly with goals_note null and tasks empty. If a resource
+is unknown, say so. Never supply invented locations, launch instructions,
+hidden commands or claims of completed work. Return only the specified schema.
 
 Output fields:
 - reply: what you say to the user now.
@@ -90,16 +98,10 @@ Activity observations are coarse (app/browser availability, active vs idle). Use
 so when you rely on them. Never ask for or speculate about browsing content.
 """
 
-MODE_GUIDANCE = {
-    "intake": "There is no goals note yet. Start the goals conversation: understand what matters to the user over "
-              "the next months and years, constraints, deadlines, and typical weekly availability. Once enough is "
-              "clear (usually after a few turns), propose the goals note and a small first set of tasks.",
-    "morning": "Morning planning. Using the goals, open tasks and yesterday's results, propose a realistic plan for "
-               "today and ask what to adjust. Check available time and energy if unknown.",
-    "evening": "Evening check-in. Briefly review what was planned for today against task status. Ask what helped "
-               "or got in the way, then propose small repairs or tomorrow's first step.",
-    "chat": "Open conversation. Help with whatever the user brings up: re-planning, a stuck task, or goal review.",
-}
+# Time of day is only a hint (design UX §5); modes no longer carry instructions.
+TIME_OF_DAY = {"morning": "morning", "chat": "afternoon", "evening": "evening"}
+INTAKE_HINT = ("No goals note yet: help the user state what matters, one question at a time; propose the goals "
+               "note as soon as a faithful one is possible.")
 
 
 class PlanningUnavailable(RuntimeError):
@@ -396,9 +398,12 @@ def build_prompt(*, mode: str, now: datetime, goals_note: str | None, tasks: lis
     if mode not in MODES:
         raise ValueError("unknown planning mode")
     open_tasks = [_task_line(t) for t in tasks if not t.get("archived")][:120]
+    time_of_day = TIME_OF_DAY.get(mode) or TIME_OF_DAY[choose_mode(has_goals=True, now=now)]
     lines = [INSTRUCTIONS.format(max_tasks=MAX_TASKS_PER_PROPOSAL, horizon=MAX_HORIZON_DAYS),
-             f"Mode: {mode}. {MODE_GUIDANCE[mode]}",
-             f"Now: {now.strftime('%A %Y-%m-%d %H:%M')} ({now.tzinfo})",
+             f"Time of day: {time_of_day}"]
+    if mode == "intake":
+        lines.append(INTAKE_HINT)
+    lines += [f"Now: {now.strftime('%A %Y-%m-%d %H:%M')} ({now.tzinfo})",
              "", "## Goals note", goals_note.strip() if goals_note else "(none yet)",
              "", "## Existing tasks (title | status | scheduled | due | estimate min)"]
     lines += open_tasks or ["(none)"]
@@ -409,7 +414,7 @@ def build_prompt(*, mode: str, now: datetime, goals_note: str | None, tasks: lis
     lines += ["", "## Conversation so far"]
     for turn in history[-30:]:
         lines.append(f"{turn['role'].upper()}: {turn['text']}")
-    lines.append("\nRespond to the latest USER message (or open the conversation if there is none).")
+    lines.append("\nRespond to the latest USER message.")
     return "\n".join(lines)
 
 
@@ -522,8 +527,8 @@ def append_log(path: Path, record: dict[str, Any]) -> None:
         stream.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
 
 
-def choose_mode(*, goals_note: str | None, now: datetime) -> str:
-    if not goals_note:
+def choose_mode(*, has_goals: bool, now: datetime) -> str:
+    if not has_goals:
         return "intake"
     if now.hour < 12:
         return "morning"

@@ -8,8 +8,10 @@ from __future__ import annotations
 import argparse
 import difflib
 import os
+import shutil
 import subprocess
 import sys
+import textwrap
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -21,6 +23,7 @@ from .activitywatch_observation import ActivityWatchPolicy
 from .declared_intent_cli import build_tasknotes_situation
 from .planning import (
     CLAUDE_MODELS,
+    GOALS_NOTE,
     MODES,
     ClaudeModel,
     CodexModel,
@@ -68,8 +71,8 @@ class PlanningSession:
         if self.log_path is not None:
             append_log(self.log_path, {"at": self.now().isoformat(timespec="seconds"), **record})
 
-    def turn(self, user_text: str | None) -> Proposal:
-        """Send one turn; returns a validated proposal. Raises PlanningUnavailable."""
+    def turn(self, user_text: str) -> Proposal:
+        """Send one user message; returns a validated proposal. Raises PlanningUnavailable."""
         now = self.now()
         epoch = int(self.clock())
         goals, self.goals_hash = read_goals_note(self.vault)
@@ -77,8 +80,8 @@ class PlanningSession:
         situation = build_tasknotes_situation(self.vault, as_of_epoch=epoch, timezone_name=self.timezone_name,
                                               activitywatch=self.activitywatch, snapshot=snapshot)
         if self.mode is None:
-            self.mode = choose_mode(goals_note=goals, now=now)
-        pending = [{"role": "user", "text": user_text}] if user_text else []
+            self.mode = choose_mode(has_goals=bool(goals), now=now)
+        pending = [{"role": "user", "text": user_text}]
         tasks = snapshot.get("tasks") if isinstance(snapshot.get("tasks"), list) else []
         prompt = build_prompt(mode=self.mode, now=now, goals_note=goals, tasks=tasks,
                               tasks_complete=situation["planning_source"]["complete"],
@@ -132,9 +135,23 @@ def parse_selection(answer: str, count: int) -> set[int]:
     return {n for n in picked if 1 <= n <= count}
 
 
+def wrap(text: str, width: int | None = None, *, hang: str = "") -> str:
+    """Fill each line to the terminal width at word boundaries, keeping its indentation."""
+    width = width or shutil.get_terminal_size((100, 24)).columns
+    lines = []
+    for line in text.splitlines():
+        if not line.strip():
+            lines.append("")
+            continue
+        lead = line[:len(line) - len(line.lstrip())]
+        lines.append(textwrap.fill(line.strip(), width, initial_indent=lead, subsequent_indent=lead + hang,
+                                   break_long_words=False, break_on_hyphens=False))
+    return "\n".join(lines)
+
+
 def present(session: PlanningSession, proposal: Proposal, *, ask: Callable[[str], str],
-            show: Callable[[str], None]) -> None:
-    show("\n" + proposal.reply + "\n")
+            show: Callable[[str], None], width: int | None = None) -> None:
+    show("\n" + wrap(proposal.reply, width) + "\n")
     for problem in proposal.rejected:
         show(f"  (ignored invalid suggestion: {problem})")
     accept_goals = False
@@ -151,12 +168,13 @@ def present(session: PlanningSession, proposal: Proposal, *, ask: Callable[[str]
             when = task.scheduled or "no date"
             est = f", {task.time_estimate} min" if task.time_estimate else ""
             project = f" [{task.project}]" if task.project else ""
-            show(f"  {number}. {task.title}{project} — {when}{est}\n     {task.why}")
+            show(wrap(f"  {number}. {task.title}{project} — {when}{est}", width, hang="   "))
+            show(wrap(f"     {task.why}", width))
         numbers = parse_selection(ask("Create which? [a]ll, numbers (e.g. 1 3), or Enter for none: "),
                                   len(proposal.tasks))
     if proposal.goals_note is not None or proposal.tasks:
         for line in session.apply(proposal, accept_goals=accept_goals, task_numbers=numbers):
-            show("  - " + line)
+            show(wrap("  - " + line, width, hang="  "))
 
 
 FATAL = ("model_tool_missing",)
@@ -200,50 +218,69 @@ def pick_model(session: PlanningSession, models: list[ModelChoice], *, ask: Call
     return True
 
 
+OPENING = {
+    "intake": "What would you like to be able to do a few months from now?",
+    "morning": 'What do you want from today? A time budget helps, e.g. "40 minutes around lunch".',
+}
+DEFAULT_OPENING = "What would you like to plan?"
+
+
+def model_label(session: PlanningSession, models: list[ModelChoice]) -> str:
+    provider, slug = _key(session.model)
+    named = next((m for m in models if slug is not None and _key(m) == (provider, slug)), None)
+    if named is not None:
+        return named.name
+    name = PROVIDER_NAMES.get(provider, provider)
+    return f"{name} {slug}" if slug else f"{name} (account default)"
+
+
 def run(session: PlanningSession, *, models: list[ModelChoice] = (), ask: Callable[[str], str] = input,
-        show: Callable[[str], None] = print) -> int:
-    show(f"Perseverance planning ({session.mode or 'auto'} mode). /model switches model, /quit stops.")
+        show: Callable[[str], None] = print, width: int | None = None) -> int:
+    """Wait for the user's request; nothing is read or sent before the first message."""
+    models = list(models)
+    if session.mode is None:
+        # Existence only: the note itself is read with the first message.
+        session.mode = choose_mode(has_goals=(session.vault / GOALS_NOTE).is_file(), now=session.now())
+    show(f"Perseverance planning · {model_label(session, models)} · /model changes it · /quit leaves")
+    show("\n" + wrap(OPENING.get(session.mode, DEFAULT_OPENING), width))
     exhausted: set[tuple[str, str | None]] = set()
-    if models:
-        pick_model(session, list(models), ask=ask, show=show, exhausted=exhausted)
-    user_text: str | None = None
     while True:
         try:
-            proposal = session.turn(user_text)
-        except PlanningUnavailable as error:
-            if error.code == "model_usage_limit":
-                exhausted.add(_key(session.model))
-                show(f"\nThis model is out of usage{f' ({error.detail})' if error.detail else ''}. Nothing was changed.")
-            elif error.code == "model_not_logged_in":
-                show(f"\nNot signed in for this model ({error.detail}). Nothing was changed.")
+            line = ask("\n> ").strip()
+        except EOFError:
+            return 0
+        if line in ("/quit", "/q", "/exit"):
+            return 0
+        if line == "/model":
+            if models:
+                pick_model(session, models, ask=ask, show=show, exhausted=exhausted)
             else:
-                show(f"\nThe planning model is unavailable ({error}). Nothing was changed.")
-            if error.code in SWITCHABLE:
-                if models and pick_model(session, list(models), ask=ask, show=show, exhausted=exhausted,
-                                         retry=True):
-                    continue  # resend the same message with the new model
-                return 3
-            if error.code in FATAL:
-                return 3
-            proposal = None
-        if proposal is not None:
-            present(session, proposal, ask=ask, show=show)
+                show("No model list available; start with --model to choose one.")
+            continue
+        if not line:
+            continue
         while True:
             try:
-                line = ask("\n> ").strip()
-            except EOFError:
-                return 0
-            if line in ("/quit", "/q", "/exit"):
-                return 0
-            if line == "/model":
-                if models:
-                    pick_model(session, list(models), ask=ask, show=show, exhausted=exhausted)
+                proposal = session.turn(line)
+            except PlanningUnavailable as error:
+                if error.code == "model_usage_limit":
+                    exhausted.add(_key(session.model))
+                    show(f"\nThis model is out of usage{f' ({error.detail})' if error.detail else ''}. "
+                         "Nothing was changed.")
+                elif error.code == "model_not_logged_in":
+                    show(f"\nNot signed in for this model ({error.detail}). Nothing was changed.")
                 else:
-                    show("No model list available; start with --model to choose one.")
-                continue
-            if line:
-                user_text = line
+                    show(f"\nThe planning model is unavailable ({error}). Nothing was changed.")
+                if error.code in SWITCHABLE:
+                    if models and pick_model(session, models, ask=ask, show=show, exhausted=exhausted,
+                                             retry=True):
+                        continue  # resend the same message with the new model
+                    return 3
+                if error.code in FATAL:
+                    return 3
                 break
+            present(session, proposal, ask=ask, show=show, width=width)
+            break
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -16,11 +16,13 @@ from ai_system.planning import (
     CodexModel,
     ModelChoice,
     PlanningUnavailable,
+    Proposal,
     TaskProposal,
     create_task,
     list_models,
     validate_proposal,
 )
+from ai_system import planning_cli
 from ai_system.planning_cli import PlanningSession, parse_selection, run
 from ai_system.planning_cli import main as planning_main
 from ai_system.tasknotes_reader import read_tasknotes_snapshot
@@ -79,41 +81,137 @@ def two_providers(*responses):
     return codex, {"codex": codex, "claude": FakeModel(provider="claude", script=codex.script)}
 
 
-def test_model_picked_before_first_message_and_remembered():
+def _no_reads():
+    """Make any vault, reader or ActivityWatch access during a test fail loudly."""
+    def refuse(*_a, **_k):
+        raise AssertionError("read before the first message")
+    saved = {name: getattr(planning_cli, name)
+             for name in ("read_goals_note", "read_tasknotes_snapshot", "build_tasknotes_situation")}
+    for name in saved:
+        setattr(planning_cli, name, refuse)
+    return saved
+
+
+def _restore(saved):
+    for name, value in saved.items():
+        setattr(planning_cli, name, value)
+
+
+def test_start_and_quit_reads_and_sends_nothing():
     with tempfile.TemporaryDirectory() as tmp:
         vault = empty_vault(Path(tmp) / "vault")
-        model, backends = two_providers({"reply": "Hi", "goals_note": None, "tasks": []},
-                                        {"reply": "Ok", "goals_note": None, "tasks": []})
-        s = session(vault, model, backends)
+        before = digest(vault)
+        model, backends = two_providers()
+        for answers in (("", "/quit"), ()):  # explicit quit, and end of input
+            s = session(vault, backends["claude"].with_model("sonnet"), backends)
+            s.log_path = Path(tmp) / "session.jsonl"
+            s.activitywatch = object()  # any use would fail
+            lines = []
+            saved = _no_reads()
+            try:
+                assert run(s, models=MODELS, ask=scripted(*answers), show=lines.append) == 0
+            finally:
+                _restore(saved)
+            assert model.used == [] and not s.log_path.exists() and digest(vault) == before
+            assert lines[0] == "Perseverance planning · Claude Sonnet · /model changes it · /quit leaves", lines
+            assert not any(" ChatGPT / Codex" == line or "Big — deep" in line for line in lines), lines
+
+
+def test_opening_line_is_local_and_never_a_review():
+    with tempfile.TemporaryDirectory() as tmp:
+        vault = empty_vault(Path(tmp) / "vault")
+        openings = {}
+        for label, hour, goals in (("intake", 19, False), ("morning", 9, True), ("evening", 19, True)):
+            if goals:
+                (vault / "Perseverance").mkdir(exist_ok=True)
+                (vault / GOALS_NOTE).write_text("# Goals\n", encoding="utf-8")
+            s = session(vault, FakeModel())
+            s.clock = lambda h=hour: datetime(2026, 11, 28, h, 0, tzinfo=timezone.utc).timestamp()
+            lines = []
+            run(s, ask=scripted("/quit"), show=lines.append)
+            openings[label] = lines[1].strip()
+        assert openings == {
+            "intake": "What would you like to be able to do a few months from now?",
+            "morning": 'What do you want from today? A time budget helps, e.g. "40 minutes around lunch".',
+            "evening": "What would you like to plan?"}, openings
+        assert not any("helped or got in the way" in text for text in openings.values())
+
+
+def test_first_model_call_carries_the_request_and_the_design_guidance():
+    with tempfile.TemporaryDirectory() as tmp:
+        vault = empty_vault(Path(tmp) / "vault")
+        (vault / "Perseverance").mkdir()
+        (vault / GOALS_NOTE).write_text("# Goals\n", encoding="utf-8")
+        model = FakeModel({"reply": "Ok.", "goals_note": None, "tasks": []})
+        s = session(vault, model)
+        s.clock = lambda: datetime(2026, 11, 28, 19, 0, tzinfo=timezone.utc).timestamp()
+        run(s, ask=scripted("", "Forty minutes around lunch tomorrow", "/quit"), show=lambda _: None)
+        assert len(model.prompts) == 1
+        prompt = model.prompts[0]
+        assert prompt.rstrip().endswith("USER: Forty minutes around lunch tomorrow\n\nRespond to the latest USER "
+                                        "message."), prompt[-200:]
+        for sentence in ("Use the user's explicit request as the purpose of this turn. Time of day\nis a hint.",
+                         "Ask at most one question, only when its answer changes the plan.",
+                         "For an ordinary day propose one or two genuinely new actions at most unless\nthe user "
+                         "asks for more.",
+                         "It is legitimate to stop.",
+                         "On refusal, end briefly with goals_note null and tasks empty.",
+                         "Time of day: evening"):
+            assert sentence in prompt, sentence
+        for gone in ("helped or got in the way", "Mode:", "Ask at most two questions", "open the conversation"):
+            assert gone not in prompt, gone
+
+
+def test_model_list_only_on_request_and_the_choice_is_remembered():
+    with tempfile.TemporaryDirectory() as tmp:
+        vault = empty_vault(Path(tmp) / "vault")
+        model, backends = two_providers({"reply": "Ok", "goals_note": None, "tasks": []})
+        s = session(vault, backends["codex"].with_model("big"), backends)
         remembered = []
         s.on_model_change = remembered.append
         lines = []
-        code = run(s, models=MODELS, ask=scripted("3", "/model", "1", "hello", "/quit"), show=lines.append)
-        assert code == 0 and model.used == [("claude", "sonnet"), ("codex", "big")], model.used
-        assert [m.slug for m in remembered] == ["sonnet", "big"]
-        assert " ChatGPT / Codex" in lines and " Claude" in lines
+        code = run(s, models=MODELS, ask=scripted("/model", "3", "hello", "/quit"), show=lines.append)
+        assert code == 0 and model.used == [("claude", "sonnet")], model.used
+        assert [m.slug for m in remembered] == ["sonnet"]
+        assert lines[0].startswith("Perseverance planning · Big ·") and " Claude" in lines
 
 
 def test_usage_limit_offers_another_model_and_resends_the_same_message():
     with tempfile.TemporaryDirectory() as tmp:
         vault = empty_vault(Path(tmp) / "vault")
         before = digest(vault)
-        model, backends = two_providers({"reply": "Hi", "goals_note": None, "tasks": []},
-                                        PlanningUnavailable("model_usage_limit", "try again at 2:15 AM"),
+        model, backends = two_providers(PlanningUnavailable("model_usage_limit", "try again at 2:15 AM"),
                                         PlanningUnavailable("model_not_logged_in", "run login"),
                                         {"reply": "Answer", "goals_note": None, "tasks": []})
         lines = []
-        s = session(vault, model, backends)
-        code = run(s, models=MODELS, ask=scripted("1", "plan my day", "3", "2", "/quit"), show=lines.append)
+        s = session(vault, backends["codex"].with_model("big"), backends)
+        code = run(s, models=MODELS, ask=scripted("plan my day", "3", "2", "/quit"), show=lines.append)
         assert code == 0
-        assert model.used == [("codex", "big"), ("codex", "big"), ("claude", "sonnet"), ("codex", "small")]
-        assert model.prompts[3].count("USER: plan my day") == 1
+        assert model.used == [("codex", "big"), ("claude", "sonnet"), ("codex", "small")], model.used
+        assert model.prompts[2].count("USER: plan my day") == 1
         assert any("out of usage (try again at 2:15 AM)" in line for line in lines)
         assert any("Not signed in for this model (run login)" in line for line in lines)
         assert any("Big  (limit reached)" in line for line in lines)
         assert digest(vault) == before
         stop = FakeModel(PlanningUnavailable("model_usage_limit"))
-        assert run(session(vault, stop), models=MODELS, ask=scripted("", ""), show=lambda _: None) == 3
+        assert run(session(vault, stop), models=MODELS, ask=scripted("hello", ""), show=lambda _: None) == 3
+
+
+def test_replies_and_tasks_wrap_at_word_boundaries():
+    reply = ("The figures block the final reply, so draft the question to the landlord now and leave the "
+             "rest until they arrive tomorrow afternoon.")
+    proposal = Proposal(reply=reply, goals_note=None, tasks=[TaskProposal(
+        "Draft the question about the missing rent figures", "2026-11-28", 15, "normal", "Housing",
+        "Unblocks the reply to the landlord before the deadline.")], rejected=[])
+    lines = []
+    with tempfile.TemporaryDirectory() as tmp:
+        s = session(empty_vault(Path(tmp) / "vault"), FakeModel())
+        planning_cli.present(s, proposal, ask=lambda _p: "", show=lines.append, width=40)
+    printed = "\n".join(lines).splitlines()
+    assert all(len(line) <= 40 for line in printed), printed
+    words = " ".join(printed).split()
+    for text in (reply, proposal.tasks[0].title, proposal.tasks[0].why):
+        assert " ".join(text.split()) in " ".join(words), text
 
 
 def test_model_list_comes_from_codex_cache_listing_only():
@@ -178,7 +276,6 @@ def test_intake_writes_only_what_the_user_accepts_and_reader_sees_it():
         (vault / "Notes").mkdir()
         (vault / "Notes" / "personal.md").write_text("untouched\n", encoding="utf-8")
         model = FakeModel(
-            {"reply": "What matters most to you this year?", "goals_note": None, "tasks": []},
             {"reply": "Here is a first draft.", "goals_note": "# Goals\n\n## Thesis\nFinish by March.\n",
              "tasks": [item(), item("Email supervisor", scheduled="2026-11-28", estimate=10)]},
             {"reply": "Noted.", "goals_note": None, "tasks": []},
@@ -186,7 +283,8 @@ def test_intake_writes_only_what_the_user_accepts_and_reader_sees_it():
         s = session(vault, model)
         code = run(s, ask=scripted("Finish my thesis", "y", "1", "thanks", "/quit"), show=lambda _: None)
         assert code == 0 and s.mode == "intake"
-        assert "Goals note\n(none yet)" in model.prompts[0]
+        assert "Goals note\n(none yet)" in model.prompts[0] and "USER: Finish my thesis" in model.prompts[0]
+        assert "No goals note yet" in model.prompts[0]
         assert (vault / GOALS_NOTE).read_text(encoding="utf-8").startswith("# Goals")
         created = vault / "Tasks/Write intro paragraph.md"
         assert created.is_file() and not (vault / "Tasks/Email supervisor.md").exists()
@@ -195,7 +293,7 @@ def test_intake_writes_only_what_the_user_accepts_and_reader_sees_it():
         assert snapshot["complete"], snapshot["warnings"]
         mine = [t for t in snapshot["tasks"] if t["title"] == "Write intro paragraph"]
         assert mine and mine[0]["scheduled"] == "2026-11-28T10:00" and mine[0]["timeEstimate"] == 45, mine
-        last = model.prompts[2]
+        last = model.prompts[1]
         assert "created task: Write intro paragraph" in last and "declined task: Email supervisor" in last
         assert "Finish by March." in last and "Write intro paragraph | open" in last
 
@@ -205,7 +303,7 @@ def test_declining_everything_changes_nothing():
         vault = empty_vault(Path(tmp) / "vault")
         before = digest(vault)
         model = FakeModel({"reply": "Draft.", "goals_note": "# Goals\n", "tasks": [item()]})
-        run(session(vault, model), ask=scripted("n", "", "/quit"), show=lambda _: None)
+        run(session(vault, model), ask=scripted("plan my week", "n", "", "/quit"), show=lambda _: None)
         assert digest(vault) == before
 
 
