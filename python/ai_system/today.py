@@ -1,20 +1,21 @@
-"""Read-only Today view (change 0010): what is planned now, and where to open it.
+"""Read-only Today view (changes 0010, 0013): what is planned now, and where to open it.
 
-Pure core shared by the GTK shell and tests. It reads the vault only through the
-pinned TaskNotes reader (plus one user-chosen note for its headings), never
-writes the vault, never calls a model provider, and keeps its only state, one
-remembered note, in a private local file.
+Pure core shared by the GTK shell, the planner and tests. It reads the vault only
+through the pinned TaskNotes reader (plus user-chosen notes for their headings and
+names), never writes the vault, never calls a model provider, and keeps its state
+(one remembered note, user-approved Start kits) in private local files.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable
-from urllib.parse import quote
+from typing import Any, Callable, Mapping, Protocol
+from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
 from .declared_intent_cli import build_tasknotes_situation
@@ -35,6 +36,19 @@ _ATX = re.compile(r" {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*\Z")
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
+KITS_VERSION = 1
+MAX_KITS = 20
+MAX_KITS_BYTES = 64 * 1024
+MAX_KIT_STEPS = 5
+MAX_KIT_NAME = 120
+MAX_URL = 2048
+MAX_VAULT_NOTES = 50_000
+START_GUARD_SECONDS = 10
+STEP_KINDS = ("note", "app", "link", "hint")
+HINTS = {"dictation": "Super+C dictates; you'll see what you said."}
+_DESKTOP_ID = re.compile(r"[A-Za-z0-9._-]{1,200}\.desktop\Z")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
 
 @dataclass(frozen=True)
 class Target:
@@ -44,11 +58,32 @@ class Target:
 
 
 @dataclass(frozen=True)
+class Step:
+    """One resolved Start step. `target` is a note path, desktop-entry ID, https URL or hint ID."""
+    kind: str
+    target: str
+    label: str
+    heading: str | None = None
+    via: str | None = None
+
+
+@dataclass(frozen=True)
+class Kit:
+    projects: tuple[str, ...]
+    steps: tuple[Step, ...]
+
+    @property
+    def opens(self) -> str:
+        return " · ".join(step.label for step in self.steps if step.kind != "hint")
+
+
+@dataclass(frozen=True)
 class Row:
     label: str
     when: str
     target: Target
     open_label: str
+    kit: Kit | None = None
 
 
 @dataclass(frozen=True)
@@ -252,6 +287,259 @@ def forget_pointer(state_dir: Path) -> None:
     _pointer_file(state_dir).unlink(missing_ok=True)
 
 
+# --- Start kits (change 0013) ----------------------------------------------------
+
+@dataclass(frozen=True)
+class DesktopApp:
+    app_id: str
+    name: str
+
+
+def _parse_desktop_entry(path: Path) -> dict[str, str]:
+    try:
+        with open(path, "rb") as stream:
+            text = stream.read(64 * 1024).decode("utf-8", errors="replace")
+    except OSError:
+        return {}
+    fields: dict[str, str] = {}
+    section = ""
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            section = line
+        elif section == "[Desktop Entry]" and "=" in line:
+            key, _, value = line.partition("=")
+            fields.setdefault(key.strip(), value.strip())
+    return fields
+
+
+def installed_apps(data_dirs: list[Path] | None = None) -> dict[str, DesktopApp]:
+    """Visible desktop applications by desktop-entry ID, first XDG match wins (no execution)."""
+    if data_dirs is None:
+        home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
+        dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+        data_dirs = [Path(home), *(Path(d) for d in dirs.split(":") if d)]
+    apps: dict[str, DesktopApp] = {}
+    for base in data_dirs:
+        root = base / "applications"
+        if not root.is_dir():
+            continue
+        for path in sorted(root.rglob("*.desktop")):
+            relative = path.relative_to(root)
+            app_id = "-".join(relative.parts)
+            if app_id in apps or len(relative.parts) > 3 or not _DESKTOP_ID.match(app_id):
+                continue
+            fields = _parse_desktop_entry(path)
+            if fields.get("Type") != "Application" or fields.get("NoDisplay") == "true" \
+                    or fields.get("Hidden") == "true" or not fields.get("Name"):
+                apps[app_id] = DesktopApp(app_id, "")  # shadows later duplicates, never matched by name
+                continue
+            apps[app_id] = DesktopApp(app_id, fields["Name"][:MAX_KIT_NAME])
+    return {key: app for key, app in apps.items() if app.name}
+
+
+def _safe_name(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if not value or len(value) > MAX_KIT_NAME or _CONTROL.search(value) or "[[" in value or "]]" in value:
+        return None
+    return value
+
+
+def _https(value: Any) -> str | None:
+    if not isinstance(value, str) or len(value) > MAX_URL or _CONTROL.search(value) or any(c.isspace() for c in value):
+        return None
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return None
+    return value if parts.scheme == "https" and parts.hostname else None
+
+
+def _vault_notes(vault: Path) -> list[str]:
+    """Vault-relative Markdown paths, skipping dot-folders; names only, no content."""
+    root = Path(vault).resolve(strict=True)
+    found: list[str] = []
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for name in sorted(files):
+            if name.endswith(".md"):
+                found.append((Path(folder) / name).relative_to(root).as_posix())
+                if len(found) >= MAX_VAULT_NOTES:
+                    return found
+    return found
+
+
+def resolve_kit(raw: Any, *, user_texts: list[str], vault: Path,
+                apps: Mapping[str, DesktopApp]) -> tuple[Kit | None, list[str]]:
+    """Turn a model's kit proposal into local, typed steps. Only names and URLs the user typed count."""
+    problems: list[str] = []
+    if not isinstance(raw, dict) or set(raw) - {"project", "steps"}:
+        return None, ["start kit: invalid shape"]
+    project = _safe_name(raw.get("project"))
+    if project is None:
+        return None, ["start kit: invalid project"]
+    typed = [text for text in user_texts if isinstance(text, str)]
+    folded = [text.casefold() for text in typed]
+
+    def said(value: str) -> bool:
+        return any(value.casefold() in text for text in folded)
+
+    def app_named(value: Any) -> DesktopApp | None:
+        name = _safe_name(value)
+        if name is None or not said(name):
+            return None
+        matches = [app for app in apps.values() if app.name.casefold() == name.casefold()]
+        return matches[0] if len(matches) == 1 else None
+
+    notes: list[str] | None = None
+    steps: list[Step] = []
+    raw_steps = raw.get("steps")
+    for item in raw_steps if isinstance(raw_steps, list) else []:
+        if len(steps) >= MAX_KIT_STEPS:
+            problems.append("start kit: too many steps; extra ignored")
+            break
+        if not isinstance(item, dict) or set(item) - {"kind", "value", "heading", "via"} \
+                or item.get("kind") not in STEP_KINDS:
+            problems.append("start kit: invalid step")
+            continue
+        kind, value = item["kind"], item.get("value")
+        if kind == "hint":
+            if value in HINTS:
+                steps.append(Step("hint", value, "dictation hint"))
+            else:
+                problems.append("start kit: unknown hint")
+        elif kind == "app":
+            app = app_named(value)
+            if app is None:
+                problems.append(f"start kit: no single installed app named in your message: {str(value)[:60]}")
+            else:
+                steps.append(Step("app", app.app_id, app.name))
+        elif kind == "link":
+            url = _https(value)
+            via = app_named(item.get("via")) if item.get("via") is not None else None
+            if url is None or not any(url in text for text in typed):
+                problems.append("start kit: link must be an https URL from your message")
+            elif item.get("via") is not None and via is None:
+                problems.append(f"start kit: no single installed app named in your message: {str(item['via'])[:60]}")
+            else:
+                host = urlsplit(url).hostname or url
+                steps.append(Step("link", url, via.name if via else host, via=via.app_id if via else None))
+        else:
+            name = _safe_name(value)
+            matches: list[str] = []
+            if name is not None and said(name):
+                if notes is None:
+                    notes = _vault_notes(vault)
+                key = name.casefold().removesuffix(".md")
+                matches = [n for n in notes
+                           if n.casefold().removesuffix(".md") == key or PurePosixPath(n).stem.casefold() == key]
+            if len(matches) != 1:
+                problems.append(f"start kit: no single vault note named in your message: {str(value)[:60]}")
+                continue
+            heading = None
+            if item.get("heading") is not None:
+                wanted = _safe_name(item["heading"])
+                found = [h for h in note_headings(resolve_note(vault, matches[0]))
+                         if wanted and said(wanted) and h.casefold() == wanted.casefold()]
+                if len(found) != 1:
+                    problems.append(f"start kit: heading not found in {PurePosixPath(matches[0]).stem}")
+                    continue
+                heading = found[0]
+            label = PurePosixPath(matches[0]).stem + (f" › {heading}" if heading else "")
+            steps.append(Step("note", matches[0], label, heading=heading))
+    if not steps:
+        return None, problems or ["start kit: no usable steps"]
+    return Kit((project,), tuple(steps)), problems
+
+
+def _kits_file(state_dir: Path) -> Path:
+    return Path(state_dir) / "kits.json"
+
+
+def _step_from_json(data: Any) -> Step:
+    if not isinstance(data, dict) or set(data) != {"kind", "target", "label", "heading", "via"}:
+        raise ValueError("step")
+    kind, target, label, heading, via = (data[k] for k in ("kind", "target", "label", "heading", "via"))
+    if kind not in STEP_KINDS or not isinstance(label, str) or not label or len(label) > 2 * MAX_KIT_NAME:
+        raise ValueError("step")
+    ok = {
+        "note": _valid_relative(target) and (heading is None or (isinstance(heading, str) and heading
+                                                                  and not _LINK_SYNTAX.search(heading))),
+        "app": isinstance(target, str) and bool(_DESKTOP_ID.match(target)) and heading is None,
+        "link": _https(target) is not None and heading is None,
+        "hint": target in HINTS and heading is None,
+    }[kind]
+    if not ok or (via is not None and (kind != "link" or not isinstance(via, str) or not _DESKTOP_ID.match(via))):
+        raise ValueError("step")
+    return Step(kind, target, label, heading=heading, via=via)
+
+
+def _kit_to_json(kit: Kit, saved_at: str) -> dict[str, Any]:
+    return {"projects": list(kit.projects), "saved_at": saved_at,
+            "steps": [{"kind": s.kind, "target": s.target, "label": s.label, "heading": s.heading, "via": s.via}
+                      for s in kit.steps]}
+
+
+def _read_kits_file(state_dir: Path) -> list[dict[str, Any]]:
+    """Stored kits as raw records; an unreadable or invalid file holds no kits."""
+    try:
+        with open(_kits_file(state_dir), "rb") as stream:
+            raw = stream.read(MAX_KITS_BYTES + 1)
+        if len(raw) > MAX_KITS_BYTES:
+            return []
+        data = json.loads(raw)
+    except (OSError, ValueError, UnicodeError):
+        return []
+    if not isinstance(data, dict) or data.get("version") != KITS_VERSION or not isinstance(data.get("kits"), list):
+        return []
+    return [record for record in data["kits"][:MAX_KITS] if isinstance(record, dict)]
+
+
+def load_kits(state_dir: Path) -> dict[str, Kit]:
+    """Kits by case-folded project name. A kit with any invalid part is dropped, never partly used."""
+    kits: dict[str, Kit] = {}
+    for record in _read_kits_file(state_dir):
+        try:
+            projects = record.get("projects")
+            steps = record.get("steps")
+            if not isinstance(projects, list) or not isinstance(steps, list) \
+                    or not 0 < len(steps) <= MAX_KIT_STEPS:
+                raise ValueError("kit")
+            names = tuple(_safe_name(p) for p in projects)
+            if not names or None in names:
+                raise ValueError("kit")
+            kit = Kit(names, tuple(_step_from_json(step) for step in steps))
+        except ValueError:
+            continue
+        for name in names:
+            kits.setdefault(name.casefold(), kit)
+    return kits
+
+
+def save_kit(state_dir: Path, kit: Kit, *, now: datetime) -> None:
+    """Store an approved kit, replacing any kit for the same project; only an explicit yes calls this."""
+    names = {p.casefold() for p in kit.projects}
+    kept = [r for r in _read_kits_file(state_dir)
+            if not (isinstance(r.get("projects"), list)
+                    and names & {p.casefold() for p in r["projects"] if isinstance(p, str)})]
+    records = [*kept, _kit_to_json(kit, now.isoformat(timespec="seconds"))][-MAX_KITS:]
+    folder = Path(state_dir)
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(folder, 0o700)
+    atomic_write_json(_kits_file(folder), {"version": KITS_VERSION, "kits": records})
+    os.chmod(_kits_file(folder), 0o600)
+
+
+def kit_for(task: Mapping[str, Any] | None, kits: Mapping[str, Kit]) -> Kit | None:
+    projects = task.get("projects") if task else None
+    for project in projects if isinstance(projects, list) else []:
+        if isinstance(project, str) and project.casefold() in kits:
+            return kits[project.casefold()]
+    return None
+
+
 # --- View selection --------------------------------------------------------------
 
 def _clock(epoch: int, zone: ZoneInfo) -> str:
@@ -266,11 +554,11 @@ def _destinations(snapshot: dict[str, Any]) -> tuple[dict[str, dict], dict[str, 
 
 
 def _row(candidate: dict[str, Any], tasks: dict[str, dict], blocks: dict[str, str],
-         zone: ZoneInfo) -> Row | None:
+         zone: ZoneInfo, kits: Mapping[str, Kit]) -> Row | None:
     when = f"{_clock(candidate['valid_from_epoch'], zone)}–{_clock(candidate['valid_until_epoch'], zone)}"
     task = tasks.get(candidate.get("task_id") or "")
     if task is not None:
-        return Row(candidate["label"], when, Target(task["path"]), "Open task note")
+        return Row(candidate["label"], when, Target(task["path"]), "Open task note", kit_for(task, kits))
     block_note = blocks.get(candidate.get("identity") or "")
     if block_note is not None:
         return Row(candidate["label"], when, Target(block_note), "Open daily note")
@@ -289,7 +577,8 @@ def _distinct(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def choose_view(snapshot: dict[str, Any], situation: dict[str, Any], *, as_of_epoch: int,
-                timezone_name: str, goals: Target | None, pointer: PointerState) -> TodayView:
+                timezone_name: str, goals: Target | None, pointer: PointerState,
+                kits: Mapping[str, Kit] | None = None) -> TodayView:
     """Pick the entry state from one snapshot and its Current Situation; recomputable."""
     warnings = tuple(situation.get("warnings", ()))
 
@@ -300,12 +589,13 @@ def choose_view(snapshot: dict[str, Any], situation: dict[str, Any], *, as_of_ep
         return view("incomplete")
     zone = ZoneInfo(timezone_name)
     tasks, blocks = _destinations(snapshot)
+    kits = kits or {}
     intent = situation["declared_intent"]
     if intent["resolution_status"] == "resolved" and intent["source"] == "normalized_plan":
-        row = _row(intent["candidates"][0], tasks, blocks, zone)
+        row = _row(intent["candidates"][0], tasks, blocks, zone, kits)
         return view("now", [row]) if row else view("incomplete")
     if intent["resolution_status"] == "ambiguous":
-        rows = [_row(c, tasks, blocks, zone) for c in _distinct(intent["candidates"])]
+        rows = [_row(c, tasks, blocks, zone, kits) for c in _distinct(intent["candidates"])]
         return view("choose", rows) if all(rows) else view("incomplete")
 
     today = datetime.fromtimestamp(as_of_epoch, zone).date().isoformat()
@@ -314,7 +604,7 @@ def choose_view(snapshot: dict[str, Any], situation: dict[str, Any], *, as_of_ep
                     if c["valid_until_epoch"] > as_of_epoch
                     and datetime.fromtimestamp(c["valid_from_epoch"], zone).date().isoformat() == today),
                    key=lambda c: (c["valid_from_epoch"], c["label"]))
-    timed = [row for row in (_row(c, tasks, blocks, zone) for c in _distinct(later)) if row]
+    timed = [row for row in (_row(c, tasks, blocks, zone, kits) for c in _distinct(later)) if row]
     all_day: list[Row] = []
     listed = {row.target.relative_note for row in timed}
     for entry in snapshot["entries"]:
@@ -326,7 +616,7 @@ def choose_view(snapshot: dict[str, Any], situation: dict[str, Any], *, as_of_ep
         if day != today or task is None or task.get("archived") is True or task["path"] in listed:
             continue
         listed.add(task["path"])
-        all_day.append(Row(task["title"], "Today", Target(task["path"]), "Open task note"))
+        all_day.append(Row(task["title"], "Today", Target(task["path"]), "Open task note", kit_for(task, kits)))
     rows = all_day + timed
     if not rows:
         return view("empty")
@@ -342,18 +632,46 @@ def read_today(vault: Path, *, as_of_epoch: int, timezone_name: str, state_dir: 
                                           read_policy=read_policy, snapshot=snapshot)
     goals = Target(GOALS_NOTE) if resolve_note(vault, GOALS_NOTE) else None
     return choose_view(snapshot, situation, as_of_epoch=as_of_epoch, timezone_name=timezone_name,
-                       goals=goals, pointer=load_pointer(state_dir, vault))
+                       goals=goals, pointer=load_pointer(state_dir, vault), kits=load_kits(state_dir))
 
 
 # --- Actions ---------------------------------------------------------------------
 
-class Session:
-    """Selection and opening for one displayed view; the GTK shell only renders it."""
+class Desktop(Protocol):
+    """What Start may do on the desktop; implementations raise RuntimeError on failure."""
 
-    def __init__(self, vault: Path, view: TodayView, launch: Callable[[str], None]):
+    def enter_empty_workspace(self) -> str: ...
+
+    def handler_for(self, scheme: str) -> str | None: ...
+
+    def bring(self, app_id: str, workspace: str) -> None: ...
+
+    def open_uri(self, uri: str, app_id: str | None) -> None: ...
+
+    def launch_app(self, app_id: str) -> None: ...
+
+    def notify(self, text: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class StartResult:
+    ran: bool  # False: a repeated press inside the guard window
+    failed: tuple[Step, ...] = ()
+    workspace_failed: bool = False
+
+
+class Session:
+    """Selection, opening and Start for one displayed view; the GTK shell only renders it."""
+
+    def __init__(self, vault: Path, view: TodayView, launch: Callable[[str], None],
+                 desktop: Desktop | None = None, clock: Callable[[], float] = time.monotonic):
         self.vault = Path(vault)
         self.view = view
         self.launch = launch
+        self.desktop = desktop
+        self.clock = clock
+        self.workspace: str | None = None
+        self._started: dict[int, float] = {}
         self.selected: int | None = 0 if view.state == "now" else None
 
     def select(self, index: int | None) -> None:
@@ -361,14 +679,63 @@ class Session:
             return
         self.selected = index
 
-    def activate(self) -> str | None:
-        """Enter: open the selected row; with nothing selected, do nothing."""
+    def activate(self) -> str | StartResult | None:
+        """Enter: Start the selected row if it has a kit, else open it; nothing selected, nothing happens."""
         if self.view.state not in ("now", "choose", "today") or self.selected is None:
             return None
-        return self.open(self.view.rows[self.selected].target)
+        row = self.view.rows[self.selected]
+        if row.kit is not None and self.desktop is not None:
+            return self.start(self.selected)
+        return self.open(row.target)
 
     def open(self, target: Target) -> str:
         """Dispatch the URI; raises when the desktop refuses it. A dispatch is not a start."""
         uri = target_uri(self.vault, target)
         self.launch(uri)
         return uri
+
+    def start(self, index: int) -> StartResult:
+        """A fresh workspace, then the kit's steps in order. Navigation only: no outcome is recorded."""
+        kit = self.view.rows[index].kit
+        if kit is None or self.desktop is None:
+            raise ValueError("no start kit")
+        now = self.clock()
+        if now - self._started.get(index, float("-inf")) < START_GUARD_SECONDS:
+            return StartResult(ran=False)
+        self._started[index] = now
+        try:
+            self.workspace, workspace_failed = self.desktop.enter_empty_workspace(), False
+        except RuntimeError:
+            self.workspace, workspace_failed = None, True
+        return StartResult(True, self.run_steps(kit.steps), workspace_failed)
+
+    def run_steps(self, steps: tuple[Step, ...]) -> tuple[Step, ...]:
+        """Run steps (hints last); returns the failed ones so only those can be retried."""
+        failed = []
+        for step in sorted(steps, key=lambda s: s.kind == "hint"):
+            try:
+                self._run(step)
+            except (RuntimeError, ValueError, OSError):
+                failed.append(step)
+        return tuple(failed)
+
+    def _run(self, step: Step) -> None:
+        desktop, workspace = self.desktop, self.workspace
+        if step.kind == "note":
+            note = resolve_note(self.vault, step.target)
+            if note is None or (step.heading and step.heading not in note_headings(note)):
+                raise ValueError("note or heading missing")
+            handler = desktop.handler_for("obsidian")
+            if handler and workspace:
+                desktop.bring(handler, workspace)
+            desktop.open_uri(target_uri(self.vault, Target(step.target, step.heading)), None)
+        elif step.kind == "app":
+            if workspace:
+                desktop.bring(step.target, workspace)
+            desktop.launch_app(step.target)
+        elif step.kind == "link":
+            if step.via and workspace:
+                desktop.bring(step.via, workspace)
+            desktop.open_uri(step.target, step.via)
+        else:
+            desktop.notify(HINTS[step.target])

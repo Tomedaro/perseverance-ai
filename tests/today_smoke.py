@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ai_system import today
-from ai_system.today import Session, Target
+from ai_system.today import DesktopApp, Kit, Session, Step, Target
 from tasknotes_reader_smoke import NOW, digest, empty_vault, task
 
 AS_OF = datetime(2026, 11, 28, 12, 15, tzinfo=timezone.utc)
@@ -223,6 +223,170 @@ def test_no_model_provider_starts():
             os.environ["PATH"] = old_path
         assert view.state == "now", view
         assert not marker.exists()
+
+
+APPS = {"anki.desktop": DesktopApp("anki.desktop", "Anki"),
+        "chatgpt.desktop": DesktopApp("chatgpt.desktop", "ChatGPT"),
+        "learnharness.desktop": DesktopApp("learnharness.desktop", "LearnHarness"),
+        "org.telegram.desktop.desktop": DesktopApp("org.telegram.desktop.desktop", "Telegram")}
+ASKED = ("For French speaking, open my Care conversations note at Offering help, Anki, my ChatGPT languages "
+         "project https://chatgpt.com/g/g-p-123/project, LearnHarness, and remind me about dictation.")
+
+
+def step(kind, value, heading=None, via=None, **extra):
+    return {"kind": kind, "value": value, "heading": heading, "via": via, **extra}
+
+
+FRENCH = [step("note", "Care conversations", "Offering help"), step("app", "Anki"),
+          step("link", "https://chatgpt.com/g/g-p-123/project", via="ChatGPT"), step("app", "LearnHarness"),
+          step("hint", "dictation")]
+
+
+class FakeDesktop:
+    def __init__(self, fail=()):
+        self.calls, self.fail = [], set(fail)
+
+    def _do(self, *call):
+        self.calls.append(call)
+        if call[0] in self.fail or (len(call) > 1 and call[1] in self.fail):
+            raise RuntimeError(call[0])
+
+    def enter_empty_workspace(self):
+        self._do("enter")
+        return "7"
+
+    def handler_for(self, scheme):
+        return "md.obsidian.Obsidian.desktop" if scheme == "obsidian" else None
+
+    def bring(self, app_id, workspace):
+        self._do("bring", app_id, workspace)
+
+    def open_uri(self, uri, app_id):
+        self._do("open", uri, app_id)
+
+    def launch_app(self, app_id):
+        self._do("launch", app_id)
+
+    def notify(self, text):
+        self._do("notify", text)
+
+
+def test_installed_apps_lists_visible_entries_first_match_wins():
+    with tempfile.TemporaryDirectory() as temp:
+        first, second = Path(temp) / "home", Path(temp) / "system"
+        entries = {first / "applications/anki.desktop": "Anki", first / "applications/hidden.desktop": None,
+                   second / "applications/anki.desktop": "Shadowed", second / "applications/sub/tool.desktop": "Tool",
+                   second / "applications/hidden.desktop": "Hidden later"}
+        for path, name in entries.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            body = f"Name={name}\n" if name else "Name=Hidden\nNoDisplay=true\n"
+            path.write_text(f"[Desktop Entry]\nType=Application\n{body}Exec=x %U\n[Desktop Action new]\nName=No\n",
+                            encoding="utf-8")
+        apps = today.installed_apps([first, second])
+        assert apps == {"anki.desktop": DesktopApp("anki.desktop", "Anki"),
+                        "sub-tool.desktop": DesktopApp("sub-tool.desktop", "Tool")}, apps
+
+
+def test_kit_resolution_accepts_only_what_the_user_typed():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = vault_in(temp)
+        note(vault, "French/Care conversations.md", PRACTICE)
+        kit, problems = today.resolve_kit({"project": "French speaking", "steps": FRENCH},
+                                          user_texts=[ASKED], vault=vault, apps=APPS)
+        assert problems == [], problems
+        assert kit == Kit(("French speaking",), (
+            Step("note", "French/Care conversations.md", "Care conversations › Offering help", heading="Offering help"),
+            Step("app", "anki.desktop", "Anki"),
+            Step("link", "https://chatgpt.com/g/g-p-123/project", "ChatGPT", via="chatgpt.desktop"),
+            Step("app", "learnharness.desktop", "LearnHarness"),
+            Step("hint", "dictation", "dictation hint"))), kit
+        assert kit.opens == "Care conversations › Offering help · Anki · ChatGPT · LearnHarness"
+        note(vault, "Old/Care conversations.md", "# Old\n")
+        bad = [step("app", "Telegram"), step("link", "http://chatgpt.com/g/g-p-123/project"),
+               step("link", "https://evil.example/x"), step("link", "https://chatgpt.com/g/g-p-123/project", via="Zen"),
+               step("note", "Care conversations"), step("note", "../outside"), step("hint", "breathing"),
+               step("app", "Anki", command="anki --profile other"), {"kind": "shell", "value": "sh"}]
+        kit, problems = today.resolve_kit({"project": "French", "steps": bad}, user_texts=[ASKED + " Telegram? no"],
+                                          vault=vault, apps={**APPS, "x.desktop": DesktopApp("x.desktop", "Telegram")})
+        assert kit is None and len(problems) == len(bad), problems
+        many = {"project": "French", "steps": [step("app", "Anki")] * 6}
+        kit, problems = today.resolve_kit(many, user_texts=[ASKED], vault=vault, apps=APPS)
+        assert len(kit.steps) == 5 and problems == ["start kit: too many steps; extra ignored"]
+        for raw in ({"project": "[[French]]", "steps": FRENCH}, {"project": "French", "steps": FRENCH, "x": 1}, []):
+            assert today.resolve_kit(raw, user_texts=[ASKED], vault=vault, apps=APPS)[0] is None
+
+
+def test_kits_are_stored_privately_replaced_by_project_and_dropped_when_tampered():
+    with tempfile.TemporaryDirectory() as temp:
+        state = Path(temp) / "state"
+        french = Kit(("French speaking",), (Step("app", "anki.desktop", "Anki"),))
+        today.save_kit(state, french, now=AS_OF)
+        today.save_kit(state, Kit(("Housing",), (Step("hint", "dictation", "dictation hint"),)), now=AS_OF)
+        assert stat.S_IMODE(state.stat().st_mode) == 0o700
+        assert stat.S_IMODE((state / "kits.json").stat().st_mode) == 0o600
+        replaced = Kit(("french SPEAKING",), (Step("app", "learnharness.desktop", "LearnHarness"),))
+        today.save_kit(state, replaced, now=AS_OF)
+        kits = today.load_kits(state)
+        assert kits["french speaking"] == replaced and set(kits) == {"french speaking", "housing"}, kits
+        data = json.loads((state / "kits.json").read_text(encoding="utf-8"))
+        data["kits"][0]["steps"][0] = {"kind": "app", "target": "sh -c rm", "label": "x", "heading": None, "via": None}
+        (state / "kits.json").write_text(json.dumps(data), encoding="utf-8")
+        assert set(today.load_kits(state)) == {"french speaking"}
+        (state / "kits.json").write_text(" " * (today.MAX_KITS_BYTES + 1), encoding="utf-8")
+        assert today.load_kits(state) == {}
+
+
+def test_rows_of_a_project_with_a_kit_offer_start_and_others_do_not():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, state = vault_in(temp), Path(temp) / "state"
+        task(vault, "Describe your job aloud", scheduled="2026-11-28", extra='projects:\n  - "French speaking"\n')
+        task(vault, "Write to the landlord", scheduled="2026-11-28")
+        kit = Kit(("French speaking",), (Step("app", "anki.desktop", "Anki"),))
+        today.save_kit(state, kit, now=AS_OF)
+        view = read(vault, state)
+        assert view.state == "today", view
+        kits = {row.label: row.kit for row in view.rows}
+        assert kits == {"Describe your job aloud": kit, "Write to the landlord": None}, kits
+        session = Session(vault, view, Launcher(), desktop=FakeDesktop())
+        assert session.activate() is None and session.desktop.calls == []  # nothing selected yet
+
+
+def test_start_switches_workspace_then_runs_steps_and_retries_only_failures():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, state = vault_in(temp), Path(temp) / "state"
+        note(vault, "French/Care conversations.md", PRACTICE)
+        task(vault, "Describe your job aloud", extra='projects:\n  - "[[French speaking]]"\n')
+        kit, _ = today.resolve_kit({"project": "French speaking", "steps": FRENCH}, user_texts=[ASKED],
+                                   vault=vault, apps=APPS)
+        today.save_kit(state, kit, now=AS_OF)
+        before = digest(vault)
+        view = read(vault, state)
+        assert view.state == "now" and view.rows[0].kit == kit, view
+        clock = [100.0]
+        desktop = FakeDesktop(fail={"learnharness.desktop"})
+        session = Session(vault, view, Launcher(), desktop=desktop, clock=lambda: clock[0])
+        result = session.activate()
+        assert result.ran and not result.workspace_failed
+        assert [s.target for s in result.failed] == ["learnharness.desktop"]
+        assert desktop.calls == [
+            ("enter",),
+            ("bring", "md.obsidian.Obsidian.desktop", "7"),
+            ("open", "obsidian://open?vault=My%20Vault&file=French%2FCare%20conversations%23Offering%20help", None),
+            ("bring", "anki.desktop", "7"), ("launch", "anki.desktop"),
+            ("bring", "chatgpt.desktop", "7"), ("open", "https://chatgpt.com/g/g-p-123/project", "chatgpt.desktop"),
+            ("bring", "learnharness.desktop", "7"),
+            ("notify", today.HINTS["dictation"])], desktop.calls
+        clock[0] += 5
+        desktop.calls.clear()
+        assert session.start(0).ran is False and desktop.calls == []
+        desktop.fail.clear()
+        assert session.run_steps(result.failed) == ()
+        assert desktop.calls == [("bring", "learnharness.desktop", "7"), ("launch", "learnharness.desktop")]
+        clock[0] += 10
+        broken = FakeDesktop(fail={"enter"})
+        again = Session(vault, view, Launcher(), desktop=broken, clock=lambda: clock[0]).start(0)
+        assert again.workspace_failed and again.failed == () and not any(c[0] == "bring" for c in broken.calls)
+        assert digest(vault) == before
 
 
 def main():

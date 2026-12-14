@@ -214,6 +214,46 @@ def test_replies_and_tasks_wrap_at_word_boundaries():
         assert " ".join(text.split()) in " ".join(words), text
 
 
+def test_start_kit_is_shown_resolved_and_saved_only_on_yes():
+    from ai_system.today import DesktopApp, load_kits
+    apps = {"anki.desktop": DesktopApp("anki.desktop", "Anki"),
+            "chatgpt.desktop": DesktopApp("chatgpt.desktop", "ChatGPT")}
+    asked = "For French speaking open Anki and https://chatgpt.com/g/g-p-1/project in ChatGPT"
+    kit = {"project": "French speaking", "steps": [
+        {"kind": "app", "value": "Anki", "heading": None, "via": None},
+        {"kind": "link", "value": "https://chatgpt.com/g/g-p-1/project", "heading": None, "via": "ChatGPT"},
+        {"kind": "app", "value": "Telegram", "heading": None, "via": None}]}
+    with tempfile.TemporaryDirectory() as tmp:
+        vault = empty_vault(Path(tmp) / "vault")
+        task(vault, "Describe your job", extra='projects:\n  - "French speaking"\n')
+        state = Path(tmp) / "state"
+        for answer, saved in (("n", False), ("y", True)):
+            model = FakeModel({"reply": "Here it is.", "goals_note": None, "tasks": [], "start_kit": kit},
+                              {"reply": "Ok.", "goals_note": None, "tasks": [], "start_kit": None})
+            s = session(vault, model)
+            s.kit_dir, s.apps = state, lambda: apps
+            lines = []
+            run(s, ask=scripted(asked, answer, "and now?", "/quit"), show=lines.append, width=200)
+            text = "\n".join(lines)
+            assert "Proposed Start kit for French speaking:" in text and "App    Anki (anki.desktop)" in text
+            assert "Link   https://chatgpt.com/g/g-p-1/project (opens in ChatGPT, chatgpt.desktop)" in text
+            assert "(ignored invalid suggestion: start kit: no single installed app named in your message: " \
+                   "Telegram)" in text, text
+            assert ("saved Start kit: French speaking" if saved else "declined Start kit: French speaking") in text
+            assert (state / "kits.json").exists() is saved
+            assert "French speaking" not in model.prompts[0].split("## Conversation so far")[0], "no kit, no name"
+        assert stat.S_IMODE((state / "kits.json").stat().st_mode) == 0o600
+        assert [s.target for s in load_kits(state)["french speaking"].steps] == [
+            "anki.desktop", "https://chatgpt.com/g/g-p-1/project"]
+        model = FakeModel({"reply": "Ok.", "goals_note": None, "tasks": [], "start_kit": None})
+        s = session(vault, model)
+        s.kit_dir = state
+        run(s, ask=scripted("plan French", "/quit"), show=lambda _: None)
+        context = model.prompts[0].split("## Conversation so far")[0]
+        assert "## Projects that already have a Start kit\n- French speaking" in context
+        assert "chatgpt.com" not in context and "anki.desktop" not in context
+
+
 def test_model_list_comes_from_codex_cache_listing_only():
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp)

@@ -151,6 +151,13 @@ async function main(): Promise<void> {
       const exposed = pick(task, selectedTask);
       for (const role of ["scheduled", "due", "dateModified"]) if (typeof fm[role] === "string") exposed[role] = fm[role];
       if (typeof fm.timeEstimate === "number" && Number.isFinite(fm.timeEstimate)) exposed.timeEstimate = fm.timeEstimate;
+      // Project names only, for matching user-approved Start kits (change 0013). Non-text values are
+      // dropped rather than failing the read: projects never affect scheduling or intent.
+      const projectList = Array.isArray(fm.projects) ? fm.projects : fm.projects == null ? [] : [fm.projects];
+      const projects = projectList.filter((v: unknown): v is string => typeof v === "string")
+        .map(v => { const link = v.trim().match(/^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/); return link ? (link[2] ?? link[1].split("/").pop()!.replace(/\.md$/, "")) : v; })
+        .map(v => v.trim()).filter(v => v.length > 0 && v.length <= 120 && !/[\u0000-\u001f\u007f]/.test(v)).slice(0, 10);
+      if (projects.length) exposed.projects = projects;
       out.tasks.push(exposed);
       tasks.push(task);
     }

@@ -30,7 +30,7 @@ MODES = ("intake", "morning", "evening", "chat")
 PROPOSAL_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["reply", "goals_note", "tasks"],
+    "required": ["reply", "goals_note", "tasks", "start_kit"],
     "properties": {
         "reply": {"type": "string"},
         "goals_note": {"type": ["string", "null"]},
@@ -51,6 +51,28 @@ PROPOSAL_SCHEMA: dict[str, Any] = {
                 },
             },
         },
+        "start_kit": {"anyOf": [{"type": "null"}, {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["project", "steps"],
+            "properties": {
+                "project": {"type": "string"},
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["kind", "value", "heading", "via"],
+                        "properties": {
+                            "kind": {"type": "string", "enum": ["note", "app", "link", "hint"]},
+                            "value": {"type": "string"},
+                            "heading": {"type": ["string", "null"]},
+                            "via": {"type": ["string", "null"]},
+                        },
+                    },
+                },
+            },
+        }]},
     },
 }
 
@@ -93,6 +115,12 @@ Output fields:
   Never propose more than {max_tasks}. scheduled is null, YYYY-MM-DD, or YYYY-MM-DDTHH:MM in the user's local
   time and within {horizon} days. project is a short project name or null. why is one short sentence linking
   the task to a goal.
+- start_kit: null unless the user asks for one action that opens what a project's tasks need. Propose a Start
+  kit only when the user asks for one. Use only names and URLs the user wrote. project is the project name
+  its tasks use (reuse a listed one). steps, at most 5, each with kind: "note" (value = the note name the user
+  gave, heading = a heading the user gave or null), "app" (value = the application name the user gave),
+  "link" (value = the full https URL the user gave, via = the application name to open it with, or null) or
+  "hint" (value = "dictation"). Unused heading/via are null. Code checks every step against the user's words.
 
 Activity observations are coarse (app/browser availability, active vs idle). Use them only as context and say
 so when you rely on them. Never ask for or speculate about browsing content.
@@ -323,6 +351,8 @@ class Proposal:
     goals_note: str | None
     tasks: list[TaskProposal] = field(default_factory=list)
     rejected: list[str] = field(default_factory=list)
+    start_kit_request: dict[str, Any] | None = None  # raw; resolved against the user's words by the caller
+    start_kit: Any = None  # today.Kit once resolved
 
 
 def validate_proposal(raw: Any, *, today: date, existing_titles: set[str]) -> Proposal:
@@ -353,6 +383,8 @@ def validate_proposal(raw: Any, *, today: date, existing_titles: set[str]) -> Pr
             continue
         seen.add(task.title.casefold())
         proposal.tasks.append(task)
+    kit = raw.get("start_kit")
+    proposal.start_kit_request = kit if isinstance(kit, dict) else None
     return proposal
 
 
@@ -394,7 +426,7 @@ def _validate_task(item: Any, *, today: date) -> tuple[str, TaskProposal | None]
 
 def build_prompt(*, mode: str, now: datetime, goals_note: str | None, tasks: list[dict[str, Any]],
                  tasks_complete: bool, situation: dict[str, Any] | None,
-                 history: list[dict[str, str]]) -> str:
+                 history: list[dict[str, str]], kit_projects: list[str] = ()) -> str:
     if mode not in MODES:
         raise ValueError("unknown planning mode")
     open_tasks = [_task_line(t) for t in tasks if not t.get("archived")][:120]
@@ -411,6 +443,8 @@ def build_prompt(*, mode: str, now: datetime, goals_note: str | None, tasks: lis
         lines.append("(Task list may be incomplete; do not assume a task is absent.)")
     if situation:
         lines += ["", "## Current observation", json.dumps(situation, sort_keys=True)]
+    if kit_projects:
+        lines += ["", "## Projects that already have a Start kit"] + [f"- {name}" for name in kit_projects]
     lines += ["", "## Conversation so far"]
     for turn in history[-30:]:
         lines.append(f"{turn['role'].upper()}: {turn['text']}")

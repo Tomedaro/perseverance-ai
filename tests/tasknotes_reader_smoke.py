@@ -255,6 +255,19 @@ def test_upstream_recurrence_expands_and_completed_occurrence_is_not_current():
         assert tomorrow["declared_intent"]["resolution_status"] == "unresolved", tomorrow
 
 
+def test_task_projects_are_exposed_as_bounded_names_and_never_reach_intent():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = empty_vault(Path(temp) / "vault")
+        task(vault, "one", extra='projects:\n  - "French speaking"\n  - "[[Areas/Languages|Langs]]"\n'
+                                 '  - "[[Areas/Thesis.md]]"\n  - 7\n  - "' + "x" * 121 + '"\n')
+        task(vault, "two", scheduled="2026-11-29")
+        snapshot = read(vault)
+        assert snapshot["complete"], snapshot["warnings"]
+        projects = {t["title"]: t.get("projects") for t in snapshot["tasks"]}
+        assert projects == {"one": ["French speaking", "Langs", "Thesis"], "two": None}, projects
+        situation = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC", snapshot=snapshot)
+        assert "French speaking" not in json.dumps(situation), situation
+
 
 def main():
     for name, value in sorted(globals().items()):

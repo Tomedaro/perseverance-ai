@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 from zoneinfo import ZoneInfo
 
 from .activitywatch_observation import ActivityWatchPolicy
@@ -46,6 +46,16 @@ from .planning import (
 )
 from .reminders import KINDS, remind
 from .tasknotes_reader import read_tasknotes_snapshot
+from .today import (
+    HINTS,
+    DesktopApp,
+    Step,
+    default_state_dir,
+    installed_apps,
+    load_kits,
+    resolve_kit,
+    save_kit,
+)
 
 DEFAULT_VAULT = Path.home() / "Sync" / "Perseverance.Gu"
 
@@ -63,6 +73,9 @@ class PlanningSession:
     goals_hash: str = ""
     on_model_change: Callable[[ModelChoice], None] | None = None
     backends: dict[str, PlanningModel] = field(default_factory=dict)
+    # Start kits (change 0013): where approved kits live and how installed apps are listed.
+    kit_dir: Path | None = None
+    apps: Callable[[], Mapping[str, DesktopApp]] = installed_apps
 
     def now(self) -> datetime:
         return datetime.fromtimestamp(self.clock(), ZoneInfo(self.timezone_name))
@@ -83,21 +96,34 @@ class PlanningSession:
             self.mode = choose_mode(has_goals=bool(goals), now=now)
         pending = [{"role": "user", "text": user_text}]
         tasks = snapshot.get("tasks") if isinstance(snapshot.get("tasks"), list) else []
+        kits = load_kits(self.kit_dir) if self.kit_dir is not None else {}
+        kit_projects = sorted({name for kit in kits.values() for name in kit.projects}, key=str.casefold)
         prompt = build_prompt(mode=self.mode, now=now, goals_note=goals, tasks=tasks,
                               tasks_complete=situation["planning_source"]["complete"],
-                              situation=situation_summary(situation), history=self.history + pending)
+                              situation=situation_summary(situation), history=self.history + pending,
+                              kit_projects=kit_projects)
         proposal = validate_proposal(self.model.propose(prompt), today=now.date(),
                                      existing_titles={str(t.get("title", "")) for t in tasks})
+        if proposal.start_kit_request is not None:
+            if self.kit_dir is None:
+                proposal.rejected.append("start kit: not available here")
+            else:
+                said = [t["text"] for t in self.history + pending if t["role"] == "user"]
+                proposal.start_kit, problems = resolve_kit(proposal.start_kit_request, user_texts=said,
+                                                           vault=self.vault, apps=self.apps())
+                proposal.rejected.extend(problems)
         for turn in pending:
             self.history.append(turn)
             self._log(turn)
         self.history.append({"role": "assistant", "text": proposal.reply})
         self._log({"role": "assistant", "text": proposal.reply, "rejected": proposal.rejected,
                    "proposed_goals_note": proposal.goals_note is not None,
-                   "proposed_tasks": [t.title for t in proposal.tasks]})
+                   "proposed_tasks": [t.title for t in proposal.tasks],
+                   "proposed_start_kit": proposal.start_kit is not None})
         return proposal
 
-    def apply(self, proposal: Proposal, *, accept_goals: bool, task_numbers: set[int]) -> list[str]:
+    def apply(self, proposal: Proposal, *, accept_goals: bool, task_numbers: set[int],
+              accept_kit: bool = False) -> list[str]:
         """Apply only what the user accepted; returns a human-readable outcome list."""
         outcome: list[str] = []
         if proposal.goals_note is not None:
@@ -120,6 +146,13 @@ class PlanningSession:
                 outcome.append(f"created task: {task.title}")
             except PlanningUnavailable as error:
                 outcome.append(f"could not create task {task.title}: {error.code}")
+        if proposal.start_kit is not None:
+            project = proposal.start_kit.projects[0]
+            if accept_kit and self.kit_dir is not None:
+                save_kit(self.kit_dir, proposal.start_kit, now=created)
+                outcome.append(f"saved Start kit: {project}")
+            else:
+                outcome.append(f"declined Start kit: {project}")
         if outcome:
             note = "User decisions: " + "; ".join(outcome)
             self.history.append({"role": "system", "text": note})
@@ -172,9 +205,28 @@ def present(session: PlanningSession, proposal: Proposal, *, ask: Callable[[str]
             show(wrap(f"     {task.why}", width))
         numbers = parse_selection(ask("Create which? [a]ll, numbers (e.g. 1 3), or Enter for none: "),
                                   len(proposal.tasks))
-    if proposal.goals_note is not None or proposal.tasks:
-        for line in session.apply(proposal, accept_goals=accept_goals, task_numbers=numbers):
+    accept_kit = False
+    if proposal.start_kit is not None:
+        kit = proposal.start_kit
+        show(f"Proposed Start kit for {kit.projects[0]}:")
+        for number, step in enumerate(kit.steps, 1):
+            show(wrap(f"  {number}. {_describe_step(step)}", width, hang="     "))
+        accept_kit = ask(f"Save this Start kit for {kit.projects[0]}? [y/N] ").strip().lower() in ("y", "yes")
+    if proposal.goals_note is not None or proposal.tasks or proposal.start_kit is not None:
+        for line in session.apply(proposal, accept_goals=accept_goals, task_numbers=numbers,
+                                  accept_kit=accept_kit):
             show(wrap("  - " + line, width, hang="  "))
+
+
+def _describe_step(step: Step) -> str:
+    """Everything Start will touch, in full, so the user approves exactly that."""
+    if step.kind == "note":
+        return f"Note   {step.target}" + (f" › {step.heading}" if step.heading else "")
+    if step.kind == "app":
+        return f"App    {step.label} ({step.target})"
+    if step.kind == "link":
+        return f"Link   {step.target}" + (f" (opens in {step.label}, {step.via})" if step.via else " (default browser)")
+    return f"Hint   {HINTS[step.target]}"
 
 
 FATAL = ("model_tool_missing",)
@@ -357,6 +409,7 @@ def _start(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         vault=args.vault.expanduser(), model=backends[start.provider].with_model(start.slug),
         timezone_name=zone_name, mode=args.mode,
         activitywatch=None if args.no_activitywatch else ActivityWatchPolicy(), backends=backends,
+        kit_dir=default_state_dir(),
         on_model_change=lambda m: memory.write_text(f"{m.provider}:{m.slug or 'default'}", encoding="utf-8"))
     session.log_path = session_log_path(session.now())
     return run(session, models=[] if args.model else models)

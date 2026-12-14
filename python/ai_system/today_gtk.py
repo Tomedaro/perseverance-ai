@@ -1,12 +1,15 @@
-"""GTK 4 window for the read-only Today view (change 0010).
+"""GTK 4 window for the Today view (changes 0010, 0011, 0013).
 
 A thin shell over `ai_system.today`: it renders the chosen state, reads the plan
-off the UI thread, and dispatches Obsidian URIs. Its only write is the
-remembered-note pointer, and only on an explicit Remember.
+off the UI thread, dispatches Obsidian URIs and runs Start kits on Hyprland. Its
+only write is the remembered-note pointer, and only on an explicit Remember.
 """
 from __future__ import annotations
 
 import argparse
+import json
+import re
+import subprocess
 import sys
 import threading
 import time
@@ -61,6 +64,80 @@ DEFAULT_FOOTER = "Ctrl+P Plan    Esc Close"
 
 def launch_uri(uri: str) -> None:
     Gio.AppInfo.launch_default_for_uri(uri, None)
+
+
+class HyprDesktop:
+    """Start's desktop actions on Hyprland (argv only); every failure becomes RuntimeError."""
+
+    def __init__(self, app: Gtk.Application):
+        self.app = app
+
+    def _hyprctl(self, *args: str) -> str:
+        try:
+            done = subprocess.run(["hyprctl", *args], capture_output=True, text=True, timeout=5, check=False)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise RuntimeError("hyprctl unavailable") from error
+        if done.returncode != 0:
+            raise RuntimeError("hyprctl failed")
+        return done.stdout
+
+    def _dispatch(self, lua: str) -> None:
+        if self._hyprctl("dispatch", lua).strip() != "ok":
+            raise RuntimeError("dispatch refused")
+
+    def enter_empty_workspace(self) -> str:
+        self._dispatch('hl.dsp.focus({ workspace = "empty" })')
+        try:
+            return str(int(json.loads(self._hyprctl("activeworkspace", "-j"))["id"]))
+        except (ValueError, KeyError, TypeError) as error:
+            raise RuntimeError("no workspace id") from error
+
+    def handler_for(self, scheme: str) -> str | None:
+        info = Gio.AppInfo.get_default_for_uri_scheme(scheme)
+        return info.get_id() if info is not None else None
+
+    def _app(self, app_id: str) -> Gio.DesktopAppInfo:
+        try:
+            info = Gio.DesktopAppInfo.new(app_id)
+        except TypeError as error:  # PyGObject raises when the constructor returns NULL
+            raise RuntimeError(f"not installed: {app_id}") from error
+        if info is None:
+            raise RuntimeError(f"not installed: {app_id}")
+        return info
+
+    def bring(self, app_id: str, workspace: str) -> None:
+        """Move this app's existing windows (and only these) to the task workspace (decision A1)."""
+        wm_class = (self._app(app_id).get_startup_wm_class() or app_id.removesuffix(".desktop")).casefold()
+        try:
+            clients = json.loads(self._hyprctl("clients", "-j"))
+        except ValueError as error:
+            raise RuntimeError("bad clients list") from error
+        for client in clients if isinstance(clients, list) else []:
+            address = str(client.get("address", ""))
+            if str(client.get("class", "")).casefold() == wm_class and re.fullmatch(r"0x[0-9a-f]+", address) \
+                    and str(client.get("workspace", {}).get("id")) != workspace:
+                self._dispatch(f'hl.dsp.window.move({{ workspace = "{int(workspace)}", follow = false, '
+                               f'window = "address:{address}" }})')
+
+    def open_uri(self, uri: str, app_id: str | None) -> None:
+        try:
+            if app_id:
+                self._app(app_id).launch_uris([uri], None)
+            else:
+                Gio.AppInfo.launch_default_for_uri(uri, None)
+        except GLib.Error as error:
+            raise RuntimeError("open failed") from error
+
+    def launch_app(self, app_id: str) -> None:
+        try:
+            self._app(app_id).launch([], None)
+        except GLib.Error as error:
+            raise RuntimeError("launch failed") from error
+
+    def notify(self, text: str) -> None:
+        notification = Gio.Notification.new("Perseverance")
+        notification.set_body(text)
+        self.app.send_notification(None, notification)
 
 
 class TodayWindow(Gtk.ApplicationWindow):
@@ -128,7 +205,7 @@ class TodayWindow(Gtk.ApplicationWindow):
             return False  # a newer request owns the window
         if view is None:
             view = today.TodayView("incomplete", (), 0, None, today.PointerState("none"), ())
-        self.session = today.Session(self.vault, view, launch_uri)
+        self.session = today.Session(self.vault, view, launch_uri, desktop=HyprDesktop(self.get_application()))
         self._render(view)
         return False
 
@@ -183,7 +260,13 @@ class TodayWindow(Gtk.ApplicationWindow):
             row = view.rows[0]
             self._text(row.label, "headline")
             self._text(row.when, "time")
-            self._buttons((f"{row.open_label}  Enter", self._activate, True))
+            if row.kit is not None:
+                self._text(f"Opens: {row.kit.opens}", "hint")
+                self.footer.set_text("Enter Start    Ctrl+P Plan    Esc Close")
+                self._buttons(("Start  Enter", self._activate, True),
+                              (row.open_label, lambda: self._open(row.target), False))
+            else:
+                self._buttons((f"{row.open_label}  Enter", self._activate, True))
         elif view.state in ("choose", "today"):
             self._list(view)
         else:
@@ -213,11 +296,20 @@ class TodayWindow(Gtk.ApplicationWindow):
             line.append(number)
             line.append(when)
             line.append(label)
+            if row.kit is not None:
+                start = Gtk.Label(label="Start")
+                start.add_css_class("hint")
+                line.append(start)
             self.rows.append(line)
         self.rows.unselect_all()
         self.rows.connect("row-selected", self._on_row_selected)
         self.rows.connect("row-activated", lambda _l, r: self._select_and_open(r.get_index()))
         self.content.append(self.rows)
+        self.opens = Gtk.Label(xalign=0, wrap=True)
+        self.opens.add_css_class("hint")
+        self.content.append(self.opens)
+        if any(row.kit for row in view.rows):
+            self._buttons(("Open task note", self._open_selected_note, False))
         if view.more:
             self._text(f"+{view.more} more in TaskNotes", "hint")
 
@@ -242,22 +334,54 @@ class TodayWindow(Gtk.ApplicationWindow):
     # --- actions -------------------------------------------------------------
 
     def _on_row_selected(self, _list, row) -> None:
-        if self.session is not None:
-            self.session.select(row.get_index() if row is not None else None)
+        if self.session is None:
+            return
+        self.session.select(row.get_index() if row is not None else None)
+        kit = self.session.view.rows[row.get_index()].kit if row is not None else None
+        self.opens.set_text(f"Enter starts: {kit.opens}" if kit else "")
 
     def _select_and_open(self, index: int) -> None:
         if self.session is not None:
             self.session.select(index)
             self._activate()
 
+    def _open_selected_note(self) -> None:
+        if self.session is not None and self.session.selected is not None:
+            self._open(self.session.view.rows[self.session.selected].target)
+
     def _activate(self) -> None:
         if self.session is None:
             return
         try:
-            if self.session.activate() is not None:
-                self.close()
+            result = self.session.activate()
         except (GLib.Error, ValueError):
             self._failed(self._activate)
+            return
+        if isinstance(result, today.StartResult):
+            self._started(result)
+        elif result is not None:
+            self.close()
+
+    def _started(self, result: today.StartResult) -> None:
+        """Close when everything opened; otherwise list what failed and offer Retry for just that."""
+        if not result.ran:
+            return  # a repeated press: Start already ran
+        if not result.failed and not result.workspace_failed:
+            self.close()
+            return
+        self._default = None
+        self._clear()
+        self._kicker("STARTED, WITH PROBLEMS")
+        self.footer.set_text("Enter Retry    Esc Close" if result.failed else "Esc Close")
+        if result.workspace_failed:
+            self._text("Couldn't switch to a fresh workspace; opened here instead.", "body")
+        for step in result.failed:
+            self._text(f"Couldn't open {step.label}", "error")
+        retry = [("Retry", lambda: self._started(today.StartResult(True, self.session.run_steps(result.failed))),
+                  True)] if result.failed else []
+        self._buttons(*retry, ("Close", self.close, not retry))
+        if self._default is not None:
+            self._default.grab_focus()
 
     def _open(self, target: today.Target) -> None:
         try:
