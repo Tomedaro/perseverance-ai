@@ -63,9 +63,16 @@ Run with networking unshared (`unshare -rn`), timezone from the system, and a te
 
 The vault digest was identical before and after. Starting the packaged interpreter and importing GTK took 0.22–0.24 s (`perseverance-today --help`). The window is shown before the read starts, so the plan appears about 1.1 s after launch.
 
-## Not yet observed
+## Live desktop acceptance, 2026-12-14
 
-On the Hyprland desktop: `nix run path:/home/daniil/perseverance-ai#today` opening the window, Obsidian reaching the remembered heading through the real URI handler, and the one-time cost of choosing and remembering a note. Whether Obsidian honours the `%23heading` suffix is still unverified; if it does not, the label should become "Open note" (spec item 9).
+Reported by the user after running `nix run path:/home/daniil/perseverance-ai#today` on Hyprland with the real vault:
+
+- The window opened.
+- Choosing a note section and **Remember and open** brought Obsidian to the note.
+- A heading choice opened that exact heading, so Obsidian honours the `%23heading` suffix and no "Open note" fallback label is needed.
+- One-time setup (choosing and remembering a note) took about 10 seconds.
+
+Spec item 9 passed for the heading jump. Whether this run had networking off was not reported; the offline read was verified separately above. Item 10 setup cost is recorded; cold/warm read timings are in the live-read section. Window-visible time on Hyprland was not measured separately. Item 11: the vault is unchanged by reading, as the live digest above shows, and the remembered pointer is written only to local state.
 
 ## Rollback
 
