@@ -401,6 +401,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--plan-command", default="perseverance-open",
                         help="program started by Plan / Ctrl+P (default: perseverance-open)")
     args = parser.parse_args(argv)
+    Gtk.init_check()
+    if Gdk.Display.get_default() is None:
+        # No usable display: fail so `perseverance-launch` falls back to the planner.
+        print("perseverance-today: cannot open a display", file=sys.stderr)
+        return 1
     app = TodayApp(args.vault.expanduser(), args.timezone or local_zone_name(), today.default_state_dir(),
                    args.plan_command)
     return app.run([sys.argv[0]])
