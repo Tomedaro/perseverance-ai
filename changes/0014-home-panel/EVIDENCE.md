@@ -81,6 +81,13 @@ Approved by the user on 2026-12-15, together with [ADR 0013](../../docs/adr/0013
    - the packaged engine's `view` alone, run separately with networking off, took about 1.3 s;
    - the vault was not written.
 6. **Fallback:** with no panel instance running, `perseverance-panel-toggle` printed "No running instances" and exited 255, so `perseverance-launch` falls through to the planner.
+7. **NixOS (`~/NixOS` `3b391d1` bar palette, `a9434b6` panel wiring and the `perseverance-ai` pin to `cd4cbe0`):**
+   - Alejandra formatting passed, and the Singularity system built;
+   - the generated `perseverance-panel.service` runs the pinned panel with `PERSEVERANCE_PLAN_CMD` set to `perseverance-open`, conditioned on a Wayland and Hyprland session;
+   - `perseverance-launch` toggles the panel and falls back to `perseverance-open`;
+   - the `ai.perseverance.Today` rule is gone, and the Super+I bind is unchanged;
+   - the bar's generated theme has canvas `#0c0a04` and text `#e07828`;
+   - the bar's own checks (12 packaged regressions, plus headless renders of the gallery and bar) passed.
 
 ## Finding: the goals note's shape
 
