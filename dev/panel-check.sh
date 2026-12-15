@@ -31,7 +31,7 @@ for state in now choose today empty incomplete crash; do
     if ! kill -0 "$qs_pid" 2>/dev/null; then cat "$out/$state.log"; exit 1; fi
     sleep .1
   done
-  quickshell ipc -p "$root/quickshell/home" call perseverance toggle
+  quickshell ipc -p "$root/quickshell/home" call perseverance toggleOn HEADLESS-1 5
   for ((i=0;i<50;i++)); do [[ -s "$FAKE_LOG" ]] && break; sleep .1; done
   if [[ ! -s "$FAKE_LOG" ]]; then cat "$tmp/ipc.log" "$out/$state.log"; exit 1; fi
   sleep 1

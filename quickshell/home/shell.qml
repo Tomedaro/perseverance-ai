@@ -29,17 +29,20 @@ ShellRoot {
     property bool choosePicked: false
     property var inflight: ({})
     property var screenTarget: null
+    // The workspace the launcher opened the panel on; leaving it hides the panel ("" = none).
+    property string homeWorkspace: ""
+    readonly property bool onHyprland: !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
     FontLoader { id: vt; source: Quickshell.env("PERSEVERANCE_VT323") ? "file://" + Quickshell.env("PERSEVERANCE_VT323") : "" }
     Timer { id: toastTimer; interval: 6000; onTriggered: { root.toast = ""; root.undoRow = null } }
     function say(s, row) { toast = s; undoRow = row || null; toastTimer.restart() }
-    function screenForFocus() {
-        let monitor = Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? Hyprland.focusedMonitor : null;
+    function screenForFocus(name) {
+        let monitor = name || (onHyprland && Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "");
         let screens = Quickshell.screens;
-        if (monitor) for (let i = 0; i < screens.length; ++i) if (screens[i].name === monitor.name) return screens[i];
+        if (monitor) for (let i = 0; i < screens.length; ++i) if (screens[i].name === monitor) return screens[i];
         return screens.length ? screens[0] : null;
     }
-    function showPanel() {
-        screenTarget = screenForFocus(); shown = true; selection = 0; choosePicked = false; problems = null;
+    function showPanel(monitor, workspace) {
+        screenTarget = screenForFocus(monitor); homeWorkspace = workspace || ""; shown = true; selection = 0; choosePicked = false; problems = null;
         refresh(); Qt.callLater(() => keys.forceActiveFocus());
     }
     function hidePanel() { shown = false }
@@ -72,6 +75,8 @@ ShellRoot {
         let id = row ? row.id : "@goals";
         if (inflight[id]) return;
         let next = Object.assign({}, inflight); next[id] = true; inflight = next;
+        // Start moves to a fresh workspace; a failure list must survive that switch.
+        if (verb === "start" || verb === "retry") homeWorkspace = "";
         let args = [engine, verb];
         if (row) args.push(row.id);
         if (indexes) for (let n of indexes) args.push(String(n));
@@ -91,8 +96,17 @@ ShellRoot {
     IpcHandler {
         target: "perseverance"
         function toggle(): void { if (root.shown) root.hidePanel(); else root.showPanel() }
+        // The launcher has already switched to `workspace`, which lives on `monitor`.
+        function toggleOn(monitor: string, workspace: string): void { if (root.shown) root.hidePanel(); else root.showPanel(monitor, workspace) }
         function show(): void { root.showPanel() }
         function hide(): void { root.hidePanel() }
+    }
+    Connections {
+        target: root.onHyprland ? Hyprland : null
+        function onFocusedWorkspaceChanged() {
+            let ws = Hyprland.focusedWorkspace;
+            if (root.shown && root.homeWorkspace !== "" && ws && String(ws.id) !== root.homeWorkspace) root.hidePanel();
+        }
     }
     Process {
         id: viewProcess

@@ -89,6 +89,24 @@ Approved by the user on 2026-12-15, together with [ADR 0013](../../docs/adr/0013
    - the bar's generated theme has canvas `#0c0a04` and text `#e07828`;
    - the bar's own checks (12 packaged regressions, plus headless renders of the gallery and bar) passed.
 
+## Live, 2026-12-15
+
+After `rebuild` the user reported that Super+I opens the panel.
+
+**Adjustment requested by the user: "always open in the fifth workspace."** The panel is a layer-shell overlay, so Hyprland places it on a monitor, not a workspace. The adjustment is therefore:
+- `perseverance-launch` (`~/NixOS`) switches to workspace 5 (where Obsidian lives), finds its monitor, and calls `perseverance-panel-toggle MONITOR 5`;
+- the panel's new IPC `toggleOn(monitor, workspace)` opens on that monitor;
+- the panel hides when Hyprland's focused workspace changes away from 5;
+- Start and Retry release that tie, because Start switches to a fresh workspace and a failure list must stay visible;
+- `toggle` without arguments behaves as before.
+
+Checks:
+- the headless panel check passed through `toggleOn HEADLESS-1 5`;
+- with no instance running, the toggle with arguments exits 255, so the planner fallback still applies;
+- on the live session, the numeric `hl.dsp.focus({ workspace = N })` dispatch was validated as a no-op on the current workspace, and workspace 5 resolves to HDMI-A-1.
+
+Not yet observed: the switch to workspace 5, and the hide on leaving it (the headless compositor has no Hyprland).
+
 ## Finding: the goals note's shape
 
 On the real vault, Goals.md's `##` headings are sections, not goals: "Directions (one theme per evening, rotating)", "Constraints", "Open questions". The panel therefore shows those three as goals, with no tasks matched and no milestones. The spec defines goals as `## Name` headings (§5), so this works as specified, but the goals section only becomes useful once the note has one `## <Goal>` section per goal. Ideally the heading name matches a task project, such as `## French`, with `- [ ]` milestones under it. That edit is the user's; the planner may propose it through the existing goals-note proposal.

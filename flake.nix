@@ -44,7 +44,8 @@
             meta.mainProgram = "perseverance-home";
           };
           # Resident Quickshell home panel (change 0014, Amber Cathode). The plan command comes
-          # from the environment (PERSEVERANCE_PLAN_CMD); `perseverance-panel-toggle` shows or hides it.
+          # from the environment (PERSEVERANCE_PLAN_CMD). `perseverance-panel-toggle [MONITOR WORKSPACE]`
+          # shows or hides it; with arguments it opens on that monitor and hides when that workspace is left.
           panel = pkgs.stdenvNoCC.mkDerivation {
             pname = "perseverance-panel";
             version = "0";
@@ -61,6 +62,9 @@
               EOF
               cat > $out/bin/perseverance-panel-toggle <<EOF
               #!${pkgs.runtimeShell}
+              if [ \$# -eq 2 ]; then
+                exec ${pkgs.quickshell}/bin/quickshell ipc -p $config call perseverance toggleOn "\$1" "\$2"
+              fi
               exec ${pkgs.quickshell}/bin/quickshell ipc -p $config call perseverance toggle
               EOF
               chmod +x $out/bin/perseverance-panel $out/bin/perseverance-panel-toggle
