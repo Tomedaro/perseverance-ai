@@ -1,0 +1,364 @@
+#!/usr/bin/env python3
+"""Change 0014: the home panel engine over the real pinned TaskNotes reader."""
+from __future__ import annotations
+
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from ai_system import home, today
+from ai_system.declared_intent_cli import build_tasknotes_situation
+from tasknotes_reader_smoke import NOW, digest, empty_vault
+from today_smoke import APPS, ASKED, FRENCH, PRACTICE, FakeDesktop, Launcher, note
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def t(vault: Path, name: str, *, scheduled: str | None = None, estimate: int | None = None,
+      status: str = "open", projects: tuple[str, ...] = (), completed: str | None = None,
+      modified: str = "2026-11-20T10:00:00Z", extra: str = "") -> Path:
+    lines = ["---", "mdbase_type: task", f"id: {name}", f"title: {name}", f"status: {status}",
+             f"modified: '{modified}'", "dateCreated: '2026-11-01T09:00:00Z'"]
+    if scheduled is not None:
+        lines.append(f"planned: '{scheduled}'")
+    if estimate is not None:
+        lines.append(f"estimate: {estimate}")
+    if projects:
+        lines.append("projects: [" + ", ".join(json.dumps(p) for p in projects) + "]")
+    if completed is not None:
+        lines.append(f"completedDate: '{completed}'")
+    path = vault / "Tasks" / f"{name}.md"
+    path.write_text("\n".join(lines) + "\n" + extra + "---\n", encoding="utf-8")
+    return path
+
+
+def read(vault: Path, temp: str, goals: str | None = None) -> home.Home:
+    if goals is not None:
+        note(vault, "Perseverance/Goals.md", goals)
+    return home.read_home(vault, as_of_epoch=NOW, timezone_name="UTC", kit_dir=Path(temp) / "kits",
+                          state_dir=Path(temp) / "home")
+
+
+def vault_in(temp: str) -> Path:
+    return empty_vault(Path(temp) / "My Vault")
+
+
+def ids(rows) -> list[str]:
+    return [row["id"].removeprefix("task:Tasks/").removesuffix(".md") for row in rows]
+
+
+# --- loose ends --------------------------------------------------------------------
+
+def test_loose_ends_are_unscheduled_or_carried_over_and_ordered():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = vault_in(temp)
+        t(vault, "u-old", modified="2026-11-21T10:00:00Z", estimate=15)
+        t(vault, "u-new", modified="2026-11-22T10:00:00Z")
+        t(vault, "c-thu", scheduled="2026-11-26")
+        t(vault, "c-fri", scheduled="2026-11-27T09:00:00Z", estimate=10)
+        t(vault, "future", scheduled="2026-11-30")
+        t(vault, "today", scheduled="2026-11-28")
+        t(vault, "done", status="done")
+        t(vault, "repeats", scheduled="2026-11-20", extra="recurrence: 'FREQ=DAILY'\n")
+        h = read(vault, temp)
+        assert h.view["state"] == "today", h.view
+        assert ids(h.view["loose"]["rows"]) == ["c-fri", "c-thu", "u-new", "u-old"], h.view["loose"]
+        rows = {r["title"]: r for r in h.view["loose"]["rows"]}
+        assert rows["c-fri"]["carried_from"] == "FRI 27 NOV" and rows["c-thu"]["carried_from"] == "THU 26 NOV"
+        assert rows["u-old"]["carried_from"] is None
+        assert rows["u-old"]["estimate"] == 15 and rows["c-fri"]["estimate"] == 10
+        assert rows["u-new"]["estimate"] is None  # unknown: fits only ANY in the panel
+        assert h.view["loose"]["more"] == 0
+
+
+def test_loose_ends_cap_at_eight_with_a_count_of_the_rest():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = vault_in(temp)
+        for n in range(11):
+            t(vault, f"n{n:02}", modified=f"2026-11-{10 + n}T10:00:00Z")
+        loose = read(vault, temp).view["loose"]
+        assert ids(loose["rows"]) == [f"n{n:02}" for n in range(10, 2, -1)] and loose["more"] == 3, loose
+
+
+def test_archived_and_skipped_tasks_are_not_loose_ends():
+    snapshot = {"complete": True, "warnings": [], "entries": [], "timeblocks": [], "tasks": [
+        {"id": "a", "path": "Tasks/a.md", "title": "archived", "status": "open", "archived": True},
+        {"id": "s", "path": "Tasks/s.md", "title": "skipped", "status": "skip", "archived": False, "skipped": True},
+        {"id": "k", "path": "Tasks/k.md", "title": "kept", "status": "open", "archived": False}]}
+    with tempfile.TemporaryDirectory() as temp:
+        situation = build_tasknotes_situation(Path(temp), as_of_epoch=NOW, timezone_name="UTC", snapshot=snapshot)
+        h = home.build_home(Path(temp), snapshot, situation, as_of_epoch=NOW, timezone_name="UTC", kits={},
+                            let_go={}, goals_text=None)
+        assert [r["title"] for r in h.view["loose"]["rows"]] == ["kept"], h.view["loose"]
+
+
+def test_let_go_hides_until_the_task_changes_and_undo_restores_it():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, state = vault_in(temp), Path(temp) / "home"
+        t(vault, "pile", modified="2026-11-21T10:00:00Z")
+        t(vault, "other")
+        h = read(vault, temp)
+        home.let_go(h, "task:Tasks/pile.md", state)
+        assert stat.S_IMODE(state.stat().st_mode) == 0o700
+        assert stat.S_IMODE((state / "let-go.json").stat().st_mode) == 0o600
+        assert ids(read(vault, temp).view["loose"]["rows"]) == ["other"]
+        home.undo_let_go("task:Tasks/pile.md", state)
+        assert ids(read(vault, temp).view["loose"]["rows"]) == ["pile", "other"]
+
+        home.let_go(read(vault, temp), "task:Tasks/pile.md", state)
+        t(vault, "pile", modified="2026-11-27T10:00:00Z")  # changed in the vault: it comes back
+        assert "pile" in ids(read(vault, temp).view["loose"]["rows"])
+
+        for refused in (lambda: home.let_go(read(vault, temp), "task:Tasks/missing.md", state),
+                        lambda: home.undo_let_go("task:Tasks/never.md", state)):
+            try:
+                refused()
+            except home.ActionError:
+                continue
+            raise AssertionError("refused action ran")
+        for junk in ("{not json", json.dumps({"version": 2, "items": []}), " " * (home.MAX_LET_GO_BYTES + 1)):
+            (state / "let-go.json").write_text(junk, encoding="utf-8")
+            assert home.load_let_go(state) == {}
+            assert len(read(vault, temp).view["loose"]["rows"]) == 2
+
+
+# --- goals ---------------------------------------------------------------------------
+
+GOALS = """# Goals
+
+## French
+Speak at work.
+- [x] Introduce myself
+- [ ] Describe my job
+* [X] Say why this company
+```
+- [ ] Not a milestone inside code
+```
+### Notes
+- [ ] Not a milestone under a subheading
+
+## Thesis
+Finish by March.
+
+### Not a goal
+"""
+
+
+def test_goals_note_headings_and_milestones():
+    goals = home.parse_goals(GOALS)
+    assert goals == [home.Goal("French", (("Introduce myself", True), ("Describe my job", False),
+                                          ("Say why this company", True))),
+                     home.Goal("Thesis", ())], goals
+    many = "".join(f"## G{n}\n" + "".join(f"- [ ] m{m}\n" for m in range(10)) for n in range(8))
+    parsed = home.parse_goals(many)
+    assert len(parsed) == home.MAX_GOALS and all(len(g.milestones) == home.MAX_MILESTONES for g in parsed)
+    assert home.parse_goals("## Bad\x07name\n## " + "x" * 81 + "\n## Fine\n- [ ] ok\x07\n") == [home.Goal("Fine", ())]
+
+
+def test_missing_and_oversized_goals_notes():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = vault_in(temp)
+        goals = read(vault, temp).view["goals"]
+        assert goals == {"note": False, "rows": [], "projects": []}, goals
+        big = "## French\n" + "x" * (40 * 1024)
+        view = read(vault, temp, goals=big).view
+        assert view["goals"]["note"] is True and view["goals"]["rows"] == []
+        assert "goals_note_too_large" in view["warnings"]
+
+
+def test_recency_labels_at_their_boundaries():
+    day = date(2026, 11, 28)
+    cases = {0: ("lit", "lit · today"), 1: ("warm", "warm · yesterday"), 2: ("cooling", "cooling · 2 days"),
+             4: ("cooling", "cooling · 4 days"), 5: ("dim", "dim · 5 days"), 8: ("dim", "dim · 8 days"),
+             9: ("cold", "cold · 9 days"), 40: ("cold", "cold · 40 days")}
+    for days, (level, label) in cases.items():
+        assert home.recency(day - timedelta(days=days), day) == (level, days, label), days
+    assert home.recency(None, day) == ("none", None, "no completions yet")
+
+
+def test_recency_comes_only_from_recorded_completions():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = vault_in(temp)
+        note(vault, "French/Care conversations.md", PRACTICE)
+        t(vault, "spoke", status="done", projects=("french",), completed="2026-11-27")
+        t(vault, "older", status="done", projects=("French",), completed="2026-11-20")
+        t(vault, "later-claim", status="done", projects=("French",), completed="2026-12-30")  # future: ignored
+        t(vault, "drill", scheduled="2026-11-01", projects=("Thesis",),
+          extra="recurrence: 'FREQ=DAILY'\ncomplete_instances: ['2026-11-25']\n")
+        t(vault, "now", scheduled="2026-11-28T12:00:00Z", projects=("Job search",), estimate=30)
+        kit, _ = today.resolve_kit({"project": "Job search", "steps": FRENCH}, user_texts=[ASKED], vault=vault,
+                                   apps=APPS)
+        today.save_kit(Path(temp) / "kits", kit, now=datetime(2026, 11, 28))
+        h = read(vault, temp, goals="## French\n## Thesis\n## Job search\n")
+        home.start(h, "task:Tasks/now.md", desktop=FakeDesktop(), state_dir=Path(temp) / "home",
+                   emit=lambda _: None, sleep=lambda _: None)  # Start is not evidence of work
+        rows = {g["name"]: g for g in read(vault, temp).view["goals"]["rows"]}
+        assert (rows["French"]["recency"], rows["French"]["label"]) == ("warm", "warm · yesterday"), rows["French"]
+        assert (rows["Thesis"]["recency"], rows["Thesis"]["days"]) == ("cooling", 3), rows["Thesis"]
+        assert rows["Job search"]["recency"] == "none", rows["Job search"]
+
+
+def test_goal_project_matching_ignores_case_and_a_mismatch_lists_projects_in_use():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = vault_in(temp)
+        t(vault, "a", projects=("french",))
+        t(vault, "b", projects=("Anki Recovery",))
+        view = read(vault, temp, goals="## French\n## French speaking\n").view
+        rows = {g["name"]: g for g in view["goals"]["rows"]}
+        assert rows["French"]["matched"] is True and rows["French speaking"]["matched"] is False
+        assert view["goals"]["projects"] == ["Anki Recovery", "french"], view["goals"]
+
+
+def test_next_step_prefers_now_then_today_then_future_then_loose():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = vault_in(temp)
+        t(vault, "now", scheduled="2026-11-28T12:00:00Z", projects=("A",), estimate=30)
+        t(vault, "later", scheduled="2026-11-28T15:00:00Z", projects=("A", "B"), estimate=30)
+        t(vault, "tue", scheduled="2026-12-01", projects=("B", "C"))
+        t(vault, "mon", scheduled="2026-11-30T08:00:00Z", projects=("C",))
+        t(vault, "loose", projects=("C", "D"))
+        t(vault, "finished", status="done", projects=("E",), completed="2026-11-27")
+        view = read(vault, temp, goals="## A\n## B\n## C\n## D\n## E\n").view
+        nxt = {g["name"]: g["next"] for g in view["goals"]["rows"]}
+        assert nxt["A"] == {"title": "now", "when": "12:00–12:30", "id": "task:Tasks/now.md"}, nxt
+        assert nxt["B"] == {"title": "later", "when": "15:00", "id": "task:Tasks/later.md"}, nxt
+        assert nxt["C"] == {"title": "mon", "when": "MON 30 NOV", "id": "task:Tasks/mon.md"}, nxt
+        assert nxt["D"] == {"title": "loose", "when": None, "id": "task:Tasks/loose.md"}, nxt
+        assert nxt["E"] is None, nxt
+
+
+# --- now and today ------------------------------------------------------------------
+
+def test_view_states_map_to_the_now_card():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = vault_in(temp)
+        assert read(vault, temp).view["state"] == "empty" and read(vault, temp).view["now"] == []
+        t(vault, "one", scheduled="2026-11-28T12:00:00Z", estimate=30, projects=("French",))
+        view = read(vault, temp).view
+        assert view["state"] == "now" and view["now"] == [
+            {"id": "task:Tasks/one.md", "title": "one", "when": "12:00–12:30", "project": "French",
+             "estimate": 30, "action": "open", "opens": None}], view["now"]
+        assert view["date"] == "SAT 28 NOV" and view["clock"] == "12:15" and "message" not in view
+        t(vault, "two", scheduled="2026-11-28T12:00:00Z", estimate=30)
+        view = read(vault, temp).view
+        assert view["state"] == "choose" and ids(view["now"]) == ["one", "two"], view["now"]
+        assert [r["status"] for r in view["today"]["rows"]] == ["current", "current"], view["today"]
+    with tempfile.TemporaryDirectory() as temp:
+        vault = vault_in(temp)
+        t(vault, "allday", scheduled="2026-11-28")
+        t(vault, "evening", scheduled="2026-11-28T19:00:00Z", estimate=20)
+        t(vault, "morning", scheduled="2026-11-28T08:00:00Z", status="done", completed="2026-11-28")
+        view = read(vault, temp).view
+        assert view["state"] == "today" and [(r["title"], r["when"]) for r in view["now"]] == [("evening", "NEXT 19:00")]
+        assert [(r["time"], r["title"], r["status"]) for r in view["today"]["rows"]] == [
+            ("08:00", "morning", "done"), ("19:00", "evening", "current"), ("—", "allday", "todo")], view["today"]
+        assert [r["action"] for r in view["today"]["rows"]] == [None, "open", "open"], view["today"]
+        (vault / "Tasks/broken.md").write_text("---\ntitle: [broken\n---\n", encoding="utf-8")
+        view = read(vault, temp).view
+        assert view["state"] == "incomplete" and view["now"] == [] and view["message"] == home.INCOMPLETE_MESSAGE
+
+
+def test_start_runs_the_kit_once_then_settles_and_retry_runs_only_named_steps():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, state = vault_in(temp), Path(temp) / "home"
+        note(vault, "French/Care conversations.md", PRACTICE)
+        t(vault, "speak", scheduled="2026-11-28T12:00:00Z", estimate=30, projects=("French",))
+        kit, _ = today.resolve_kit({"project": "French", "steps": FRENCH}, user_texts=[ASKED], vault=vault, apps=APPS)
+        today.save_kit(Path(temp) / "kits", kit, now=datetime(2026, 11, 28))
+        h = read(vault, temp)
+        assert h.view["now"][0]["action"] == "start" and h.view["today"]["rows"][0]["action"] == "start"
+        assert h.view["now"][0]["opens"] == "Care conversations › Offering help · Anki · ChatGPT · LearnHarness"
+        before, lines, sleeps = digest(vault), [], []
+        desktop = FakeDesktop(fail={"learnharness.desktop"})
+        home.start(h, "task:Tasks/speak.md", desktop=desktop, state_dir=state, emit=lines.append,
+                   sleep=sleeps.append, clock=lambda: 1000.0)
+        assert lines == [{"ok": True, "ran": True, "failed": [{"index": 3, "label": "LearnHarness"}],
+                          "workspace_failed": False}], lines
+        assert len(sleeps) == home.SETTLE_PASSES
+        home.start(h, "task:Tasks/speak.md", desktop=desktop, state_dir=state, emit=lines.append,
+                   sleep=sleeps.append, clock=lambda: 1005.0)
+        assert lines[-1] == {"ok": True, "ran": False, "failed": [], "workspace_failed": False}
+        retried = FakeDesktop()
+        home.retry(h, "task:Tasks/speak.md", [3], desktop=retried, emit=lines.append, sleep=lambda _: None)
+        assert lines[-1]["failed"] == [] and ("launch", "learnharness.desktop") in retried.calls
+        assert not any(c[0] == "enter" for c in retried.calls)
+        assert ("launch", "anki.desktop") not in retried.calls
+        for refused in (lambda: home.start(h, "task:Tasks/nope.md", desktop=desktop, state_dir=state,
+                                           emit=lines.append, sleep=lambda _: None),
+                        lambda: home.retry(h, "task:Tasks/speak.md", [9], desktop=desktop, emit=lines.append),
+                        lambda: home.open_row(h, "task:Tasks/elsewhere.md", Launcher())):
+            try:
+                refused()
+            except home.ActionError:
+                continue
+            raise AssertionError("refused action ran")
+        assert digest(vault) == before
+
+
+def test_open_rows_and_goal_headings():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = vault_in(temp)
+        t(vault, "pile")
+        h = read(vault, temp, goals="# Goals\n## French\n")
+        launcher = Launcher()
+        home.open_row(h, "task:Tasks/pile.md", launcher)
+        home.open_goals(vault, "French", launcher)
+        home.open_goals(vault, None, launcher)
+        assert launcher.uris == ["obsidian://open?vault=My%20Vault&file=Tasks%2Fpile",
+                                 "obsidian://open?vault=My%20Vault&file=Perseverance%2FGoals%23French",
+                                 "obsidian://open?vault=My%20Vault&file=Perseverance%2FGoals"], launcher.uris
+        try:
+            home.open_goals(vault, "Thesis", launcher)
+        except home.ActionError:
+            return
+        raise AssertionError("opened a missing heading")
+
+
+def test_commands_print_one_json_line_leave_the_vault_alone_and_start_no_model():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = vault_in(temp)
+        t(vault, "pile")
+        note(vault, "Perseverance/Goals.md", "## French\n- [ ] Describe my job\n")
+        stubs, marker = Path(temp) / "bin", Path(temp) / "provider-called"
+        stubs.mkdir()
+        for name in ("codex", "claude"):
+            (stubs / name).write_text(f"#!/bin/sh\necho {name} >> '{marker}'\n", encoding="utf-8")
+            (stubs / name).chmod(0o755)
+        env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "XDG_STATE_HOME": str(Path(temp) / "state"),
+               "PYTHONPATH": str(ROOT / "python")}
+        before = digest(vault)
+
+        def run(*args: str) -> dict:
+            done = subprocess.run([sys.executable, "-m", "ai_system.home", "--vault", str(vault),
+                                   "--timezone", "UTC", *args], capture_output=True, text=True, env=env,
+                                  timeout=120, check=True)
+            lines = done.stdout.splitlines()
+            assert len(lines) == 1, done.stdout
+            return json.loads(lines[0])
+
+        view = run("view")
+        assert view["version"] == home.VIEW_VERSION and view["goals"]["rows"][0]["milestones"] == [
+            {"text": "Describe my job", "done": False}], view
+        assert run("let-go", "task:Tasks/pile.md") == {"ok": True}
+        assert run("undo-let-go", "task:Tasks/pile.md") == {"ok": True}
+        assert run("open", "task:Tasks/gone.md")["ok"] is False
+        assert run("open-goals", "Nope")["ok"] is False
+        assert digest(vault) == before and not marker.exists()
+        assert (Path(temp) / "state/perseverance-ai/home/let-go.json").is_file()
+
+
+def main():
+    for name, value in sorted(globals().items()):
+        if name.startswith("test_") and callable(value):
+            value()
+            print(f"PASS {name}")
+    print("ALL PASS (Home panel engine)")
+
+
+if __name__ == "__main__":
+    main()

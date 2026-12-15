@@ -268,6 +268,23 @@ def test_task_projects_are_exposed_as_bounded_names_and_never_reach_intent():
         situation = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC", snapshot=snapshot)
         assert "French speaking" not in json.dumps(situation), situation
 
+def test_completion_facts_are_exposed_and_malformed_dates_are_dropped():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = empty_vault(Path(temp) / "vault")
+        task(vault, "done", extra="status_note: x\ncompletedDate: '2026-11-27T18:00:00Z'\n")
+        (vault / "Tasks/done.md").write_text((vault / "Tasks/done.md").read_text().replace("status: open", "status: done"))
+        task(vault, "open", extra="completedDate: 'yesterday'\n")
+        task(vault, "odd", extra="completedDate: '2026-02-30'\n")
+        task(vault, "month13", extra="completedDate: '2026-13-01'\n")
+        snapshot = read(vault)
+        assert snapshot["complete"], snapshot["warnings"]
+        facts = {t["title"]: (t["completed"], t["skipped"], t.get("completedDate"), t.get("dateCreated"))
+                 for t in snapshot["tasks"]}
+        assert facts == {"done": (True, False, "2026-11-27", "2026-11-20"),
+                         "open": (False, False, None, "2026-11-20"),
+                         "odd": (False, False, None, "2026-11-20"),
+                         "month13": (False, False, None, "2026-11-20")}, facts
+
 
 def main():
     for name, value in sorted(globals().items()):

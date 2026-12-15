@@ -23,26 +23,51 @@
               exec python3 -m ai_system.planning_cli "$@"
             '';
           };
-          # Read-only Today window (change 0010); development command only.
-          today = pkgs.stdenvNoCC.mkDerivation {
-            pname = "perseverance-today";
+          # Home panel engine (change 0014): JSON view and actions for the Quickshell panel.
+          # Gio (no GUI toolkit) resolves desktop entries and URI handlers for Start.
+          home = pkgs.stdenvNoCC.mkDerivation {
+            pname = "perseverance-home";
             version = "0";
             dontUnpack = true;
-            nativeBuildInputs = [ pkgs.wrapGAppsHook4 pkgs.gobject-introspection ];
-            buildInputs = [ pkgs.gtk4 ];
+            nativeBuildInputs = [ pkgs.wrapGAppsNoGuiHook pkgs.gobject-introspection ];
+            buildInputs = [ pkgs.glib ];
             installPhase = ''
               mkdir -p $out/bin
-              cat > $out/bin/perseverance-today <<EOF
+              cat > $out/bin/perseverance-home <<EOF
               #!${pkgs.runtimeShell}
               export PYTHONPATH=${./python} PYTHONDONTWRITEBYTECODE=1 PYTHONTZPATH=""
-              export PATH=${pkgs.lib.makeBinPath [ mtn pkgs.bubblewrap ]}:\$PATH
-              exec ${pkgs.python3.withPackages (ps: [ ps.pygobject3 ps.tzdata ])}/bin/python3 -m ai_system.today_gtk "\$@"
+              export PATH=${pkgs.lib.makeBinPath [ mtn pkgs.bubblewrap pkgs.libnotify ]}:\$PATH
+              exec ${pkgs.python3.withPackages (ps: [ ps.pygobject3 ps.tzdata ])}/bin/python3 -m ai_system.home "\$@"
               EOF
-              chmod +x $out/bin/perseverance-today
+              chmod +x $out/bin/perseverance-home
             '';
-            meta.mainProgram = "perseverance-today";
+            meta.mainProgram = "perseverance-home";
           };
-        in { inherit mtn plan today; default = plan; });
+          # Resident Quickshell home panel (change 0014, Amber Cathode). The plan command comes
+          # from the environment (PERSEVERANCE_PLAN_CMD); `perseverance-panel-toggle` shows or hides it.
+          panel = pkgs.stdenvNoCC.mkDerivation {
+            pname = "perseverance-panel";
+            version = "0";
+            dontUnpack = true;
+            installPhase = ''
+              mkdir -p $out/bin $out/share/perseverance
+              cp -r ${./quickshell/home} $out/share/perseverance/home
+              config=$out/share/perseverance/home/shell.qml
+              cat > $out/bin/perseverance-panel <<EOF
+              #!${pkgs.runtimeShell}
+              export PERSEVERANCE_HOME_CMD=${home}/bin/perseverance-home
+              export PERSEVERANCE_VT323=${pkgs.vt323}/share/fonts/truetype/VT323-Regular.ttf
+              exec ${pkgs.quickshell}/bin/quickshell -p $config "\$@"
+              EOF
+              cat > $out/bin/perseverance-panel-toggle <<EOF
+              #!${pkgs.runtimeShell}
+              exec ${pkgs.quickshell}/bin/quickshell ipc -p $config call perseverance toggle
+              EOF
+              chmod +x $out/bin/perseverance-panel $out/bin/perseverance-panel-toggle
+            '';
+            meta.mainProgram = "perseverance-panel";
+          };
+        in { inherit mtn plan home panel; default = plan; });
       devShells = nixpkgs.lib.genAttrs systems (system:
         let
           pkgs = import nixpkgs { inherit system; };

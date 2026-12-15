@@ -1,9 +1,9 @@
-"""Read-only Today view (changes 0010, 0013): what is planned now, and where to open it.
+"""Today view selection and Start kits (changes 0010, 0013, 0014).
 
-Pure core shared by the GTK shell, the planner and tests. It reads the vault only
-through the pinned TaskNotes reader (plus user-chosen notes for their headings and
-names), never writes the vault, never calls a model provider, and keeps its state
-(one remembered note, user-approved Start kits) in private local files.
+Pure core shared by the home panel engine (`home.py`), the planner and tests. It reads the
+vault only through the pinned TaskNotes reader (plus user-chosen notes for their headings and
+names), never writes the vault, never calls a model provider, and keeps its only state
+(user-approved Start kits) in a private local file.
 """
 from __future__ import annotations
 
@@ -18,14 +18,9 @@ from typing import Any, Callable, Mapping, Protocol
 from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
-from .declared_intent_cli import build_tasknotes_situation
 from .io_utils import atomic_write_json
-from .planning import GOALS_NOTE
 from .tasknotes_intent import normalize_tasknotes
-from .tasknotes_reader import TaskNotesReadPolicy, read_tasknotes_snapshot
 
-POINTER_VERSION = 1
-MAX_POINTER_BYTES = 4096
 MAX_PATH_CHARS = 1024
 MAX_NOTE_BYTES = 1 << 20
 MAX_HEADINGS = 200
@@ -34,7 +29,6 @@ MAX_TODAY_ROWS = 8
 _LINK_SYNTAX = re.compile(r"[#|^\[\]]")
 _ATX = re.compile(r" {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*\Z")
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
-_DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
 KITS_VERSION = 1
 MAX_KITS = 20
@@ -87,32 +81,12 @@ class Row:
 
 
 @dataclass(frozen=True)
-class Pointer:
-    label: str
-    target: Target
-    saved_at: str
-
-
-@dataclass(frozen=True)
-class PointerState:
-    # none | valid | note_missing | heading_missing | invalid
-    status: str
-    pointer: Pointer | None = None
-
-
-@dataclass(frozen=True)
 class TodayView:
     # incomplete | now | choose | today | empty
     state: str
     rows: tuple[Row, ...]
     more: int
-    goals: Target | None
-    pointer: PointerState
     warnings: tuple[str, ...]
-
-
-class NoteRejected(ValueError):
-    """A picked file is not an allowed note."""
 
 
 def default_state_dir() -> Path:
@@ -145,21 +119,6 @@ def resolve_note(vault: Path, relative: str) -> Path | None:
     if not resolved.is_relative_to(root) or not resolved.is_file():
         return None
     return resolved
-
-
-def relative_from_picked(vault: Path, picked: str | Path) -> str:
-    """Map a file chosen in the picker to a vault-relative note path."""
-    try:
-        root = Path(vault).resolve(strict=True)
-        resolved = Path(picked).resolve(strict=True)
-    except (OSError, RuntimeError) as error:
-        raise NoteRejected("missing") from error
-    if not resolved.is_relative_to(root):
-        raise NoteRejected("outside_vault")
-    relative = resolved.relative_to(root).as_posix()
-    if not resolved.is_file() or not _valid_relative(relative):
-        raise NoteRejected("not_a_note")
-    return relative
 
 
 def note_headings(path: Path) -> tuple[str, ...]:
@@ -211,80 +170,6 @@ def target_uri(vault: Path, target: Target) -> str:
             raise ValueError("invalid heading")
         file += "#" + target.heading
     return f"{vault_uri(vault)}&file={quote(file, safe='')}"
-
-
-# --- Remembered note -------------------------------------------------------------
-
-def _pointer_file(state_dir: Path) -> Path:
-    return Path(state_dir) / "pointer.json"
-
-
-def load_pointer(state_dir: Path, vault: Path) -> PointerState:
-    path = _pointer_file(state_dir)
-    try:
-        with open(path, "rb") as stream:
-            raw = stream.read(MAX_POINTER_BYTES + 1)
-    except FileNotFoundError:
-        return PointerState("none")
-    except OSError:
-        return PointerState("invalid")
-    try:
-        if len(raw) > MAX_POINTER_BYTES:
-            raise ValueError("oversized")
-        data = json.loads(raw)
-        if not isinstance(data, dict) or data.get("version") != POINTER_VERSION \
-                or data.get("kind") != "obsidian_open":
-            raise ValueError("schema")
-        relative, anchor_kind, anchor = data.get("relative_note"), data.get("anchor_kind"), data.get("anchor")
-        label, saved_at = data.get("label"), data.get("saved_at")
-        if not _valid_relative(relative) or not isinstance(label, str) or not label \
-                or not isinstance(saved_at, str) or not _DATE.match(saved_at[:10]):
-            raise ValueError("fields")
-        if anchor_kind is None and anchor is None:
-            heading = None
-        elif anchor_kind == "heading" and isinstance(anchor, str) and anchor \
-                and not _LINK_SYNTAX.search(anchor):
-            heading = anchor
-        else:
-            raise ValueError("anchor")
-    except (ValueError, UnicodeError):
-        return PointerState("invalid")
-    pointer = Pointer(label=label, target=Target(relative, heading), saved_at=saved_at)
-    note = resolve_note(vault, relative)
-    if note is None:
-        return PointerState("note_missing", pointer)
-    if heading is not None:
-        try:
-            if heading not in note_headings(note):
-                return PointerState("heading_missing", pointer)
-        except OSError:
-            return PointerState("note_missing", pointer)
-    return PointerState("valid", pointer)
-
-
-def save_pointer(state_dir: Path, vault: Path, target: Target, *, now: datetime) -> Pointer:
-    """Remember one note; only an explicit Remember calls this."""
-    if resolve_note(vault, target.relative_note) is None:
-        raise NoteRejected("missing")
-    target_uri(vault, target)  # validates the heading
-    label = PurePosixPath(target.relative_note).stem
-    pointer = Pointer(label=label, target=target, saved_at=now.isoformat(timespec="seconds"))
-    folder = Path(state_dir)
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(folder, 0o700)
-    path = _pointer_file(folder)
-    atomic_write_json(path, {
-        "version": POINTER_VERSION, "kind": "obsidian_open",
-        "relative_note": target.relative_note,
-        "anchor_kind": "heading" if target.heading is not None else None,
-        "anchor": target.heading, "label": label, "saved_at": pointer.saved_at,
-    })
-    os.chmod(path, 0o600)
-    return pointer
-
-
-def forget_pointer(state_dir: Path) -> None:
-    _pointer_file(state_dir).unlink(missing_ok=True)
 
 
 # --- Start kits (change 0013) ----------------------------------------------------
@@ -577,13 +462,12 @@ def _distinct(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def choose_view(snapshot: dict[str, Any], situation: dict[str, Any], *, as_of_epoch: int,
-                timezone_name: str, goals: Target | None, pointer: PointerState,
-                kits: Mapping[str, Kit] | None = None) -> TodayView:
+                timezone_name: str, kits: Mapping[str, Kit] | None = None) -> TodayView:
     """Pick the entry state from one snapshot and its Current Situation; recomputable."""
     warnings = tuple(situation.get("warnings", ()))
 
     def view(state: str, rows: list[Row] = (), more: int = 0) -> TodayView:
-        return TodayView(state, tuple(rows), more, goals, pointer, warnings)
+        return TodayView(state, tuple(rows), more, warnings)
 
     if not situation["planning_source"]["complete"]:
         return view("incomplete")
@@ -623,18 +507,6 @@ def choose_view(snapshot: dict[str, Any], situation: dict[str, Any], *, as_of_ep
     return view("today", rows[:MAX_TODAY_ROWS], max(0, len(rows) - MAX_TODAY_ROWS))
 
 
-def read_today(vault: Path, *, as_of_epoch: int, timezone_name: str, state_dir: Path,
-               read_policy: TaskNotesReadPolicy = TaskNotesReadPolicy()) -> TodayView:
-    vault = Path(vault)
-    snapshot = read_tasknotes_snapshot(vault, as_of_epoch=as_of_epoch,
-                                       timezone_name=timezone_name, policy=read_policy)
-    situation = build_tasknotes_situation(vault, as_of_epoch=as_of_epoch, timezone_name=timezone_name,
-                                          read_policy=read_policy, snapshot=snapshot)
-    goals = Target(GOALS_NOTE) if resolve_note(vault, GOALS_NOTE) else None
-    return choose_view(snapshot, situation, as_of_epoch=as_of_epoch, timezone_name=timezone_name,
-                       goals=goals, pointer=load_pointer(state_dir, vault), kits=load_kits(state_dir))
-
-
 # --- Actions ---------------------------------------------------------------------
 
 class Desktop(Protocol):
@@ -661,7 +533,7 @@ class StartResult:
 
 
 class Session:
-    """Selection, opening and Start for one displayed view; the GTK shell only renders it."""
+    """Selection, opening and Start for one displayed view; the home panel only renders it."""
 
     def __init__(self, vault: Path, view: TodayView, launch: Callable[[str], None],
                  desktop: Desktop | None = None, clock: Callable[[], float] = time.monotonic):
@@ -708,10 +580,22 @@ class Session:
             self.workspace, workspace_failed = self.desktop.enter_empty_workspace(), False
         except RuntimeError:
             self.workspace, workspace_failed = None, True
+        self._kit_apps = self._apps_of(kit)
+        return StartResult(True, self.run_steps(kit.steps), workspace_failed)
+
+    def retry(self, index: int, steps: tuple[Step, ...], workspace: str | None) -> StartResult:
+        """Rerun only the failed steps of a Start, on the task workspace when it is known."""
+        kit = self.view.rows[index].kit
+        if kit is None or self.desktop is None:
+            raise ValueError("no start kit")
+        self.workspace = workspace
+        self._kit_apps = self._apps_of(kit)
+        return StartResult(True, self.run_steps(steps))
+
+    def _apps_of(self, kit: Kit) -> tuple[str, ...]:
         handler = self.desktop.handler_for("obsidian") if any(s.kind == "note" for s in kit.steps) else None
         apps = [s.target if s.kind == "app" else s.via if s.kind == "link" else handler for s in kit.steps]
-        self._kit_apps = tuple(dict.fromkeys(app for app in apps if app))
-        return StartResult(True, self.run_steps(kit.steps), workspace_failed)
+        return tuple(dict.fromkeys(app for app in apps if app))
 
     def settle(self) -> None:
         """After Start, pull late windows of the kit's apps to the task workspace.

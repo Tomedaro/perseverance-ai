@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
+  export PANEL_CHECK_IN_NIX=1
+  exec nix shell nixpkgs#sway nixpkgs#grim nixpkgs#quickshell nixpkgs#wtype nixpkgs#wlrctl -c bash "$0" "$@"
+fi
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=$(mkdir -p "${1:?usage: panel-check.sh OUTPUT_DIR}" && cd "$1" && pwd)
+tmp=$(mktemp -d)
+chmod 700 "$tmp"
+cleanup() { kill "${qs_pid:-}" "${sway_pid:-}" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$tmp"; }
+trap cleanup EXIT
+trap 'echo "FAIL: panel check (line $LINENO)" >&2' ERR
+export XDG_RUNTIME_DIR="$tmp" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman QT_QPA_PLATFORM=wayland
+unset HYPRLAND_INSTANCE_SIGNATURE
+printf 'output HEADLESS-1 resolution 1920x1080 scale 1\nseat * hide_cursor 0\n' > "$tmp/sway.conf"
+sway -c "$tmp/sway.conf" >"$tmp/sway.log" 2>&1 & sway_pid=$!
+for ((i=0;i<100;i++)); do socket=$(find "$tmp" -maxdepth 1 -name 'wayland-*' -type s -print -quit); [[ -n "$socket" ]] && break; sleep .1; done
+export WAYLAND_DISPLAY="${socket##*/}"
+export PERSEVERANCE_HOME_CMD="$root/tests/panel/fake-home" PERSEVERANCE_PLAN_CMD=/bin/true
+export PERSEVERANCE_VT323=/nix/store/ldlykq8sznz6vp3rbc3pby18yh933v0q-vt323-2.0/share/fonts/truetype/VT323-Regular.ttf
+export FAKE_STATE_FILE="$tmp/fake-state"
+export PERSEVERANCE_REDUCED_MOTION=1 FAKE_LOG="$out/argv.log"
+: > "$FAKE_LOG"
+for state in now choose today empty incomplete crash; do
+  export FAKE_STATE=$state
+  quickshell -p "$root/quickshell/home" >"$out/$state.log" 2>&1 & qs_pid=$!
+  : > "$FAKE_LOG"
+  for ((i=0;i<100;i++)); do
+    if quickshell ipc -p "$root/quickshell/home" show >"$tmp/ipc.log" 2>&1 && grep -q 'target perseverance' "$tmp/ipc.log"; then break; fi
+    if ! kill -0 "$qs_pid" 2>/dev/null; then cat "$out/$state.log"; exit 1; fi
+    sleep .1
+  done
+  quickshell ipc -p "$root/quickshell/home" call perseverance toggle
+  for ((i=0;i<50;i++)); do [[ -s "$FAKE_LOG" ]] && break; sleep .1; done
+  if [[ ! -s "$FAKE_LOG" ]]; then cat "$tmp/ipc.log" "$out/$state.log"; exit 1; fi
+  sleep 1
+  grim "$out/$state.png"
+  kill "$qs_pid"; wait "$qs_pid" 2>/dev/null || true; qs_pid=
+done
+export FAKE_STATE=today PERSEVERANCE_PLAN_CMD="$root/tests/panel/fake-plan"
+: > "$FAKE_LOG"
+quickshell -p "$root/quickshell/home" >"$out/walk.log" 2>&1 & qs_pid=$!
+for ((i=0;i<100;i++)); do
+  if quickshell ipc -p "$root/quickshell/home" show >"$tmp/ipc.log" 2>&1 && grep -q 'target perseverance' "$tmp/ipc.log"; then break; fi
+  sleep .1
+done
+quickshell ipc -p "$root/quickshell/home" call perseverance toggle
+sleep 1
+grim "$out/hover-full.png"
+grim -g '1250,300 150x50' "$out/hover-before.png"
+# Rest the pointer on the first loose end's LET GO. Virtual-pointer motion can arrive late in the
+# headless compositor, so nudge it until the row reacts (at most ten tries), then require stability.
+wlrctl pointer move -5000 -5000
+wlrctl pointer move 1360 320
+hovered=0
+for ((i=0;i<10;i++)); do
+  sleep .4
+  grim -g '1250,300 150x50' "$out/hover-1.png"
+  if ! cmp -s "$out/hover-before.png" "$out/hover-1.png"; then hovered=1; break; fi
+  wlrctl pointer move $(( i % 2 ? -1 : 1 )) 0
+done
+grim -c "$out/hover-after.png"
+if (( ! hovered )); then echo 'FAIL: hover buttons did not appear'; exit 1; fi
+for n in 2 3; do sleep .3; grim -g '1250,300 150x50' "$out/hover-$n.png"; done
+cmp "$out/hover-1.png" "$out/hover-2.png"
+cmp "$out/hover-2.png" "$out/hover-3.png"
+wlrctl pointer move -5000 -5000
+(
+  for needle in '["start","task:kit"]' '["start","task:plain"]' '["open","task:kit"]' '["plan"]' '["open-goals"]'; do
+    for ((i=0;i<150;i++)); do grep -Fxq "$needle" "$FAKE_LOG" && break; sleep .1; done
+    sleep .3
+    quickshell ipc -p "$root/quickshell/home" call perseverance toggle
+  done
+) & reopen_pid=$!
+wtype -k F13 -s 2000 -k Return -s 2000 -k Down -k Down -k Return -s 2000 -k o -s 2000 \
+  -k Down -k Down -k Down -k l -s 1000 -k u -s 1000 \
+  -k 1 -k 2 -k 3 -k 0 -k p -s 2000 -k g -s 2000 -k Escape
+wait "$reopen_pid"
+sleep .5
+cat >"$tmp/expected" <<'EOF'
+["view"]
+["start","task:kit"]
+["view"]
+["start","task:plain"]
+["view"]
+["open","task:kit"]
+["view"]
+["let-go","task:loose1"]
+["view"]
+["undo-let-go","task:loose1"]
+["view"]
+["plan"]
+["view"]
+["open-goals"]
+["view"]
+EOF
+if ! diff -u "$tmp/expected" "$FAKE_LOG"; then echo 'FAIL: keyboard argv mismatch'; exit 1; fi
+stale=$(FAKE_LOG="$tmp/stale.log" "$root/tests/panel/fake-home" open task:stale)
+if [[ $stale != '{"ok":false,"error":"Unknown or stale row"}' ]]; then echo 'FAIL: stale row accepted'; exit 1; fi
+if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
+echo "PASS: six states, keyboard actions and stable hover ($out)"

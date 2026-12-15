@@ -158,6 +158,16 @@ async function main(): Promise<void> {
         .map(v => { const link = v.trim().match(/^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/); return link ? (link[2] ?? link[1].split("/").pop()!.replace(/\.md$/, "")) : v; })
         .map(v => v.trim()).filter(v => v.length > 0 && v.length <= 120 && !/[\u0000-\u001f\u007f]/.test(v)).slice(0, 10);
       if (projects.length) exposed.projects = projects;
+      // Completion facts for the home panel (change 0014): booleans from the configured completed and
+      // skipped statuses, and plain dates. Malformed dates are dropped rather than failing the read:
+      // they never affect scheduling or intent.
+      exposed.completed = completedStatuses.includes(status);
+      exposed.skipped = skippedStatuses.includes(status);
+      for (const role of ["completedDate", "dateCreated"]) {
+        const day = typeof fm[role] === "string" ? fm[role].trim().slice(0, 10) : "";
+        const parsed = /^\d{4}-\d\d-\d\d$/.test(day) ? new Date(day + "T00:00:00Z") : null;
+        if (parsed && !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day) exposed[role] = day;
+      }
       out.tasks.push(exposed);
       tasks.push(task);
     }

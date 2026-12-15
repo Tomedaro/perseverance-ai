@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Change 0010: read-only Today view over the real pinned TaskNotes reader."""
+"""Changes 0010, 0013: Today view selection and Start kits over the real pinned TaskNotes reader."""
 from __future__ import annotations
 
 import json
@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ai_system import today
+from ai_system.declared_intent_cli import build_tasknotes_situation
+from ai_system.tasknotes_reader import read_tasknotes_snapshot
 from ai_system.today import DesktopApp, Kit, Session, Step, Target
 from tasknotes_reader_smoke import NOW, digest, empty_vault, task
 
@@ -33,7 +35,10 @@ def vault_in(temp: str) -> Path:
 
 
 def read(vault: Path, state: Path):
-    return today.read_today(vault, as_of_epoch=NOW, timezone_name="UTC", state_dir=state)
+    snapshot = read_tasknotes_snapshot(vault, as_of_epoch=NOW, timezone_name="UTC")
+    situation = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC", snapshot=snapshot)
+    return today.choose_view(snapshot, situation, as_of_epoch=NOW, timezone_name="UTC",
+                             kits=today.load_kits(state))
 
 
 class Launcher:
@@ -51,39 +56,20 @@ def note(vault: Path, relative: str, text: str) -> Path:
     return path
 
 
-def pointer_file(state: Path, **fields) -> None:
-    data = {"version": 1, "kind": "obsidian_open", "relative_note": "French/Care conversations.md",
-            "anchor_kind": "heading", "anchor": "Offering help", "label": "Care conversations",
-            "saved_at": "2026-12-14T19:00:00+01:00"} | fields
-    state.mkdir(parents=True, exist_ok=True)
-    (state / "pointer.json").write_text(json.dumps(data), encoding="utf-8")
-
-
-def test_empty_day_opens_goals_and_a_remembered_heading():
+def test_empty_day_and_heading_links():
     with tempfile.TemporaryDirectory() as temp:
         vault, state = vault_in(temp), Path(temp) / "state" / "today"
-        note(vault, "Perseverance/Goals.md", "# Goals\n")
-        practice = note(vault, "French/Care conversations.md", PRACTICE)
+        note(vault, "French/Care conversations.md", PRACTICE)
         view = read(vault, state)
-        assert view.state == "empty" and view.rows == () and view.pointer.status == "none", view
-        assert today.target_uri(vault, view.goals) == "obsidian://open?vault=My%20Vault&file=Perseverance%2FGoals"
-
-        relative = today.relative_from_picked(vault, practice)
-        headings = today.note_headings(today.resolve_note(vault, relative))
-        assert relative == "French/Care conversations.md"
+        assert view.state == "empty" and view.rows == (), view
+        headings = today.note_headings(today.resolve_note(vault, "French/Care conversations.md"))
         assert headings == ("Care conversations", "Offering help", "Café – l’accueil ?"), headings
-        today.save_pointer(state, vault, Target(relative, "Café – l’accueil ?"), now=AS_OF)
-        assert stat.S_IMODE(state.stat().st_mode) == 0o700
-        assert stat.S_IMODE((state / "pointer.json").stat().st_mode) == 0o600
-
-        again = read(vault, state)
-        assert again.state == "empty" and again.pointer.status == "valid", again
         launcher = Launcher()
-        Session(vault, again, launcher).open(again.pointer.pointer.target)
+        Session(vault, view, launcher).open(Target("French/Care conversations.md", "Café – l’accueil ?"))
         assert launcher.uris == ["obsidian://open?vault=My%20Vault&file=French%2FCare%20conversations"
                                  "%23Caf%C3%A9%20%E2%80%93%20l%E2%80%99accueil%20%3F"], launcher.uris
-        assert today.read_today(vault, as_of_epoch=NOW, timezone_name="UTC",
-                                state_dir=Path(temp) / "none").goals == Target("Perseverance/Goals.md")
+        for bad in ("../outside.md", "/etc/passwd.md", "French/./x.md", "French/\x07.md", "Missing.md"):
+            assert today.resolve_note(vault, bad) is None, bad
 
 
 def test_current_timed_task_opens_its_task_note_deterministically():
@@ -148,60 +134,17 @@ def test_incomplete_plan_offers_nothing_launchable():
             assert Session(target, view, launcher).activate() is None and launcher.uris == []
 
 
-def test_broken_pointers_offer_repair_and_forget_removes_them():
+def test_reading_choosing_and_opening_leave_the_vault_byte_identical():
     with tempfile.TemporaryDirectory() as temp:
         vault, state = vault_in(temp), Path(temp) / "state"
-        outside = note(Path(temp), "outside/secret.md", "# Secret\n")
         note(vault, "French/Care conversations.md", PRACTICE)
-        (vault / "Linked.md").symlink_to(outside)
-        cases = {
-            "valid": {},
-            "note_missing": {"relative_note": "French/Gone.md"},
-            "heading_missing": {"anchor": "Renamed section"},
-            "invalid": {"relative_note": "../outside/secret.md"},
-        }
-        for expected, fields in cases.items():
-            pointer_file(state, **fields)
-            assert today.load_pointer(state, vault).status == expected, (expected, fields)
-        for fields in ({"relative_note": "/etc/passwd.md"}, {"relative_note": "French/./x.md"},
-                       {"relative_note": "French/\x07.md"}, {"anchor": "a#b"}, {"version": 2},
-                       {"anchor_kind": None}, {"saved_at": "yesterday"}):
-            pointer_file(state, **fields)
-            assert today.load_pointer(state, vault).status == "invalid", fields
-        pointer_file(state, relative_note="Linked.md", anchor_kind=None, anchor=None)
-        assert today.load_pointer(state, vault).status == "note_missing"
-        (state / "pointer.json").write_text("{not json", encoding="utf-8")
-        assert today.load_pointer(state, vault).status == "invalid"
-        (state / "pointer.json").write_text(" " * 5000, encoding="utf-8")
-        assert today.load_pointer(state, vault).status == "invalid"
-        for picked in (outside, vault / "Linked.md", vault / "mdbase.yaml", vault / "Missing.md"):
-            try:
-                today.relative_from_picked(vault, picked)
-            except today.NoteRejected:
-                continue
-            raise AssertionError(picked)
-        today.forget_pointer(state)
-        assert not (state / "pointer.json").exists()
-        assert today.load_pointer(state, vault).status == "none"
-        today.forget_pointer(state)
-
-
-def test_reading_choosing_opening_and_remembering_leave_the_vault_byte_identical():
-    with tempfile.TemporaryDirectory() as temp:
-        vault, state = vault_in(temp), Path(temp) / "state"
-        note(vault, "Perseverance/Goals.md", "# Goals\n")
-        practice = note(vault, "French/Care conversations.md", PRACTICE)
         task(vault, "one")
         before = digest(vault)
         view = read(vault, state)
-        relative = today.relative_from_picked(vault, practice)
-        today.note_headings(today.resolve_note(vault, relative))
         Session(vault, view, Launcher()).activate()
-        today.save_pointer(state, vault, Target(relative, "Offering help"), now=AS_OF)
-        Session(vault, read(vault, state), Launcher()).open(Target(relative, "Offering help"))
-        today.forget_pointer(state)
+        Session(vault, view, Launcher()).open(Target("French/Care conversations.md", "Offering help"))
         assert digest(vault) == before
-        assert sorted(p.name for p in state.iterdir()) == []
+        assert not state.exists()
 
 
 def test_no_model_provider_starts():
@@ -395,7 +338,7 @@ def test_settle_pulls_late_kit_windows_to_the_task_workspace_only_after_start():
         note(vault, "French/Care conversations.md", PRACTICE)
         kit, _ = today.resolve_kit({"project": "French", "steps": FRENCH}, user_texts=[ASKED], vault=vault, apps=APPS)
         row = today.Row("French", "Today", Target("Tasks/x.md"), "Open task note", kit)
-        view = today.TodayView("today", (row,), 0, None, today.PointerState("none"), ())
+        view = today.TodayView("today", (row,), 0, ())
         desktop = FakeDesktop()
         session = Session(vault, view, Launcher(), desktop=desktop)
         session.settle()

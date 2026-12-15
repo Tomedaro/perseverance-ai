@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+import json
+import os
+import pathlib
+import sys
+import time
+
+args = sys.argv[1:]
+if os.environ.get('FAKE_LOG'):
+    with open(os.environ['FAKE_LOG'], 'a', encoding='utf-8') as f:
+        f.write(json.dumps(args, ensure_ascii=False, separators=(',', ':')) + '\n')
+state = os.environ.get('FAKE_STATE', 'today')
+state_file = pathlib.Path(os.environ['FAKE_STATE_FILE']) if os.environ.get('FAKE_STATE_FILE') else None
+hidden = set(json.loads(state_file.read_text())) if state_file and state_file.exists() else set()
+if args[0] in ('start', 'retry', 'open', 'let-go', 'undo-let-go'):
+    fixture = json.loads((pathlib.Path(__file__).parent / ('today.json' if state == 'crash' else state + '.json')).read_text())
+    rows = fixture['now'] + fixture['today']['rows'] + fixture['loose']['rows']
+    if len(args) < 2 or not any(row['id'] == args[1] for row in rows):
+        print('{"ok":false,"error":"Unknown or stale row"}', flush=True)
+        sys.exit(0)
+if args[0] == 'view':
+    if state == 'crash':
+        sys.exit(1)
+    fixture = json.loads((pathlib.Path(__file__).parent / (state + '.json')).read_text())
+    fixture['loose']['rows'] = [row for row in fixture['loose']['rows'] if row['id'] not in hidden]
+    print(json.dumps(fixture, ensure_ascii=False), flush=True)
+elif args[0] in ('start', 'retry'):
+    print(json.dumps({'ok': True, 'ran': True, 'failed': [], 'workspace_failed': False}), flush=True)
+    time.sleep(12)
+elif args[0] in ('let-go', 'undo-let-go'):
+    if args[0] == 'let-go':
+        hidden.add(args[1])
+    else:
+        hidden.discard(args[1])
+    if state_file:
+        state_file.write_text(json.dumps(sorted(hidden)))
+    print('{"ok":true}', flush=True)
+elif args[0] in ('open', 'open-goals'):
+    print('{"ok":true}', flush=True)
+else:
+    print('{"ok":false,"error":"Unknown action"}', flush=True)
