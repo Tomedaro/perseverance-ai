@@ -45,6 +45,8 @@ The 2026-12-12 experience and interface redesign. It is a proposal, not implemen
 - [Technical design and build units](./design/2026-12-12/Perseverance-Engineering.md)
 - [Evidence and design precedents](./design/2026-12-12/Perseverance-Research.md)
 
+The 2026-12-15 home panel direction ([ADR 0013](./adr/0013-quickshell-home.md)): a [disposable Quickshell prototype](./design/2026-12-15/home-prototype.qml) with sample data, used to choose the Amber Cathode look, phosphor recency, milestones and loose ends. Run it with `quickshell -p` and `PV_VT323` set to a VT323 font file.
+
 ## Historical transition records
 
 These explain how the current documentation set was created. They are not current implementation plans:
