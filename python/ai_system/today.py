@@ -672,6 +672,7 @@ class Session:
         self.clock = clock
         self.workspace: str | None = None
         self._started: dict[int, float] = {}
+        self._kit_apps: tuple[str, ...] = ()
         self.selected: int | None = 0 if view.state == "now" else None
 
     def select(self, index: int | None) -> None:
@@ -707,7 +708,25 @@ class Session:
             self.workspace, workspace_failed = self.desktop.enter_empty_workspace(), False
         except RuntimeError:
             self.workspace, workspace_failed = None, True
+        handler = self.desktop.handler_for("obsidian") if any(s.kind == "note" for s in kit.steps) else None
+        apps = [s.target if s.kind == "app" else s.via if s.kind == "link" else handler for s in kit.steps]
+        self._kit_apps = tuple(dict.fromkeys(app for app in apps if app))
         return StartResult(True, self.run_steps(kit.steps), workspace_failed)
+
+    def settle(self) -> None:
+        """After Start, pull late windows of the kit's apps to the task workspace.
+
+        Hyprland's initial-workspace tracking puts a newly started app's first window on the
+        workspace the launcher ran from, often seconds after launch; the shell repeats this
+        briefly. Best effort: a refused move is retried by the next pass.
+        """
+        if self.desktop is None or not self.workspace:
+            return
+        for app_id in self._kit_apps:
+            try:
+                self.desktop.bring(app_id, self.workspace)
+            except RuntimeError:
+                continue
 
     def run_steps(self, steps: tuple[Step, ...]) -> tuple[Step, ...]:
         """Run steps (hints last); returns the failed ones so only those can be retried."""

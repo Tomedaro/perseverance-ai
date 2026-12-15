@@ -28,6 +28,7 @@ from .planning import local_zone_name  # noqa: E402
 from .planning_cli import DEFAULT_VAULT  # noqa: E402
 
 APP_ID = "ai.perseverance.Today"
+SETTLE_PASSES = 12  # one per second after Start; see Session.settle
 CSS = b"""
 window.today, window.today > box { background-color: #20212C; background-image: none; color: #F5F2EE; }
 .kicker { font-family: "IBM Plex Mono", monospace; font-size: 13px; color: #BABCCC; letter-spacing: 1px; }
@@ -149,6 +150,7 @@ class TodayWindow(Gtk.ApplicationWindow):
         self.session: today.Session | None = None
         self.picked: str | None = None
         self._default: Gtk.Button | None = None
+        self._settling = False
         self.add_css_class("today")
         self.set_default_size(768, -1)
         self.set_resizable(False)
@@ -366,6 +368,7 @@ class TodayWindow(Gtk.ApplicationWindow):
         """Close when everything opened; otherwise list what failed and offer Retry for just that."""
         if not result.ran:
             return  # a repeated press: Start already ran
+        self._settle()
         if not result.failed and not result.workspace_failed:
             self.close()
             return
@@ -382,6 +385,24 @@ class TodayWindow(Gtk.ApplicationWindow):
         self._buttons(*retry, ("Close", self.close, not retry))
         if self._default is not None:
             self._default.grab_focus()
+
+    def _settle(self) -> None:
+        """Stay alive briefly after Start (the window may already be closed) to place late kit windows."""
+        if self._settling or self.session is None:
+            return
+        self._settling = True
+        app, session, passes = self.get_application(), self.session, [SETTLE_PASSES]
+        app.hold()
+
+        def tick() -> bool:
+            session.settle()
+            passes[0] -= 1
+            if passes[0] > 0:
+                return True
+            app.release()
+            return False
+
+        GLib.timeout_add_seconds(1, tick)
 
     def _open(self, target: today.Target) -> None:
         try:

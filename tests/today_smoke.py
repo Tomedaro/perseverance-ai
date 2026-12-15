@@ -389,6 +389,25 @@ def test_start_switches_workspace_then_runs_steps_and_retries_only_failures():
         assert digest(vault) == before
 
 
+def test_settle_pulls_late_kit_windows_to_the_task_workspace_only_after_start():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = vault_in(temp)
+        note(vault, "French/Care conversations.md", PRACTICE)
+        kit, _ = today.resolve_kit({"project": "French", "steps": FRENCH}, user_texts=[ASKED], vault=vault, apps=APPS)
+        row = today.Row("French", "Today", Target("Tasks/x.md"), "Open task note", kit)
+        view = today.TodayView("today", (row,), 0, None, today.PointerState("none"), ())
+        desktop = FakeDesktop()
+        session = Session(vault, view, Launcher(), desktop=desktop)
+        session.settle()
+        assert desktop.calls == []  # nothing started, nothing moved
+        session.start(0)
+        desktop.calls.clear()
+        desktop.fail = {"anki.desktop"}  # a refused move must not stop the others
+        session.settle()
+        assert desktop.calls == [("bring", "md.obsidian.Obsidian.desktop", "7"), ("bring", "anki.desktop", "7"),
+                                 ("bring", "chatgpt.desktop", "7"), ("bring", "learnharness.desktop", "7")]
+
+
 def main():
     for name, value in sorted(globals().items()):
         if name.startswith("test_") and callable(value):
