@@ -13,6 +13,15 @@ ShellRoot {
     readonly property string planner: Quickshell.env("PERSEVERANCE_PLAN_CMD") || "perseverance-open"
     readonly property string mono: "JetBrainsMono Nerd Font"
     readonly property string crt: vt.status === FontLoader.Ready ? vt.name : mono
+    // VT323 covers Latin only. Other scripts (Cyrillic, …) use the mono face, scaled to VT323's visual size,
+    // so a Russian title doesn't jump out bigger than its neighbours.
+    readonly property var latin: /^[\u0000-\u024F\u1E00-\u1EFF\u2000-\u206F\u20A0-\u20CF\u2100-\u21FF\u2460-\u27BF]*$/
+    function face(s) { return latin.test(s || "") ? crt : mono }
+    function px(s, n) { return latin.test(s || "") ? n : Math.round(n * 0.7) }
+    // Goals note headings that match no project and hold no milestones are sections, not goals.
+    readonly property bool goalsUnshaped: !!viewData && viewData.goals.note && viewData.goals.rows.length > 0
+        && viewData.goals.rows.every(g => !g.matched && g.milestones.length === 0)
+    readonly property bool anyUnmatched: !!viewData && viewData.goals.rows.some(g => !g.matched)
     // Amber Cathode; muted and control match the bar's contrast-checked values (~/NixOS modules/themes/amber-cathode.nix).
     readonly property var p: ({bg:"#0c0a04", surface:"#110e06", selected:"#221a08", border:"#2a2208", line:"#5a4410", control:"#9d7527", text:"#e07828", hi:"#ffb000", muted:"#b67432", faint:"#6a4e14", glow:"#ffc844"})
     property var viewData: null
@@ -171,7 +180,7 @@ ShellRoot {
         property string label: ""
         property string side: ""
         Layout.fillWidth: true; spacing: 10
-        Glow { text: parent.label; font.family: root.crt; font.pixelSize: 22; font.letterSpacing: 2; color: root.p.hi }
+        Glow { text: parent.label; font.family: root.face(text); font.pixelSize: root.px(text, 22); font.letterSpacing: 2; color: root.p.hi }
         Rectangle { Layout.fillWidth: true; height: 1; color: root.p.border }
         Small { text: parent.side; visible: text !== "" }
     }
@@ -182,7 +191,7 @@ ShellRoot {
         anchors { top: true; bottom: true; left: true; right: true }
         color: "transparent"
         WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.exclusionMode: ExclusionMode.Normal // stay clear of the bar's reserved strip
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
         Item {
             id: keys
@@ -225,24 +234,24 @@ ShellRoot {
                                 RowLayout {
                                     visible: root.crashed || (root.viewData && root.viewData.state === "incomplete")
                                     Layout.fillWidth: true
-                                    Glow { Layout.fillWidth: true; text: root.crashed ? "Perseverance couldn't start its engine." : (root.viewData && root.viewData.message ? root.viewData.message : ""); font.family: root.crt; font.pixelSize: 28; color: root.p.hi; wrapMode: Text.Wrap }
+                                    Glow { Layout.fillWidth: true; text: root.crashed ? "Perseverance couldn't start its engine." : (root.viewData && root.viewData.message ? root.viewData.message : ""); font.family: root.face(text); font.pixelSize: root.px(text, 28); color: root.p.hi; wrapMode: Text.Wrap }
                                     Key { label: "RETRY"; onPressed: root.refresh() }
                                 }
                                 ColumnLayout {
                                     visible: root.problems !== null; Layout.fillWidth: true
-                                    Glow { text: "STARTED, WITH PROBLEMS"; font.family: root.crt; font.pixelSize: 28; color: root.p.hi }
+                                    Glow { text: "STARTED, WITH PROBLEMS"; font.family: root.face(text); font.pixelSize: root.px(text, 28); color: root.p.hi }
                                     Repeater { model: root.problems ? root.problems.failed : []; Small { required property var modelData; text: "Couldn't open " + modelData.label } }
                                     Small { visible: root.problems && root.problems.workspace_failed; text: "Couldn't switch to a fresh workspace; opened here instead." }
                                     RowLayout { Key { visible: root.problems && root.problems.failed.length > 0; label: "RETRY"; onPressed: root.action("retry", {id:root.problemId}, root.problems.failed.map(x => x.index)) } Key { label: "CLOSE"; onPressed: root.hidePanel() } }
                                 }
-                                Glow { visible: !root.crashed && !root.problems && root.viewData && root.viewData.state === "choose"; text: "Two things are scheduled now"; font.family: root.crt; font.pixelSize: 25; color: root.p.hi }
+                                Glow { visible: !root.crashed && !root.problems && root.viewData && root.viewData.state === "choose"; text: "Two things are scheduled now"; font.family: root.face(text); font.pixelSize: root.px(text, 25); color: root.p.hi }
                                 Repeater {
                                     model: !root.crashed && !root.problems && root.viewData ? root.viewData.now : []
                                     RowLayout {
                                         id: nowRow; required property var modelData; required property int index; Layout.fillWidth: true; opacity: root.reading ? 0.5 : 1
                                         ColumnLayout {
                                             Layout.fillWidth: true
-                                            Glow { Layout.fillWidth: true; text: nowRow.modelData.title; elide: Text.ElideRight; font.family: root.crt; font.pixelSize: 34; color: root.p.hi }
+                                            Glow { Layout.fillWidth: true; text: nowRow.modelData.title; elide: Text.ElideRight; font.family: root.face(text); font.pixelSize: root.px(text, 34); color: root.p.hi }
                                             Small { text: [nowRow.modelData.when, nowRow.modelData.project, nowRow.modelData.estimate !== null ? nowRow.modelData.estimate + " MIN" : null].filter(x => x).join(" · ") }
                                             Small { visible: !!nowRow.modelData.opens; text: "START OPENS  " + (nowRow.modelData.opens || "") }
                                         }
@@ -251,16 +260,17 @@ ShellRoot {
                                 }
                                 RowLayout {
                                     visible: !root.crashed && !root.problems && root.viewData && root.viewData.state === "empty"
-                                    Glow { Layout.fillWidth: true; text: "Nothing scheduled today"; font.family: root.crt; font.pixelSize: 30; color: root.p.hi }
+                                    Glow { Layout.fillWidth: true; text: "Nothing scheduled today"; font.family: root.face(text); font.pixelSize: root.px(text, 30); color: root.p.hi }
                                     Key { visible: root.viewData && root.viewData.loose.rows.some(r => root.fit === 0 || (r.estimate !== null && r.estimate <= root.fit)); label: "OPEN LOOSE END"; onPressed: { let row = root.viewData.loose.rows.find(r => root.fit === 0 || (r.estimate !== null && r.estimate <= root.fit)); root.action("open", row) } }
                                     Key { label: "PLAN"; onPressed: root.plan() }
                                 }
                             }
                         }
-                        RowLayout { visible: root.toast !== ""; Layout.fillWidth: true; Glow { Layout.fillWidth: true; text: root.toast; font.family: root.crt; font.pixelSize: 22; color: root.p.hi } Key { visible: root.undoRow !== null; label: "UNDO"; onPressed: root.action("undo-let-go", root.undoRow) } }
+                        RowLayout { visible: root.toast !== ""; Layout.fillWidth: true; Glow { Layout.fillWidth: true; text: root.toast; font.family: root.face(text); font.pixelSize: root.px(text, 22); color: root.p.hi } Key { visible: root.undoRow !== null; label: "UNDO"; onPressed: root.action("undo-let-go", root.undoRow) } }
                         RowLayout {
                             Layout.fillWidth: true; spacing: 36; opacity: root.reading || (root.viewData && root.viewData.state === "incomplete") ? 0.5 : 1
                             ColumnLayout {
+                                visible: !root.viewData || root.viewData.today.rows.length > 0 // loose ends take the width on an empty day
                                 Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; spacing: 6
                                 Kicker { label: "TODAY" }
                                 Repeater {
@@ -270,7 +280,7 @@ ShellRoot {
                                         color: root.isSelected("today", modelData.id) ? root.p.selected : "transparent"
                                         RowLayout { anchors.fill: parent; spacing: 8
                                             Small { Layout.preferredWidth: 66; text: todayRow.modelData.time + (todayRow.modelData.status === "done" ? " ✓" : todayRow.modelData.status === "current" ? " ▸" : ""); color: root.p.muted }
-                                            Glow { Layout.fillWidth: true; text: todayRow.modelData.title; elide: Text.ElideRight; font.family: root.crt; font.pixelSize: 24; font.strikeout: todayRow.modelData.status === "done"; color: todayRow.modelData.status === "done" ? root.p.faint : root.p.text; glowing: todayRow.modelData.status !== "done" }
+                                            Glow { Layout.fillWidth: true; text: todayRow.modelData.title; elide: Text.ElideRight; font.family: root.face(text); font.pixelSize: root.px(text, 24); font.strikeout: todayRow.modelData.status === "done"; color: todayRow.modelData.status === "done" ? root.p.faint : root.p.text; glowing: todayRow.modelData.status !== "done" }
                                         }
                                         MouseArea { anchors.fill: parent; enabled: todayRow.modelData.status !== "done"; onClicked: { let i = root.viewData.today.rows.slice(0, todayRow.index).filter(r => r.status !== "done").length; root.select("today", i); root.activate(false) } }
                                     }
@@ -279,7 +289,7 @@ ShellRoot {
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true; Layout.preferredWidth: 1.25; Layout.alignment: Qt.AlignTop; spacing: 6
-                                RowLayout { Layout.fillWidth: true; Glow { text: "LOOSE ENDS"; font.family: root.crt; font.pixelSize: 22; font.letterSpacing: 2; color: root.p.hi } Item { Layout.fillWidth: true } Repeater { model: [5,15,45,0]; Key { required property int modelData; label: modelData ? modelData + "m" : "ANY"; filled: root.fit === modelData; onPressed: root.fit = modelData } } }
+                                RowLayout { Layout.fillWidth: true; Glow { text: "LOOSE ENDS"; font.family: root.face(text); font.pixelSize: root.px(text, 22); font.letterSpacing: 2; color: root.p.hi } Item { Layout.fillWidth: true } Repeater { model: [5,15,45,0]; Key { required property int modelData; label: modelData ? modelData + "m" : "ANY"; filled: root.fit === modelData; onPressed: root.fit = modelData } } }
                                 Small { text: "Unfinished and unscheduled. Say how much time you have." }
                                 Repeater {
                                     model: root.viewData ? root.viewData.loose.rows : []
@@ -292,7 +302,7 @@ ShellRoot {
                                         MouseArea { anchors.fill: parent; onClicked: { root.select("loose", loose.index); root.activate(true) } }
                                         Rectangle { id: chip; x: 4; anchors.verticalCenter: parent.verticalCenter; width: 40; height: 20; color: "transparent"; border.color: root.p.control; Small { anchors.centerIn: parent; text: loose.modelData.estimate === null ? "?" : loose.modelData.estimate + "m" } }
                                         Column { anchors.left: chip.right; anchors.leftMargin: 10; anchors.right: looseActions.left; anchors.verticalCenter: parent.verticalCenter
-                                            Glow { width: parent.width; text: loose.modelData.title; elide: Text.ElideRight; font.family: root.crt; font.pixelSize: 22 }
+                                            Glow { width: parent.width; text: loose.modelData.title; elide: Text.ElideRight; font.family: root.face(text); font.pixelSize: root.px(text, 22) }
                                             Small { text: [loose.modelData.project, loose.modelData.carried_from ? "from " + loose.modelData.carried_from : null].filter(x => x).join(" · "); visible: text !== ""; color: root.p.muted }
                                         }
                                         Row { id: looseActions; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 5; visible: hover.hovered || root.isSelected("loose", loose.modelData.id)
@@ -305,16 +315,23 @@ ShellRoot {
                             }
                         }
                         Kicker { label: "GOALS"; side: "glow = recent progress · track = your milestones" }
-                        RowLayout { visible: root.viewData && !root.viewData.goals.note; Glow { text: "No goals yet"; font.family: root.crt; font.pixelSize: 25 } Key { label: "PLAN"; onPressed: root.plan() } }
+                        RowLayout { visible: root.viewData && !root.viewData.goals.note; Glow { text: "No goals yet"; font.family: root.face(text); font.pixelSize: root.px(text, 25) } Key { label: "PLAN"; onPressed: root.plan() } }
+                        ColumnLayout {
+                            visible: root.goalsUnshaped; Layout.fillWidth: true; spacing: 8
+                            Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "These headings look like sections, not goals."; font.family: root.face(text); font.pixelSize: root.px(text, 25) }
+                            Small { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Give each goal its own ## heading named like its project (## French), with - [ ] milestones under it. Projects in use: " + (root.viewData ? root.viewData.goals.projects.join(", ") : "") + "." }
+                            Row { spacing: 8; Key { label: "OPEN GOALS"; onPressed: root.action("open-goals", null) } Key { label: "ASK THE PLANNER"; onPressed: root.plan() } }
+                        }
+                        Small { visible: !root.goalsUnshaped && root.anyUnmatched; Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Goals match tasks by project. Projects in use: " + (root.viewData ? root.viewData.goals.projects.join(", ") : "") + "." }
                         Repeater {
-                            model: root.viewData && root.viewData.goals.note ? root.viewData.goals.rows : []
+                            model: root.viewData && root.viewData.goals.note && !root.goalsUnshaped ? root.viewData.goals.rows : []
                             Item {
                                 id: goal; required property var modelData; Layout.fillWidth: true
                                 implicitHeight: Math.max(58, nameColumn.implicitHeight, trackColumn.implicitHeight, nextColumn.implicitHeight) + 12
                                 opacity: root.reading || (root.viewData && root.viewData.state === "incomplete") ? 0.5 : 1
                                 readonly property int nextIndex: modelData.milestones.findIndex(m => !m.done)
                                 Column { id: nameColumn; width: 175; anchors.verticalCenter: parent.verticalCenter
-                                    Glow { width: parent.width; elide: Text.ElideRight; text: goal.modelData.name; font.family: root.crt; font.pixelSize: 28; color: ["lit","warm"].includes(goal.modelData.recency) ? root.p.hi : goal.modelData.recency === "cooling" ? root.p.text : goal.modelData.recency === "dim" ? root.p.muted : root.p.faint; glow: goal.modelData.recency === "lit" ? 1 : goal.modelData.recency === "warm" ? 0.7 : goal.modelData.recency === "cooling" ? 0.3 : 0.1; glowing: !["cold","none"].includes(goal.modelData.recency) }
+                                    Glow { width: parent.width; elide: Text.ElideRight; text: goal.modelData.name; font.family: root.face(text); font.pixelSize: root.px(text, 28); color: ["lit","warm"].includes(goal.modelData.recency) ? root.p.hi : goal.modelData.recency === "cooling" ? root.p.text : goal.modelData.recency === "dim" ? root.p.muted : root.p.faint; glow: goal.modelData.recency === "lit" ? 1 : goal.modelData.recency === "warm" ? 0.7 : goal.modelData.recency === "cooling" ? 0.3 : 0.1; glowing: !["cold","none"].includes(goal.modelData.recency) }
                                     Small { text: goal.modelData.label; color: root.p.muted }
                                 }
                                 Column { id: trackColumn; x: 190; width: 315; anchors.verticalCenter: parent.verticalCenter; spacing: 3
@@ -331,20 +348,19 @@ ShellRoot {
                                         }
                                         Small { y: 22; text: goal.nextIndex >= 0 ? goal.modelData.milestones[goal.nextIndex].text : ""; color: root.p.hi }
                                     }
-                                    Small { visible: goal.modelData.milestones.length === 0; width: parent.width; wrapMode: Text.Wrap; text: "Add milestones as `- [ ]` lines under ## " + goal.modelData.name }
-                                    Key { visible: goal.modelData.milestones.length === 0; label: "OPEN GOALS"; onPressed: root.action("open-goals", {id:goal.modelData.name}) }
-                                    Small { visible: !goal.modelData.matched; width: parent.width; wrapMode: Text.Wrap; text: "No task uses project " + goal.modelData.name + ". Projects in use: " + (root.viewData ? root.viewData.goals.projects.join(", ") : "") }
+                                    Key { visible: goal.modelData.milestones.length === 0; label: "+ ADD MILESTONES"; onPressed: root.action("open-goals", {id:goal.modelData.name}) }
+                                    Small { visible: !goal.modelData.matched; width: parent.width; elide: Text.ElideRight; text: "no tasks in this project yet" }
                                 }
                                 Column { id: nextColumn; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: Math.max(100, parent.width - 535); spacing: 4
                                     Small { text: "NEXT STEP" }
-                                    Glow { visible: goal.modelData.next !== null; width: parent.width; text: goal.modelData.next ? goal.modelData.next.title + (goal.modelData.next.when ? " · " + goal.modelData.next.when : "") : ""; elide: Text.ElideRight; font.family: root.crt; font.pixelSize: 22 }
+                                    Glow { visible: goal.modelData.next !== null; width: parent.width; text: goal.modelData.next ? goal.modelData.next.title + (goal.modelData.next.when ? " · " + goal.modelData.next.when : "") : ""; elide: Text.ElideRight; font.family: root.face(text); font.pixelSize: root.px(text, 22) }
                                     Row { visible: goal.modelData.next === null; spacing: 8; Small { text: "no next step"; anchors.verticalCenter: parent.verticalCenter } Key { label: "PLAN"; onPressed: root.plan() } }
                                 }
                             }
                         }
                     }
                 }
-                Rectangle { x: 34; y: -5; width: title.implicitWidth + 16; height: 30; color: root.p.bg; Glow { id: title; anchors.centerIn: parent; text: "PERSEVERANCE"; font.family: root.crt; font.pixelSize: 28; font.letterSpacing: 3; color: root.p.hi; glow: 0.7 } }
+                Rectangle { x: 34; y: -5; width: title.implicitWidth + 16; height: 30; color: root.p.bg; Glow { id: title; anchors.centerIn: parent; text: "PERSEVERANCE"; font.family: root.face(text); font.pixelSize: root.px(text, 28); font.letterSpacing: 3; color: root.p.hi; glow: 0.7 } }
                 Rectangle { anchors.right: parent.right; anchors.rightMargin: 34; y: 0; width: dateText.implicitWidth + 16; height: 20; color: root.p.bg; Small { id: dateText; anchors.centerIn: parent; text: root.viewData ? root.viewData.date + " · " + root.viewData.clock : "" } }
                 Rectangle { x: 34; y: parent.height - 20; width: hints.implicitWidth + 16; height: 20; color: root.p.bg; Small { id: hints; anchors.centerIn: parent; text: "↑↓ select   ⏎ start/open   o open   l let go   u undo   1–3 fit · 0 any   p plan   g goals   esc close" } }
             }

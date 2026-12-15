@@ -82,14 +82,15 @@ Excluded: future-scheduled tasks, recurring templates, completed and skipped tas
 
   Start, opening something and ActivityWatch never count.
 - **Milestone track:** done squares are filled; the next one pulses and its name is shown. Hovering a square shows its text.
-  - A goal without milestones shows "Add milestones as `- [ ]` lines under ## Name", with **Open goals note**.
+  - A goal without milestones shows a **+ Add milestones** key that opens the goals note at that heading.
 - **Next step,** in this order:
   1. the goal's Now or Today task;
   2. its earliest future scheduled task;
   3. its first loose end.
 
   With none, it shows "no next step" and **Plan**.
-- **Mismatch:** if no task uses the goal's name as its project, the panel says so and lists the projects in use (as change 0013 does for kits).
+- **Mismatch:** a goal no task uses as its project says "no tasks in this project yet"; the projects in use are listed once, under the Goals heading (as change 0013 does for kits).
+- **Sections, not goals:** when no heading matches a project and none has milestones, the panel shows one notice instead of the rows: "These headings look like sections, not goals", how to shape the note, the projects in use, and **Open goals** / **Ask the planner**. (Amended 2026-12-15 after live use.)
 - **No goals note:** Goals shows "No goals yet" and **Plan**.
 
 ### 6. Plan

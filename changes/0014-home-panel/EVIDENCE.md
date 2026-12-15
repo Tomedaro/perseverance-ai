@@ -107,6 +107,16 @@ Checks:
 
 After the second `rebuild` the user reported that Super+I switches to workspace 5 and opens the panel there. Not reported individually: the hide on leaving workspace 5, the Amber Cathode bar, Start from the panel, and timings.
 
+**Layout fixes after the user's screenshot ("a bit awkward"):**
+- the panel's frame overlapped the bar. The full-screen layer used `ExclusionMode.Ignore`; it now uses `Normal`, so it stays out of the bar's reserved strip;
+- a Russian loose-end title ("Вещи на продажу") rendered larger in a fallback font, because VT323 has no Cyrillic. Text outside Latin now uses the mono face at 0.7× size, through `face()` and `px()` at every VT323 site;
+- the empty Today column took half the width; it now collapses, and Loose ends spans the panel;
+- every goal heading repeated two long instructions and a button. Goals without milestones now get one **+ Add milestones** key, and the projects in use are listed once. A note whose headings are all sections gets a single notice (spec §5 amended).
+
+Checks:
+- the headless panel check passed;
+- a real-vault render with a stand-in 48 px bar reserving the top strip showed the frame below the strip, the Russian title in proportion, Loose ends at full width, and the goals notice in place of the three rows.
+
 ## Finding: the goals note's shape
 
 On the real vault, Goals.md's `##` headings are sections, not goals: "Directions (one theme per evening, rotating)", "Constraints", "Open questions". The panel therefore shows those three as goals, with no tasks matched and no milestones. The spec defines goals as `## Name` headings (§5), so this works as specified, but the goals section only becomes useful once the note has one `## <Goal>` section per goal. Ideally the heading name matches a task project, such as `## French`, with `- [ ]` milestones under it. That edit is the user's; the planner may propose it through the existing goals-note proposal.
