@@ -86,16 +86,32 @@ Isolated gate `nix develop -c bash dev/check.sh`: exit 0, `Standalone offline ve
 
 The first missing-app check left the system data dirs visible, so Gio found the real `learnharness.desktop`, and the test launched the user's real LearnHarness on workspace 4. It was closed within about a minute through `hl.dsp.window.close` and its processes ended. No data was touched. Later runs restricted `XDG_DATA_DIRS` to the stub directory.
 
+## Live, 2026-12-15
+
+**Kit setup.** At the user's request ("Set up the French kit for me"), the kit was built from the user's own words through `resolve_kit` and `save_kit`, the same deterministic path the planner uses after its proposal; no model was called. Result: project `French` (the existing task's project); steps Anki, the ChatGPT Languages project link via ChatGPT, LearnHarness, and the dictation hint. No problems were reported; the file has mode `0600` and its directory `0700`. There was no note step, because the user has not named a practice note.
+
+**Today view.** It showed `empty`: the only French task was scheduled for 2026-12-14 and is still open, and the Today window lists only today's tasks. So Start was run once directly: the deployed `Session` and `HyprDesktop` code, launched through `hyprctl dispatch hl.dsp.exec_cmd` exactly as Super+I would.
+
+**Result**, from Hyprland's client list:
+- `ran=True`, new workspace 2, no failed steps, 0.13 s to dispatch everything;
+- ChatGPT was moved from the special workspace to 2;
+- LearnHarness opened on 2;
+- Anki's dialogs opened on 2, but **Anki's main window opened on workspace 4**, where the launcher ran. It was moved to 2 by hand.
+
+**ChatGPT.** The desktop app opened the project URL in its **built-in browser panel**, which is not signed in and showed "Log in or sign up". The main chat pane stayed on its home screen. The app has no deep link for projects (its desktop entry registers only `codex:` and https). The user chose option 1: the kit now opens the ChatGPT **app**, and the user picks the Languages project there. The kit was re-saved from the user's words with steps Anki, ChatGPT, LearnHarness and the dictation hint. The dictation hint was not observed.
+
+**Anki fix.** Hyprland's `misc:initial_workspace_tracking` is on (value 1). It places a newly started app's first window on the workspace the launcher ran from, after a delay.
+- **Fix:** `Session.settle()` moves the kit apps' windows to the task workspace. After Start, the Today app stays alive for 12 one-second passes, with the window already closed, then exits.
+- **Offline test:** `test_settle_pulls_late_kit_windows_to_the_task_workspace_only_after_start`. Nothing moves before Start, a refused move doesn't stop the others, and each kit app (including the Obsidian handler) is pulled to the task workspace.
+- **Broadway check:** with stub `hyprctl`, Start ran once, then 12 `clients -j` passes one second apart; the process was still alive at 4 s and had exited by 15 s, with no traceback.
+- **Isolated gate:** passed.
+
 ## Not yet observed (needs `rebuild`)
 
-Spec items 6–8:
-- ask the planner for the French kit; use the project name **French**, which the existing task uses;
-- Super+I → Start:
-  - a fresh workspace with the note at its heading, Anki, the ChatGPT languages project inside the desktop app (still unverified) and LearnHarness;
-  - already-open Obsidian and ChatGPT moved there;
-  - the dictation hint notification;
-- record setup time and Start-to-ready time, and whether the kit pulled toward writing or chatting instead of speaking.
+- Super+I → Start on a French task scheduled today, with Anki not already running: Anki's main window ends up on the task workspace.
+- The dictation hint notification.
+- Setup and Start-to-ready time, and whether the kit pulled toward writing or chatting instead of speaking.
 
 ## Rollback
 
-Revert `d10fd98` and `f16ccba`, and `~/NixOS` `bb5cc8e`, then rebuild. Delete `~/.local/state/perseverance-ai/today/kits.json`.
+Revert `89866a8`, `d10fd98` and `f16ccba`, and the `~/NixOS` re-pins, then rebuild. Delete `~/.local/state/perseverance-ai/today/kits.json`.
