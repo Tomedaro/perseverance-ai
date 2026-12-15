@@ -105,7 +105,7 @@ Checks:
 - with no instance running, the toggle with arguments exits 255, so the planner fallback still applies;
 - on the live session, the numeric `hl.dsp.focus({ workspace = N })` dispatch was validated as a no-op on the current workspace, and workspace 5 resolves to HDMI-A-1.
 
-Not yet observed: the switch to workspace 5, and the hide on leaving it (the headless compositor has no Hyprland).
+After the second `rebuild` the user reported that Super+I switches to workspace 5 and opens the panel there. Not reported individually: the hide on leaving workspace 5, the Amber Cathode bar, Start from the panel, and timings.
 
 ## Finding: the goals note's shape
 
