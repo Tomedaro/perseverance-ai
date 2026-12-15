@@ -1,6 +1,6 @@
 # Change 0014 — Home panel: Super+I opens a Quickshell home in Amber Cathode
 
-Status: proposed, awaiting approval together with [ADR 0013](../../docs/adr/0013-quickshell-home.md). Builds on:
+Status: approved by the user 2026-12-15 together with [ADR 0013](../../docs/adr/0013-quickshell-home.md); implemented, live check pending — see [evidence](EVIDENCE.md). Builds on:
 - [0010](../0010-today-view/EVIDENCE.md): view selection;
 - [0011](../0011-today-shortcut/EVIDENCE.md): Super+I;
 - [0013](../0013-start-kits/EVIDENCE.md): Start kits.
@@ -119,14 +119,15 @@ The hints are printed in the frame's bottom border.
   | surface | `#110e06` |
   | selected | `#221a08` |
   | border | `#2a2208` |
-  | line | `#5a4410` |
+  | line (decorative) | `#5a4410` |
+  | control borders | `#9d7527` |
   | text | `#e07828` |
   | highlight | `#ffb000` |
-  | muted | `#a06028` |
+  | muted | `#b67432` |
   | faint | `#6a4e14` |
   | glow | `#ffc844` |
 
-  Faint is used only for text you can do without; every label you need uses muted or brighter.
+  Faint is used only for text you can do without; every label you need uses muted or brighter. Muted and control borders are the contrast-checked values the bar uses (2026-12-15, `~/NixOS` `modules/themes/amber-cathode.nix`), so panel and bar match.
 - **Type:** VT323 at 20 px and above; JetBrainsMono Nerd Font for small labels.
 - **Effects:** soft amber glow on titles, faint scanlines, 2–4 px corners.
 - **Frame:** the title, date and key hints sit in the frame's border, as in the prototype.

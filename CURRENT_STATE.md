@@ -68,11 +68,11 @@ Not yet done in Phase 2: relating observed app/domain to the planned task (needs
 
 The user had no plans in TaskNotes and wanted the system to build them from goals, so planning assistance moved ahead of Phase 3 ([ADR 0010](docs/adr/0010-planning-assistance-before-outcome.md)).
 
-- **What it is:** `perseverance-plan` (reached from the Today window's Plan / Ctrl+P and from reminders) runs a conversation with a model the user picks: ChatGPT/Codex models through the Codex CLI or Claude models through Claude Code, both sandboxed away from the vault and home.
+- **What it is:** `perseverance-plan` (reached from the home panel's Plan key and from reminders) runs a conversation with a model the user picks: ChatGPT/Codex models through the Codex CLI or Claude models through Claude Code, both sandboxed away from the vault and home.
 - **What it may write:** the model only proposes. Accepted tasks are created as new TaskNotes files, and the goals note (`Perseverance/Goals.md`) is replaced only on acceptance.
 - **Live:**
   - a goals note was accepted on 2026-11-29 ([Change 0007](changes/0007-planning-v0/EVIDENCE.md));
-  - after [change 0012](changes/0012-planner-friction/EVIDENCE.md), the first planner-created task (a 5-minute date-only French speaking task) was accepted on 2026-12-14, and the Today window now lists it.
+  - after [change 0012](changes/0012-planner-friction/EVIDENCE.md), the first planner-created task (a 5-minute date-only French speaking task) was accepted on 2026-12-14.
 
 ## Launcher reliability — 2026-12-14
 
@@ -86,7 +86,7 @@ There were no planning sessions after 2026-11-29. From 2026-12-05 to 2026-12-14,
 - [Change 0011](changes/0011-today-shortcut/EVIDENCE.md): Super+I opens that window, which hands over to the planner via Plan / Ctrl+P and falls back to the planner if it cannot start. Live: opens and works; the remaining desktop checks are listed in its evidence.
 - [Change 0012](changes/0012-planner-friction/EVIDENCE.md): the planner starts with one header naming the model and a local opening line. It reads and sends nothing until the user's first message, shows the model list only on `/model`, uses the design's shorter prompt, and wraps text. Accepted live; the first planner-created task followed.
 - [Change 0013](changes/0013-start-kits/EVIDENCE.md) ([ADR 0012](docs/adr/0012-start-kits.md)): Start kits. The planner can propose a kit for a project using only apps, https links and notes the user named; code resolves each step and the user approves it. In the Today window, Start opens a fresh workspace, moves the kit's already-open apps there and opens every step. It records no outcome. Offline gate and Broadway check passed; live check pending after rebuild.
-- Proposed: [change 0014](changes/0014-home-panel/SPEC.md) with [ADR 0013](docs/adr/0013-quickshell-home.md). Super+I opens a Quickshell home panel in the Amber Cathode style, replacing the GTK window. It shows Now and Today, loose ends filtered by available time, and goals with recency from TaskNotes completions and the user's own milestones. No vault writes. The user chose the look in a disposable prototype on 2026-12-15 ([prototype](docs/design/2026-12-15/home-prototype.qml)).
+- [Change 0014](changes/0014-home-panel/EVIDENCE.md) ([ADR 0013](docs/adr/0013-quickshell-home.md)): Super+I toggles a resident Quickshell home panel in the Amber Cathode style; the GTK window is removed. It shows Now and Today, loose ends filtered by available time, and goals with recency from TaskNotes completions and the user's own milestones; Start and Open as before, Let go is local only. No vault writes, no model calls. The desktop bar moved to the same palette (`~/NixOS`). Offline gate, headless panel check and a real-vault render passed; live check pending after rebuild.
 
 Phase 3 (deterministic Outcome projection of planned versus done) follows. Model-generated or drift-triggered prompts are not built.
 

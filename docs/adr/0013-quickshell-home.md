@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, 2026-12-15. Awaiting the user's approval together with [change 0014](../../changes/0014-home-panel/SPEC.md).
+Accepted, 2026-12-15, by the user. Implemented in [change 0014](../../changes/0014-home-panel/EVIDENCE.md). The same day the user asked for the desktop bar to move to Amber Cathode too (done in `~/NixOS`).
 
 ## Context
 

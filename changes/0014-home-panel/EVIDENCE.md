@@ -1,0 +1,99 @@
+# Change 0014 — evidence
+
+Approved by the user on 2026-12-15, together with [ADR 0013](../../docs/adr/0013-quickshell-home.md). The same day, the user asked for the desktop bar to move to Amber Cathode as well.
+
+## Implementation
+
+- **Collector (`integrations/tasknotes/read.ts`):** tasks also expose:
+  - `completed` and `skipped`, from the configured status values;
+  - `completedDate` and `dateCreated` as plain dates.
+
+  A malformed or impossible date (`2026-02-30`, `2026-13-01`, `yesterday`) is dropped without failing the read.
+- **Engine (`python/ai_system/home.py`):** builds one JSON view from:
+  - the pinned reader's snapshot;
+  - the change 0010 view selection;
+  - the change 0013 kits;
+  - `Perseverance/Goals.md`;
+  - a private let-go list.
+
+  Actions:
+  - `start` prints its result line at once, then makes 12 late-window passes;
+  - `retry`, `open`, `open-goals`, `let-go` and `undo-let-go`.
+
+  A row ID that is not in the current view is refused with a message. Start keeps change 0013's 10 s guard across processes, in `last-start.json`.
+- **Desktop actions without GTK (`python/ai_system/desktop.py`):**
+  - `HyprDesktop` uses Gio for desktop entries and URI handlers, and `hyprctl` for windows;
+  - the dictation hint is sent with `notify-send`;
+  - `Session.retry` reruns only the named steps.
+- **Removed (clean cutover):** the GTK window `today_gtk.py`, the `today` package, the remembered-note pointer and its picker, and `read_today`. `today.py` keeps view selection, note headings, links and kits.
+- **Panel (`quickshell/home/shell.qml`):**
+  - a resident Quickshell overlay on the focused monitor, toggled over IPC;
+  - keyboard focus on demand, never exclusive;
+  - the last view shown dimmed with "READING…" until a fresh one arrives;
+  - the spec's states, keys, time filter, phosphor recency, milestone track and Let go with Undo.
+
+  Written by a subagent against the contract, then reviewed and fixed here:
+  - in the choose state, no Start is highlighted until a row is picked;
+  - muted text and control borders use the bar's contrast-checked values;
+  - the project-mismatch hint uses muted, not faint;
+  - goal rows grow to fit their hints, and long goal names are cut short instead of overlapping.
+
+  The palette table in the spec was updated to match.
+- **Contract change during work:** Today rows carry `action` (`start` | `open` | null), so a Today row with a kit can be started, not only the Now row.
+- **Packages (`flake.nix`):**
+  - `home`: Python with PyGObject; mtn, bubblewrap and libnotify on PATH;
+  - `panel`: Quickshell 0.3.2 and VT323 from the pinned nixpkgs, plus the QML, `perseverance-panel` and `perseverance-panel-toggle`.
+- **`~/NixOS`:**
+  - `perseverance-panel.service` starts with the graphical session;
+  - `perseverance-launch` sends the IPC toggle and falls back to `perseverance-open`;
+  - the `ai.perseverance.Today` window rule is removed;
+  - the Super+I help text is updated.
+- **Bar:** the Quickshell bar builds its theme from the new `modules/themes/amber-cathode.nix`; every other consumer of the Instrument theme is unchanged. Recorded in `docs/desktop-shell/DECISIONS.md`.
+
+## Verification, 2026-12-15
+
+1. **`tests/home_smoke.py` (14 tests, real pinned reader):**
+   - loose-end selection, order and the cap of 8 with "more";
+   - archived and skipped tasks excluded;
+   - Let go hides, comes back when the task changes, and Undo works; the file is private, and malformed files are ignored;
+   - goals parsing (code fences, subheadings, caps, control characters); missing and oversized notes;
+   - recency at every label boundary, from `completedDate` and from completed recurring instances; a future date and a Start never count;
+   - project matching ignores case, and a mismatch lists the projects in use;
+   - next-step order;
+   - all five states;
+   - Start emits its line, then 12 passes; a repeated press is refused by the guard; Retry runs only the named step on the current workspace; stale IDs are refused;
+   - heading links;
+   - the CLI prints exactly one JSON line per command, leaves the vault byte-identical, and starts no model provider.
+2. **`tests/tasknotes_reader_smoke.py`:** the completion facts test. `tests/today_smoke.py` was adapted to the removed pointer.
+3. **Isolated offline gate (`nix develop -c bash dev/check.sh`):** exit 0. 133 Python sources compiled; the TaskNotes reader, Today and Home suites pass; `Standalone offline verification: PASS`.
+4. **Panel check (`dev/panel-check.sh`, headless Sway, fake engine):**
+   - every state rendered;
+   - one keyboard session drove ↓, ⏎ (start), ⏎ on a Today kit row, `o`, `l`, `u`, `1`–`3`, `0`, `p`, `g` and Esc, and the recorded argv matched exactly;
+   - a stale row was refused;
+   - the hover buttons on a loose end appeared and stayed identical across captures;
+   - no Quickshell warnings.
+
+   It passed three runs in a row, after the check was changed to nudge the pointer until the row reacts: simulated pointer motion arrives late in the headless compositor.
+5. **Real-vault render:**
+   - the packaged panel ran the packaged engine against the user's vault;
+   - the IPC toggle exited 0;
+   - "READING…" showed at once, and the fresh view replaced it;
+   - the packaged engine's `view` alone, run separately with networking off, took about 1.3 s;
+   - the vault was not written.
+6. **Fallback:** with no panel instance running, `perseverance-panel-toggle` printed "No running instances" and exited 255, so `perseverance-launch` falls through to the planner.
+
+## Finding: the goals note's shape
+
+On the real vault, Goals.md's `##` headings are sections, not goals: "Directions (one theme per evening, rotating)", "Constraints", "Open questions". The panel therefore shows those three as goals, with no tasks matched and no milestones. The spec defines goals as `## Name` headings (§5), so this works as specified, but the goals section only becomes useful once the note has one `## <Goal>` section per goal. Ideally the heading name matches a task project, such as `## French`, with `- [ ]` milestones under it. That edit is the user's; the planner may propose it through the existing goals-note proposal.
+
+## Not yet observed (needs `rebuild`)
+
+- Super+I shows the panel on the focused monitor, with keyboard focus; Esc and a click outside hide it; times recorded.
+- With the panel service stopped, Super+I starts the planner.
+- Start from the panel opens the French kit.
+- The bar in Amber Cathode on the live session.
+- After the goals note gets per-goal sections and milestones: matched goals, recency and the track on real data.
+
+## Rollback
+
+Revert the commits in this repository and the `~/NixOS` change, then rebuild. Super+I returns to the GTK window and the bar to Instrument. Delete `~/.local/state/perseverance-ai/home/`.
