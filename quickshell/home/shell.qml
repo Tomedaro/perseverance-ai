@@ -170,7 +170,8 @@ ShellRoot {
         property bool filled: false
         property bool big: false
         signal pressed()
-        implicitWidth: labelText.implicitWidth + (big ? 36 : 18); implicitHeight: big ? 48 : 26
+        // Extra padding: at fractional scales the hinted pixel font draws wider than its measured width.
+        implicitWidth: labelText.implicitWidth + (big ? 42 : 26); implicitHeight: big ? 48 : 26
         radius: 2; color: filled ? (mouse.containsMouse ? root.p.glow : root.p.hi) : (mouse.containsMouse ? root.p.selected : "transparent")
         border.color: filled || mouse.containsMouse ? root.p.hi : root.p.control
         Glow { id: labelText; anchors.centerIn: parent; text: key.label; font.family: key.big ? root.crt : root.mono; font.pixelSize: key.big ? 28 : 11; color: key.filled ? root.p.bg : root.p.hi; glowing: !key.filled }

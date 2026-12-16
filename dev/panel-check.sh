@@ -18,7 +18,8 @@ sway -c "$tmp/sway.conf" >"$tmp/sway.log" 2>&1 & sway_pid=$!
 for ((i=0;i<100;i++)); do socket=$(find "$tmp" -maxdepth 1 -name 'wayland-*' -type s -print -quit); [[ -n "$socket" ]] && break; sleep .1; done
 export WAYLAND_DISPLAY="${socket##*/}"
 export PERSEVERANCE_HOME_CMD="$root/tests/panel/fake-home" PERSEVERANCE_PLAN_CMD=/bin/true
-export PERSEVERANCE_VT323=/nix/store/ldlykq8sznz6vp3rbc3pby18yh933v0q-vt323-2.0/share/fonts/truetype/VT323-Regular.ttf
+vt323=$(nix build --no-link --print-out-paths --inputs-from "$root" nixpkgs#vt323)  # the font the panel package ships
+export PERSEVERANCE_VT323="$vt323/share/fonts/truetype/VT323-Regular.ttf"
 export FAKE_STATE_FILE="$tmp/fake-state"
 export PERSEVERANCE_REDUCED_MOTION=1 FAKE_LOG="$out/argv.log"
 : > "$FAKE_LOG"
