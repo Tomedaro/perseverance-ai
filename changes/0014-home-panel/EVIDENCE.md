@@ -117,6 +117,15 @@ Checks:
 - the headless panel check passed;
 - a real-vault render with a stand-in 48 px bar reserving the top strip showed the frame below the strip, the Russian title in proportion, Loose ends at full width, and the goals notice in place of the three rows.
 
+**Bigger panel for easier reading (2026-12-16, user request):**
+- the panel service sets `QT_SCALE_FACTOR=1.25` (`~/NixOS`), so Qt renders at that factor on top of the monitor's own scale and text stays sharp;
+- at fractional scales the hinted pixel font drew wider than its measured width, clipping "LET GO", so keys got extra padding.
+
+Checks:
+- headless renders at 1920×1080 scale 1, and at 2560×1440 scale 1.333 (the HDMI monitor), each with 1.25 on top: every key label whole, panel below the stand-in bar strip;
+- a hover probe at 1.25 hovered the row drawn under the pointer;
+- the panel check passed again after `dev/panel-check.sh` stopped hard-coding a VT323 store path (it had been garbage-collected) and began building the font from the pinned nixpkgs.
+
 ## Finding: the goals note's shape
 
 On the real vault, Goals.md's `##` headings are sections, not goals: "Directions (one theme per evening, rotating)", "Constraints", "Open questions". The panel therefore shows those three as goals, with no tasks matched and no milestones. The spec defines goals as `## Name` headings (§5), so this works as specified, but the goals section only becomes useful once the note has one `## <Goal>` section per goal. Ideally the heading name matches a task project, such as `## French`, with `- [ ]` milestones under it. That edit is the user's; the planner may propose it through the existing goals-note proposal.
