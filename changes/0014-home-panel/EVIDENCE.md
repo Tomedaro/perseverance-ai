@@ -125,6 +125,7 @@ Checks:
 - headless renders at 1920×1080 scale 1, and at 2560×1440 scale 1.333 (the HDMI monitor), each with 1.25 on top: every key label whole, panel below the stand-in bar strip;
 - a hover probe at 1.25 hovered the row drawn under the pointer;
 - the panel check passed again after `dev/panel-check.sh` stopped hard-coding a VT323 store path (it had been garbage-collected) and began building the font from the pinned nixpkgs.
+- live, after `rebuild` on 2026-12-16: the user reported the panel bigger and easier to read.
 
 ## Finding: the goals note's shape
 
