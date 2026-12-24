@@ -2,7 +2,7 @@
 
 ## Verified migration observations — 2026-11-25
 
-- Canonical product development is now in the independent `~/perseverance-ai` repository, branch `refactor/task-initiation-boundaries`.
+- Canonical product development is now in the independent `~/perseverance-ai` repository, branch `main` (called `refactor/task-initiation-boundaries` until 2026-12-24, as in the baselines recorded before then).
 - Exact extraction checkpoint: `20bde47210fe7438fd06760e618bc8c8055d5142`, mapped from source `89e07a5f051325ab24b1b60444a5351d3f229ef5` in `~/NixOS-ai-refactor`.
 - Extracted root tree and source subtree both equal `5d578d35bd588c9aa8da59208f6159318eebe28f`; 199 commits were retained. Git integrity, independent object administration, clean extraction, and absent remotes were verified.
 - Source branch/HEAD/subtree/status were unchanged. No runtime, service, vault, phone, or NixOS deployment change was made.
