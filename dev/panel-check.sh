@@ -99,5 +99,44 @@ EOF
 if ! diff -u "$tmp/expected" "$FAKE_LOG"; then echo 'FAIL: keyboard argv mismatch'; exit 1; fi
 stale=$(FAKE_LOG="$tmp/stale.log" "$root/tests/panel/fake-home" open task:stale)
 if [[ $stale != '{"ok":false,"error":"Unknown or stale row"}' ]]; then echo 'FAIL: stale row accepted'; exit 1; fi
-if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
-echo "PASS: six states, keyboard actions and stable hover ($out)"
+kill "$qs_pid"; wait "$qs_pid" 2>/dev/null || true; qs_pid=
+
+# Listen row (change 0015). Everything above ran without PERSEVERANCE_LISTEN_CMD, so without the row.
+export PERSEVERANCE_LISTEN_CMD="$root/tests/panel/fake-listen" LISTEN_LOG="$out/listen-argv.log"
+: > "$LISTEN_LOG"
+exec {clicks}> >(exec python3 "$root/tests/panel/pointer.py")  # exits when this script does
+quickshell -p "$root/quickshell/home" >"$out/listen.log" 2>&1 & qs_pid=$!
+for ((i=0;i<100;i++)); do
+  if quickshell ipc -p "$root/quickshell/home" show >"$tmp/ipc.log" 2>&1 && grep -q 'target perseverance' "$tmp/ipc.log"; then break; fi
+  sleep .1
+done
+press() { echo "$1 $listen_y" >&"$clicks"; sleep 1.5; }
+listen_y=225 starting=611 coming=708 stuck=882
+quickshell ipc -p "$root/quickshell/home" call perseverance toggle
+sleep 1.5
+grim "$out/listen.png"
+press $starting                    # play
+grim "$out/listen-playing.png"
+press $starting                    # stop
+press $starting                    # play the next one
+press $coming                      # switch
+quickshell ipc -p "$root/quickshell/home" call perseverance toggle  # hiding stops it
+sleep 1
+quickshell ipc -p "$root/quickshell/home" call perseverance toggle
+sleep 1
+press $stuck                       # fails
+grim "$out/listen-failed.png"
+cat >"$tmp/expected-listen" <<'EOF'
+moments
+play starting --after 0
+stopped starting
+play starting --after 7
+stopped starting
+play coming back --after 0
+stopped coming back
+moments
+play stuck --after 0
+EOF
+if ! diff -u "$tmp/expected-listen" "$LISTEN_LOG"; then echo 'FAIL: listen calls mismatch'; exit 1; fi
+if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk,listen}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
+echo "PASS: six states, keyboard actions, stable hover and listen row ($out)"

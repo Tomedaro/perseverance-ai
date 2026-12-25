@@ -43,6 +43,15 @@
             '';
             meta.mainProgram = "perseverance-home";
           };
+          # Listen row engine (change 0015): plays one approved clip from the user's private catalogue.
+          listen = pkgs.writeShellApplication {
+            name = "perseverance-listen";
+            runtimeInputs = [ pkgs.python3 pkgs.ffmpeg-headless pkgs.pipewire ];
+            text = ''
+              export PYTHONPATH=${./python} PYTHONDONTWRITEBYTECODE=1
+              exec python3 -m ai_system.listen "$@"
+            '';
+          };
           # Resident Quickshell home panel (change 0014, Amber Cathode). The plan command comes
           # from the environment (PERSEVERANCE_PLAN_CMD). `perseverance-panel-toggle [MONITOR WORKSPACE]`
           # shows or hides it; with arguments it opens on that monitor and hides when that workspace is left.
@@ -57,6 +66,7 @@
               cat > $out/bin/perseverance-panel <<EOF
               #!${pkgs.runtimeShell}
               export PERSEVERANCE_HOME_CMD=${home}/bin/perseverance-home
+              export PERSEVERANCE_LISTEN_CMD=${listen}/bin/perseverance-listen
               export PERSEVERANCE_VT323=${pkgs.vt323}/share/fonts/truetype/VT323-Regular.ttf
               exec ${pkgs.quickshell}/bin/quickshell -p $config "\$@"
               EOF
@@ -71,7 +81,7 @@
             '';
             meta.mainProgram = "perseverance-panel";
           };
-        in { inherit mtn plan home panel; default = plan; });
+        in { inherit mtn plan home listen panel; default = plan; });
       devShells = nixpkgs.lib.genAttrs systems (system:
         let
           pkgs = import nixpkgs { inherit system; };
@@ -91,6 +101,7 @@
               pkgs.gnutar
               pkgs.gzip
               pkgs.util-linux
+              pkgs.ffmpeg-headless
               pkgs.bubblewrap
             ];
             shellHook = ''

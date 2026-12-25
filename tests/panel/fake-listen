@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Records each call. `play` stays busy until stopped, except for `stuck`, which fails.
+args=$(printf ' %s' "$@")
+echo "${args:1}" >> "$LISTEN_LOG"
+case $1 in
+  moments) echo '[{"id":"starting","label":"STARTING"},{"id":"coming back","label":"COMING BACK"},{"id":"too much","label":"TOO MUCH"},{"id":"stuck","label":"STUCK"},{"id":"done","label":"DONE"}]' ;;
+  play)
+    [[ $2 != stuck ]] || exit 1
+    trap 'echo "stopped $2" >> "$LISTEN_LOG"; kill "$!"; exit 143' TERM
+    echo '{"id":7}'
+    sleep 60 & wait ;;
+esac

@@ -11,6 +11,7 @@ ShellRoot {
     property bool reducedMotion: Quickshell.env("PERSEVERANCE_REDUCED_MOTION") === "1"
     readonly property string engine: Quickshell.env("PERSEVERANCE_HOME_CMD") || "perseverance-home"
     readonly property string planner: Quickshell.env("PERSEVERANCE_PLAN_CMD") || "perseverance-open"
+    readonly property string listener: Quickshell.env("PERSEVERANCE_LISTEN_CMD") || ""
     readonly property string mono: "JetBrainsMono Nerd Font"
     readonly property string crt: vt.status === FontLoader.Ready ? vt.name : mono
     // VT323 covers Latin only. Other scripts (Cyrillic, …) use the mono face, scaled to VT323's visual size,
@@ -40,6 +41,10 @@ ShellRoot {
     property var screenTarget: null
     // The workspace the launcher opened the panel on; leaving it hides the panel ("" = none).
     property string homeWorkspace: ""
+    property var moments: []
+    property string listening: ""    // the moment being played
+    property string listenNext: ""   // pressed while another clip was still stopping
+    property var listenLast: ({})    // last clip ID per moment, for rotation
     readonly property bool onHyprland: !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
     FontLoader { id: vt; source: Quickshell.env("PERSEVERANCE_VT323") ? "file://" + Quickshell.env("PERSEVERANCE_VT323") : "" }
     Timer { id: toastTimer; interval: 6000; onTriggered: { root.toast = ""; root.undoRow = null } }
@@ -52,9 +57,10 @@ ShellRoot {
     }
     function showPanel(monitor, workspace) {
         screenTarget = screenForFocus(monitor); homeWorkspace = workspace || ""; shown = true; selection = 0; choosePicked = false; problems = null;
+        if (listener !== "" && !momentsProcess.running) momentsProcess.running = true;
         refresh(); Qt.callLater(() => keys.forceActiveFocus());
     }
-    function hidePanel() { shown = false }
+    function hidePanel() { shown = false; stopListening() }
     function refresh() {
         if (reading) { refreshPending = true; return; }
         reading = true; crashed = false;
@@ -83,6 +89,7 @@ ShellRoot {
     function action(verb, row, indexes) {
         let id = row ? row.id : "@goals";
         if (inflight[id]) return;
+        if (verb === "start" || verb === "retry") stopListening();
         let next = Object.assign({}, inflight); next[id] = true; inflight = next;
         // Start moves to a fresh workspace; a failure list must survive that switch.
         if (verb === "start" || verb === "retry") homeWorkspace = "";
@@ -102,6 +109,19 @@ ShellRoot {
         else hidePanel();
     }
     function plan() { Quickshell.execDetached([planner]); hidePanel() }
+    // Listen (change 0015): plays only on a press. One clip at a time; a press on another key waits for the stop.
+    function listen(moment) {
+        if (!listenProcess.running) { startListening(moment); return }
+        listenNext = listening === moment ? "" : moment;
+        listening = ""; listenProcess.running = false;
+    }
+    function startListening(moment) {
+        if (!shown || listenProcess.running) return;
+        listening = moment;
+        listenProcess.command = [listener, "play", moment, "--after", String(listenLast[moment] || 0)];
+        listenProcess.running = true;
+    }
+    function stopListening() { listenNext = ""; listening = ""; listenProcess.running = false }
     IpcHandler {
         target: "perseverance"
         function toggle(): void { if (root.shown) root.hidePanel(); else root.showPanel() }
@@ -132,6 +152,27 @@ ShellRoot {
                 root.selection = Math.min(root.selection, Math.max(0, root.entries().length - 1));
             } catch (e) { root.crashed = true }
             if (root.refreshPending) { root.refreshPending = false; Qt.callLater(() => root.refresh()) }
+        }
+    }
+    Process {
+        id: momentsProcess
+        property var found: []
+        command: [root.listener, "moments"]
+        stdout: SplitParser { onRead: data => { try { momentsProcess.found = JSON.parse(data) } catch (e) {} } }
+        onStarted: found = []
+        onExited: (code, status) => { root.moments = code === 0 && Array.isArray(found) ? found : [] }
+    }
+    Process {
+        id: listenProcess
+        stdout: SplitParser { onRead: data => {
+            if (root.listening === "") return;
+            try { root.listenLast = Object.assign({}, root.listenLast, {[root.listening]: JSON.parse(data).id}) } catch (e) {}
+        } }
+        onExited: (code, status) => {
+            // "" = stopped on purpose.
+            if (root.listening !== "" && (code !== 0 || status !== 0)) root.say("Couldn't play that clip.");
+            let next = root.listenNext; root.listenNext = ""; root.listening = "";
+            if (next !== "") Qt.callLater(() => root.startListening(next));
         }
     }
     Component {
@@ -266,6 +307,11 @@ ShellRoot {
                                     Key { label: "PLAN"; onPressed: root.plan() }
                                 }
                             }
+                        }
+                        RowLayout {
+                            visible: root.moments.length > 0; Layout.fillWidth: true; spacing: 8
+                            Small { text: "LISTEN" }
+                            Repeater { model: root.moments; Key { required property var modelData; label: modelData.label; filled: root.listening === modelData.id; onPressed: root.listen(modelData.id) } }
                         }
                         RowLayout { visible: root.toast !== ""; Layout.fillWidth: true; Glow { Layout.fillWidth: true; text: root.toast; font.family: root.face(text); font.pixelSize: root.px(text, 22); color: root.p.hi } Key { visible: root.undoRow !== null; label: "UNDO"; onPressed: root.action("undo-let-go", root.undoRow) } }
                         RowLayout {
