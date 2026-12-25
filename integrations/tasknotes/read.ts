@@ -9,6 +9,9 @@ import type { CalendarTask } from "@tasknotes/model/calendar";
 import { loadRawTaskType, findTaskNotesImplementation, loadFieldMapping, normalizeFrontmatter, loadArchiveTag } from "./field-mapping.js";
 
 const VERSION = "mdbase-tasknotes-0.2.0-rc.3/tasknotes-model-0.3.0-rc.21";
+// tasknotes.task contracts this reader was checked against. rc.7 (TaskNotes 5.2) adds only date-times
+// without a zone, which every consumer already reads in the local zone.
+const CONTRACTS = ["0.3.0-rc.6", "0.3.0-rc.7"];
 const selectedTask = ["id", "path", "title", "status", "archived", "scheduled", "due", "timeEstimate", "dateModified", "recurrence", "recurrence_anchor", "recurrence_original_date", "complete_instances", "skipped_instances", "recurrence_parent", "occurrence_date", "occurrence_materialization", "occurrence_next_trigger", "occurrence_template", "occurrence_past_horizon", "occurrence_future_horizon"];
 const selectedEntry = ["id", "taskId", "type", "start", "end", "allDay", "isCompleted", "isSkipped", "recurringKind", "instanceDate", "recurringTemplateTime", "isMaterializedOccurrence", "occurrenceParent"];
 const selectedBlock = ["id", "title", "startTime", "endTime", "attachments"];
@@ -83,7 +86,7 @@ async function main(): Promise<void> {
     if (!type.valid || !type.type) throw new Error("missing_task_type");
     const rawType = await loadRawTaskType(root);
     const implementation = findTaskNotesImplementation(rawType);
-    if (!implementation || implementation.version !== "0.3.0-rc.6" || !record(implementation.fields)) throw new Error("unsupported_task_type");
+    if (!implementation || !CONTRACTS.includes(String(implementation.version)) || !record(implementation.fields)) throw new Error("unsupported_task_type");
     const binding = record(implementation.binding) ? implementation.binding : {};
     const statusBinding = record(binding.status) ? binding.status : {};
     if (!Array.isArray(statusBinding.completed_values) || !statusBinding.completed_values.every((v: unknown) => typeof v === "string")) throw new Error("unsupported_task_type");

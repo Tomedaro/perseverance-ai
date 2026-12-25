@@ -37,6 +37,7 @@ MAX_LET_GO = 500
 MAX_LET_GO_BYTES = 128 * 1024
 SETTLE_PASSES = 12  # one per second after Start; see today.Session.settle
 INCOMPLETE_MESSAGE = "Couldn't read the full plan."
+UNSUPPORTED_MESSAGE = "TaskNotes changed its format. Perseverance needs an update to read it."
 
 _HEADING = re.compile(r" {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*\Z")
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
@@ -389,7 +390,7 @@ def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any],
         "warnings": sorted(set(warnings)),
     }
     if tv.state == "incomplete":
-        view["message"] = INCOMPLETE_MESSAGE
+        view["message"] = UNSUPPORTED_MESSAGE if "unsupported_task_type" in warnings else INCOMPLETE_MESSAGE
 
     row_ids = [r["id"] for r in now_rows + today_all + loose_rows] + \
         [g["next"]["id"] for g in goal_rows if g["next"] and g["next"]["id"]]

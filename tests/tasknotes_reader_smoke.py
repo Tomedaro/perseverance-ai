@@ -69,6 +69,34 @@ def test_real_reader_and_current_situation_are_read_only_and_resolve_timed_task(
         assert not (vault / ".mdbase").exists()
 
 
+def use_contract(vault: Path, version: str) -> None:
+    """Make the fixture's task type implement another tasknotes.task version."""
+    contract = vault / "_contracts/tasknotes.task/0.3.0-rc.6.md"
+    for path in (contract, vault / "_mdbase/types/task.md"):
+        path.write_text(path.read_text(encoding="utf-8").replace("0.3.0-rc.6", version), encoding="utf-8")
+    contract.rename(contract.with_name(version + ".md"))
+
+
+def test_newer_known_contract_reads_zoneless_times_in_the_local_zone_and_unknown_ones_fail_closed():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = empty_vault(Path(temp) / "vault")
+        task(vault, "one", scheduled="2026-11-28T13:00")  # 12:00Z in Paris; now is 12:15Z
+        old = read_tasknotes_snapshot(vault, as_of_epoch=NOW, timezone_name="Europe/Paris")
+        use_contract(vault, "0.3.0-rc.7")
+        new = read_tasknotes_snapshot(vault, as_of_epoch=NOW, timezone_name="Europe/Paris")
+        assert new["complete"] and new["tasks"] == old["tasks"] and new["entries"] == old["entries"], new
+        for zone, status in (("Europe/Paris", "resolved"), ("UTC", "unresolved")):
+            situation = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name=zone)
+            assert situation["declared_intent"]["resolution_status"] == status, (zone, situation)
+    with tempfile.TemporaryDirectory() as temp:
+        vault = empty_vault(Path(temp) / "vault")
+        task(vault, "one")
+        use_contract(vault, "0.3.0-rc.8")
+        unknown = read(vault)
+        assert unknown["complete"] is False and unknown["tasks"] == [], unknown
+        assert "unsupported_task_type" in unknown["warnings"], unknown
+
+
 def test_overlapping_real_tasks_do_not_choose_arbitrary_task():
     with tempfile.TemporaryDirectory() as temp:
         vault = empty_vault(Path(temp) / "vault")

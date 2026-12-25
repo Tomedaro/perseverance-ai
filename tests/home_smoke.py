@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ai_system import home, today
 from ai_system.declared_intent_cli import build_tasknotes_situation
-from tasknotes_reader_smoke import NOW, digest, empty_vault
+from tasknotes_reader_smoke import NOW, digest, empty_vault, use_contract
 from today_smoke import APPS, ASKED, FRENCH, PRACTICE, FakeDesktop, Launcher, note
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -261,6 +261,10 @@ def test_view_states_map_to_the_now_card():
         (vault / "Tasks/broken.md").write_text("---\ntitle: [broken\n---\n", encoding="utf-8")
         view = read(vault, temp).view
         assert view["state"] == "incomplete" and view["now"] == [] and view["message"] == home.INCOMPLETE_MESSAGE
+        (vault / "Tasks/broken.md").unlink()
+        use_contract(vault, "0.3.0-rc.8")
+        view = read(vault, temp).view
+        assert view["state"] == "incomplete" and view["message"] == home.UNSUPPORTED_MESSAGE, view
 
 
 def test_start_runs_the_kit_once_then_settles_and_retry_runs_only_named_steps():

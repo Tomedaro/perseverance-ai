@@ -21,6 +21,6 @@ Approved by the user on 2026-12-25.
 - `quickshell ipc call perseverance show` runs the CLI's own `show` command. It needs `call -- perseverance show`.
 - After a reload, the panel took between about half a second and two seconds to accept calls.
 
-## Not yet observed
+## Live, 2026-12-25
 
-- The preview on the live session, beside the installed panel.
+- The user reported that the preview works and looks right.
