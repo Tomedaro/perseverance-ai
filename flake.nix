@@ -25,7 +25,7 @@
           };
           # Home panel engine (change 0014): JSON view and actions for the Quickshell panel.
           # Gio (no GUI toolkit) resolves desktop entries and URI handlers for Start.
-          home = pkgs.stdenvNoCC.mkDerivation {
+          mkHome = python: pkgs.stdenvNoCC.mkDerivation {
             pname = "perseverance-home";
             version = "0";
             dontUnpack = true;
@@ -35,7 +35,7 @@
               mkdir -p $out/bin
               cat > $out/bin/perseverance-home <<EOF
               #!${pkgs.runtimeShell}
-              export PYTHONPATH=${./python} PYTHONDONTWRITEBYTECODE=1 PYTHONTZPATH=""
+              export PYTHONPATH=${python} PYTHONDONTWRITEBYTECODE=1 PYTHONTZPATH=""
               export PATH=${pkgs.lib.makeBinPath [ mtn pkgs.bubblewrap pkgs.libnotify ]}:\$PATH
               exec ${pkgs.python3.withPackages (ps: [ ps.pygobject3 ps.tzdata ])}/bin/python3 -m ai_system.home "\$@"
               EOF
@@ -43,15 +43,17 @@
             '';
             meta.mainProgram = "perseverance-home";
           };
+          home = mkHome ./python;
           # Listen row engine (change 0015): plays one approved clip from the user's private catalogue.
-          listen = pkgs.writeShellApplication {
+          mkListen = python: pkgs.writeShellApplication {
             name = "perseverance-listen";
             runtimeInputs = [ pkgs.python3 pkgs.ffmpeg-headless pkgs.pipewire ];
             text = ''
-              export PYTHONPATH=${./python} PYTHONDONTWRITEBYTECODE=1
+              export PYTHONPATH=${python} PYTHONDONTWRITEBYTECODE=1
               exec python3 -m ai_system.listen "$@"
             '';
           };
+          listen = mkListen ./python;
           # Resident Quickshell home panel (change 0014, Amber Cathode). The plan command comes
           # from the environment (PERSEVERANCE_PLAN_CMD). `perseverance-panel-toggle [MONITOR WORKSPACE]`
           # shows or hides it; with arguments it opens on that monitor and hides when that workspace is left.
@@ -81,7 +83,19 @@
             '';
             meta.mainProgram = "perseverance-panel";
           };
-        in { inherit mtn plan home listen panel; default = plan; });
+          # For dev/preview.sh (change 0016): runs a command with the panel's tools, whose engines read
+          # their Python from $PERSEVERANCE_CHECKOUT at run time, so edits apply without a build.
+          preview-env = pkgs.writeShellApplication {
+            name = "perseverance-preview-env";
+            runtimeInputs = [ pkgs.quickshell ];
+            text = ''
+              export PERSEVERANCE_HOME_CMD=${mkHome "\\$PERSEVERANCE_CHECKOUT/python"}/bin/perseverance-home
+              export PERSEVERANCE_LISTEN_CMD=${mkListen "$PERSEVERANCE_CHECKOUT/python"}/bin/perseverance-listen
+              export PERSEVERANCE_VT323=${pkgs.vt323}/share/fonts/truetype/VT323-Regular.ttf
+              exec "$@"
+            '';
+          };
+        in { inherit mtn plan home listen panel preview-env; default = plan; });
       devShells = nixpkgs.lib.genAttrs systems (system:
         let
           pkgs = import nixpkgs { inherit system; };

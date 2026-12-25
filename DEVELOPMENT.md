@@ -27,6 +27,8 @@ nix develop -c bash dev/check.sh
 `flake.lock` fixes nixpkgs and the Python/pytest/Hypothesis/tool closure. The repository's pinned mtn package adds the same upstream mdbase/model implementation used by Phase 1; timezone data is included. Initial Nix realization can download dependencies; the tests themselves run without external network access.
 The aggregate gate uses bubblewrap to mount this checkout read-only, hide the personal home and runtime sockets, and provide disposable temporary/XDG state. It retains the original 35 broad smoke scripts and adds two Phase 1 suites, plus task-initiation fast/full, manifest-backed public acceptance, generated state-machine coverage, and documentation/patch gates. Namespace support is required; isolation failure is a failure, not a reason to silently run against personal state.
 
+To try the home panel as it is in this checkout, run `bash dev/preview.sh` in a terminal. It needs no commit, push or rebuild, and the installed panel (Super+I) keeps running beside it. Saving a QML file reloads the preview; saved Python applies at the next action. Restart it after changing the flake or the TaskNotes reader. It works on your real plan: Start, Open and Let go act as usual. Preview a visible change before pushing it. See [change 0016](changes/0016-panel-preview/SPEC.md).
+
 For interactive development, run `nix develop`. Narrower existing entry points are:
 
 ```bash

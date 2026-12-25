@@ -1,6 +1,6 @@
 # Change 0015 — Listen row: play an approved recording on request
 
-Status: approved by the user 2026-12-25; not deployed — see [evidence](EVIDENCE.md). Builds on the home panel from [change 0014](../0014-home-panel/SPEC.md).
+Status: approved by the user 2026-12-25; deployed, on trial until 2027-01-08 — see [evidence](EVIDENCE.md). Builds on the home panel from [change 0014](../0014-home-panel/SPEC.md).
 
 ## Why
 

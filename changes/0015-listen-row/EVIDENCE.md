@@ -1,6 +1,6 @@
 # Change 0015 — evidence
 
-Approved by the user on 2026-12-25 from a description of the row, its moments and its limits. Not pushed or deployed.
+Approved by the user on 2026-12-25 from a description of the row, its moments and its limits. Deployed the same day.
 
 ## Offline, 2026-12-25
 
@@ -19,7 +19,12 @@ Approved by the user on 2026-12-25 from a description of the row, its moments an
 - `wlrctl` removes its virtual pointer after each command, before Qt has bound it, so its clicks never reach the panel. The new section uses `tests/panel/pointer.py`, which stays connected.
 - The existing hover check, which still uses `wlrctl`, failed once in eight runs with this change and passed in the others. It passed in the one run of the previous commit. Rendering without the row differs from that commit only by sub-pixel glow noise.
 
+## Live, 2026-12-25
+
+- The running `perseverance-panel.service` is the build with the row (started 14:47).
+- The user reported that it works and sounds great. Stopping mid-clip and Esc were not reported individually.
+
 ## Not yet observed
 
-- Any sound from the panel; acceptance items 8 and 9.
+- The two-week keep-or-remove decision (item 9, due 2027-01-08).
 - A clip during an output change or a screen lock. A playing clip is not stopped by the lock (see the spec's non-goals).
