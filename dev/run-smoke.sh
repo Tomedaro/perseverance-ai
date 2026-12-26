@@ -28,6 +28,7 @@ PY_COMPILE
 
 tests=(
   tests/phone_bridge_smoke.py
+  tests/phone_catch_smoke.py
   tests/task_initiation_bridge_smoke.py
   tests/task_initiation_tasker_project_smoke.py
   tests/task_initiation_tasker_operational_smoke.py

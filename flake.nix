@@ -116,6 +116,7 @@
               pkgs.gzip
               pkgs.util-linux
               pkgs.ffmpeg-headless
+              pkgs.quickjs
               pkgs.bubblewrap
             ];
             shellHook = ''
