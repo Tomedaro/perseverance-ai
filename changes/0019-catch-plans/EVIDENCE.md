@@ -17,8 +17,12 @@ Fourteen thoughts in a scratch vault, about 7 seconds each. All were sorted as i
 
 One run of one sample; it shows no error rate.
 
+## Live, 2026-12-26
+
+- The user tried the cards and asked for them to be installed: "The plan cards work great."
+- `~/NixOS` takes this version, and the service also watches `Catch/marks`, so a request from the phone does not wait for the timer. The system builds and all its checks pass; the user's rebuild is pending.
+
 ## Not yet observed
 
-- Live use on either device.
-- The installed service watches only `Catch/thoughts`. On installation it must also watch `Catch/marks`; otherwise a request from the phone waits up to ten minutes for the timer.
+- A request from the phone answered by the installed service.
 - The phone shows the day and time of an added task, but no link to it.

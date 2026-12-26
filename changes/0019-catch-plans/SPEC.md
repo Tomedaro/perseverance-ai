@@ -1,6 +1,6 @@
 # Change 0019 — A caught plan can become a task
 
-Status: approved by the user on 2026-12-26. Built; live acceptance pending, see [evidence](EVIDENCE.md).
+Status: approved by the user on 2026-12-26, accepted the same day; see [evidence](EVIDENCE.md).
 
 ## Why
 

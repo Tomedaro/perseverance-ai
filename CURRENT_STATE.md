@@ -90,7 +90,8 @@ There were no planning sessions after 2026-11-29. From 2026-12-05 to 2026-12-14,
 - [Change 0015](changes/0015-listen-row/EVIDENCE.md): a Listen row in the home panel plays one user-approved local recording for the moment the user presses. No automatic speech, model or stored history; the recordings and their catalogue stay outside the repository. Offline gate and headless panel check passed; deployed 2026-12-25 on a two-week trial.
 - [Change 0016](changes/0016-panel-preview/EVIDENCE.md): `dev/preview.sh` opens the home panel from the checkout beside the installed one, so a change can be tried before it is committed, pushed or deployed. Accepted live.
 - [Change 0018](changes/0018-catch/EVIDENCE.md): thoughts caught on the phone or in the panel, each with one short answer through the user's ChatGPT subscription (ADR 0014). Accepted on both devices 2026-12-26; one-week trial from the first rebuild.
-- [Change 0019](changes/0019-catch-plans/EVIDENCE.md): a caught thought that is a plan gets a card with its day and time; ADD TO PLAN creates one TaskNotes task, on the laptop or by request from the phone. Built 2026-12-26; not installed, live acceptance pending.
+- [Change 0019](changes/0019-catch-plans/EVIDENCE.md): a caught thought that is a plan gets a card with its day and time; ADD TO PLAN creates one TaskNotes task, on the laptop or by request from the phone. Accepted live the same day; in `~/NixOS`, awaiting the user's rebuild.
+- [Change 0020](changes/0020-plan-view/SPEC.md), draft: planning inside the home panel instead of a terminal conversation.
 - [Change 0017](changes/0017-tasknotes-rc7/EVIDENCE.md): the reader accepts the task format of TaskNotes 5.2 (rc.7), to which the vault updated itself on 2026-12-25. Not deployed: the installed panel cannot read the plan until it is.
 
 Phase 3 (deterministic Outcome projection of planned versus done) follows. Model-generated or drift-triggered prompts are not built.
