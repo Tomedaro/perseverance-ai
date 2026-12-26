@@ -13,8 +13,13 @@
 - **Panel:** `dev/panel-check.sh` drives the CAUGHT section by keyboard, with the real engine on a scratch vault.
 - **Phone page:** driven in Chromium at phone size, with Tasker's functions connected to a real shell and folder: list, open, back, read and delete.
 
+## Live, 2026-12-26
+
+- The user tried the panel in the preview and the page in Tasker: "It works great, the back gesture too."
+- In a transient systemd unit, two files moved into a scratch folder were both answered, about 14 seconds after the last one arrived.
+- The user noted that "Go to the Chinese church tomorrow" was answered as a thought, not offered as a plan: [change 0019](../0019-catch-plans/SPEC.md).
+
 ## Not yet observed
 
-- The thoughts page inside Tasker, including the back gesture.
-- The installed service: it needs a push and a rebuild.
+- The installed service on the running system: built and checked in `~/NixOS`, awaiting the user's rebuild.
 - Airplane mode, and the one-week trial.
