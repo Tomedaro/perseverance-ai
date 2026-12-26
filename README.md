@@ -64,7 +64,7 @@ nix run ~/perseverance-ai
 
 To plan a day, press **Super+I**, then `p`; see [Change 0020](changes/0020-plan-view/SPEC.md). The conversation remains for the goals note: run `perseverance-open`. You pick a model first — ChatGPT/Codex models (your ChatGPT login) or Claude Opus/Sonnet/Haiku (your Claude subscription through Claude Code; sign in once with `nix run ~/perseverance-ai -- --login-claude`). Enter keeps the last one; `/model` switches at any time. If a model is out of usage or not signed in, you are offered another one and your message is resent; nothing is changed meanwhile. The model only proposes; you accept the goals note and choose which tasks to create in TaskNotes. Options: `--mode intake|morning|evening|chat`, `--model codex:<slug>|claude:<opus|sonnet|haiku>` (skips the picker), `--no-activitywatch`. See [ADR 0010](docs/adr/0010-planning-assistance-before-outcome.md) and [Change 0007](changes/0007-planning-v0/SPEC.md).
 
-Reminders: at 09:00 and 19:00 a notification offers "Plan now" (it opens this conversation). It is skipped when you already planned that morning, checked in that evening, or kept the day in the Plan view. Configured in `~/NixOS` (`modules/services/perseverance`); see [Change 0008](changes/0008-planning-reminders/SPEC.md).
+Reminders: at 09:00 and 19:00 a notification offers "Plan now" (the morning one opens the Plan view, the evening one this conversation). It is skipped when you already planned that morning, checked in that evening, or kept the day in the Plan view. Configured in `~/NixOS` (`modules/services/perseverance`); see [Change 0008](changes/0008-planning-reminders/SPEC.md).
 
 ## Implementation references
 

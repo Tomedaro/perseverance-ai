@@ -14,8 +14,12 @@ All 12 open tasks were moved to one day with a time and a length. The reader rep
 
 Three drafts for a scratch day, about 8 seconds each: a plain one, "I slept badly, and I only have two hours in total" (one 15-minute suggestion beside a 90-minute appointment), and a request in French (three suggestions, answered in French). All suggestions fit. One small sample; it says nothing about whether the plans help.
 
+## Live, 2026-12-26
+
+The user tried the view in the preview: "It works, looks beautiful!" He asked for it to be installed. The two-week trial starts with his rebuild.
+
 ## Not yet observed
 
-- Live use.
+- The installed view, and the morning reminder opening it.
 - Time blocks in tomorrow's daily note are not shown: the reader covers today's and yesterday's.
-- The morning reminder still opens the terminal planner until `~/NixOS` passes `plan` to `perseverance-panel-toggle`.
+- The evening reminder still opens the terminal planner, because the evening close is not part of this change.
