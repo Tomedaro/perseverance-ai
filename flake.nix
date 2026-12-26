@@ -64,9 +64,20 @@
             '';
           };
           catch = mkCatch ./python;
+          # Day engine (change 0020): reads, drafts and keeps a day for the panel's Plan view.
+          mkDay = python: pkgs.writeShellApplication {
+            name = "perseverance-day";
+            runtimeInputs = [ (pkgs.python3.withPackages (ps: [ ps.tzdata ])) mtn pkgs.codex pkgs.bubblewrap ];
+            text = ''
+              export PYTHONPATH=${python} PYTHONDONTWRITEBYTECODE=1 PYTHONTZPATH=""
+              exec python3 -m ai_system.day "$@"
+            '';
+          };
+          day = mkDay ./python;
           # Resident Quickshell home panel (change 0014, Amber Cathode). The plan command comes
-          # from the environment (PERSEVERANCE_PLAN_CMD). `perseverance-panel-toggle [MONITOR WORKSPACE]`
-          # shows or hides it; with arguments it opens on that monitor and hides when that workspace is left.
+          # from the environment (PERSEVERANCE_PLAN_CMD). `perseverance-panel-toggle [MONITOR WORKSPACE [plan]]`
+          # shows or hides it; with a workspace it opens on that monitor and hides when that workspace is left;
+          # `plan` always opens it, at the Plan view.
           panel = pkgs.stdenvNoCC.mkDerivation {
             pname = "perseverance-panel";
             version = "0";
@@ -80,11 +91,15 @@
               export PERSEVERANCE_HOME_CMD=${home}/bin/perseverance-home
               export PERSEVERANCE_LISTEN_CMD=${listen}/bin/perseverance-listen
               export PERSEVERANCE_CATCH_CMD=${catch}/bin/perseverance-catch
+              export PERSEVERANCE_DAY_CMD=${day}/bin/perseverance-day
               export PERSEVERANCE_VT323=${pkgs.vt323}/share/fonts/truetype/VT323-Regular.ttf
               exec ${pkgs.quickshell}/bin/quickshell -p $config "\$@"
               EOF
               cat > $out/bin/perseverance-panel-toggle <<EOF
               #!${pkgs.runtimeShell}
+              if [ "\$#" -eq 3 ] && [ "\$3" = plan ]; then
+                exec ${pkgs.quickshell}/bin/quickshell ipc -p $config call perseverance planOn "\$1" "\$2"
+              fi
               if [ \$# -eq 2 ]; then
                 exec ${pkgs.quickshell}/bin/quickshell ipc -p $config call perseverance toggleOn "\$1" "\$2"
               fi
@@ -103,11 +118,12 @@
               export PERSEVERANCE_HOME_CMD=${mkHome "\\$PERSEVERANCE_CHECKOUT/python"}/bin/perseverance-home
               export PERSEVERANCE_LISTEN_CMD=${mkListen "$PERSEVERANCE_CHECKOUT/python"}/bin/perseverance-listen
               export PERSEVERANCE_CATCH_CMD=${mkCatch "$PERSEVERANCE_CHECKOUT/python"}/bin/perseverance-catch
+              export PERSEVERANCE_DAY_CMD=${mkDay "$PERSEVERANCE_CHECKOUT/python"}/bin/perseverance-day
               export PERSEVERANCE_VT323=${pkgs.vt323}/share/fonts/truetype/VT323-Regular.ttf
               exec "$@"
             '';
           };
-        in { inherit mtn plan home listen catch panel preview-env; default = plan; });
+        in { inherit mtn plan home listen catch day panel preview-env; default = plan; });
       devShells = nixpkgs.lib.genAttrs systems (system:
         let
           pkgs = import nixpkgs { inherit system; };

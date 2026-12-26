@@ -2,7 +2,7 @@
 set -euo pipefail
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
-  exec nix shell nixpkgs#sway nixpkgs#grim nixpkgs#quickshell nixpkgs#wtype nixpkgs#wlrctl -c bash "$0" "$@"
+  exec nix shell nixpkgs#sway nixpkgs#grim nixpkgs#quickshell nixpkgs#wtype nixpkgs#wlrctl nixpkgs#bubblewrap -c bash "$0" "$@"
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=$(mkdir -p "${1:?usage: panel-check.sh OUTPUT_DIR}" && cd "$1" && pwd)
@@ -49,21 +49,21 @@ done
 quickshell ipc -p "$root/quickshell/home" call perseverance toggle
 sleep 1
 grim "$out/hover-full.png"
-grim -g '1250,300 150x50' "$out/hover-before.png"
+grim -g '1250,563 150x50' "$out/hover-before.png"
 # Rest the pointer on the first loose end's LET GO. Virtual-pointer motion can arrive late in the
 # headless compositor, so nudge it until the row reacts (at most ten tries), then require stability.
 wlrctl pointer move -5000 -5000
-wlrctl pointer move 1360 320
+wlrctl pointer move 1360 583
 hovered=0
 for ((i=0;i<10;i++)); do
   sleep .4
-  grim -g '1250,300 150x50' "$out/hover-1.png"
+  grim -g '1250,563 150x50' "$out/hover-1.png"
   if ! cmp -s "$out/hover-before.png" "$out/hover-1.png"; then hovered=1; break; fi
   wlrctl pointer move $(( i % 2 ? -1 : 1 )) 0
 done
 grim -c "$out/hover-after.png"
 if (( ! hovered )); then echo 'FAIL: hover buttons did not appear'; exit 1; fi
-for n in 2 3; do sleep .3; grim -g '1250,300 150x50' "$out/hover-$n.png"; done
+for n in 2 3; do sleep .3; grim -g '1250,563 150x50' "$out/hover-$n.png"; done
 cmp "$out/hover-1.png" "$out/hover-2.png"
 cmp "$out/hover-2.png" "$out/hover-3.png"
 wlrctl pointer move -5000 -5000
@@ -111,7 +111,7 @@ for ((i=0;i<100;i++)); do
   sleep .1
 done
 press() { echo "$1 $listen_y" >&"$clicks"; sleep 1.5; }
-listen_y=225 starting=611 coming=708 stuck=882
+listen_y=522 starting=611 coming=708 stuck=882
 quickshell ipc -p "$root/quickshell/home" call perseverance toggle
 sleep 1.5
 grim "$out/listen.png"
@@ -153,7 +153,7 @@ done
 quickshell ipc -p "$root/quickshell/home" call perseverance toggle
 sleep 1.5
 grim "$out/catch.png"
-wtype -k F13 -s 300 -k Down -s 300 -k Return -s 1200  # the second thought is the first with an answer: open it
+wtype -k F13 -s 300 -k Down -k Down -k Down -s 300 -k Return -s 1200  # after today's two: the first thought with an answer
 grim "$out/catch-open.png"
 wtype -k F13 -s 300 -k Return -s 1200                 # and fold it away
 wtype -k F13 -s 300 -k Down -s 200 -k c -s 300 'Why is glass clear? cgl' -s 300 -k Escape -s 300 -k c -s 300 -k Return -s 1500
@@ -164,11 +164,11 @@ quickshell ipc -p "$root/quickshell/home" call perseverance toggle
 sleep .5
 quickshell ipc -p "$root/quickshell/home" call perseverance toggle
 sleep 1.5
-wtype -k F13 -s 300 -k Down -k Down -k Down -s 300 -k Return -s 1200
+wtype -k F13 -s 300 -k Down -k Down -k Down -k Down -k Down -s 300 -k Return -s 1200
 grim "$out/plan-open.png"
 wtype -k F13 -s 300 -k Right -s 200 -k t -s 500
 grim "$out/plan-picked.png"
-echo "905 561" >&"$clicks"; sleep .5
+echo "905 834" >&"$clicks"; sleep .5
 wtype -k F13 -s 300 '10:45' -s 300 -k Return -s 300
 grim "$out/plan-typed.png"
 wtype -k F13 -s 300 -k a -s 1500
@@ -178,5 +178,48 @@ printf 'read 00000001-0000-4000-8000-000000000000\nadd\nread %s\nplan %s %sT1045
 if ! diff -u "$tmp/expected-catch" "$CATCH_LOG"; then echo 'FAIL: catch calls mismatch'; exit 1; fi
 if ! grep -rqF '"text": "Why is glass clear? cgl"' "$CATCH_VAULT/Perseverance/Catch/thoughts"; then echo 'FAIL: typed thought not saved'; exit 1; fi
 if ! grep -qF "scheduled: \"${day}T10:45\"" "$CATCH_VAULT/TaskNotes/Tasks/Go to the Chinese church.md"; then echo 'FAIL: planned task not created'; exit 1; fi
-if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk,listen,catch}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
-echo "PASS: six states, keyboard actions, stable hover, listen row, caught section and plan card ($out)"
+kill "$qs_pid"; wait "$qs_pid" 2>/dev/null || true; qs_pid=
+
+# Plan view (change 0020): the real day engine on a scratch vault, with a scripted model.
+mtn=$(nix build --no-link --print-out-paths "$root#mtn" 2>/dev/null)
+export PATH="$mtn/bin:$PATH" PERSEVERANCE_DAY_CMD="$root/tests/panel/fake-day" DAY_LOG="$out/day-argv.log" DAY_VAULT="$tmp/day-vault" FAKE_STATE=today
+: > "$DAY_LOG"
+python3 "$root/tests/panel/day-vault.py" "$DAY_VAULT"
+notes() { (cd "$DAY_VAULT" && find Tasks Perseverance -type f -exec sha256sum {} + | sort); }
+notes >"$tmp/notes-before"
+plan_view() {  # a fresh panel, with the Plan view open and drafted
+  quickshell -p "$root/quickshell/home" >"$out/$1.log" 2>&1 & qs_pid=$!
+  for ((i=0;i<100;i++)); do
+    if quickshell ipc -p "$root/quickshell/home" show >"$tmp/ipc.log" 2>&1 && grep -q 'target perseverance' "$tmp/ipc.log"; then break; fi
+    sleep .1
+  done
+  # The home view comes first: its clock decides between today and tomorrow.
+  quickshell ipc -p "$root/quickshell/home" call perseverance toggle; sleep 1.5
+  quickshell ipc -p "$root/quickshell/home" call perseverance planOn HEADLESS-1 5
+  sleep 5
+}
+plan_view day
+grim "$out/day-draft.png"
+notes | cmp - "$tmp/notes-before"
+wtype -k F13 -s 300 -k Down -s 200 -k Right -s 400
+grim "$out/day-moved.png"
+echo "1090 377 1187 377" >&"$clicks"; sleep 1.5                    # drag the second flag to 19:00
+grim "$out/day-dragged.png"
+wtype -k F13 -s 300 -k w -s 200 'only the evening' -s 200 -k Return -s 2500 -k Escape -s 200 '+' -s 500
+grim "$out/day-adding.png"
+notes | cmp - "$tmp/notes-before"
+wtype -k F13 -s 300 '+' -s 300 -k k -s 2500
+grim "$out/day-kept.png"
+printf '["draft", ""]\n["draft", "only the evening"]\n["keep", "10:30 Go to the Chinese church", "18:30 Describe your weekend aloud"]\n' >"$tmp/expected-day"
+if ! diff -u "$tmp/expected-day" "$DAY_LOG"; then echo 'FAIL: day calls mismatch'; exit 1; fi
+if ! grep -qF 'planned: "2026-12-15T18:30"' "$DAY_VAULT/Tasks/Describe your weekend aloud.md"; then echo 'FAIL: the day was not kept'; exit 1; fi
+if [[ $(notes | comm -13 "$tmp/notes-before" - | wc -l) != 1 ]]; then echo 'FAIL: more than one note changed'; exit 1; fi
+kill "$qs_pid"; wait "$qs_pid" 2>/dev/null || true; qs_pid=
+"$PERSEVERANCE_DAY_CMD" undo >/dev/null
+notes | cmp - "$tmp/notes-before"
+export FAKE_OFFLINE=1
+plan_view day-offline
+grim "$out/day-offline.png"
+kill "$qs_pid"; wait "$qs_pid" 2>/dev/null || true; qs_pid=
+if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk,listen,catch,day,day-offline}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
+echo "PASS: six states, keyboard actions, stable hover, listen row, caught section, plan card and Plan view ($out)"

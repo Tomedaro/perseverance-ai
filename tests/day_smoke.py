@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Planning a day (change 0020): the real reader, scratch vaults and a scripted model."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import tempfile
+import unittest
+import uuid
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from unittest import mock
+from zoneinfo import ZoneInfo
+
+from ai_system import catch, day, home
+from ai_system.planning import PlanningUnavailable
+from home_smoke import t
+from tasknotes_reader_smoke import NOW, digest, empty_vault
+
+UTC = ZoneInfo("UTC")
+TODAY = date(2026, 11, 28)
+FIELDS = {"scheduled": "planned", "timeEstimate": "estimate", "dateModified": "modified"}
+GOALS = "# Goals\n## French\n## Finish the thesis\n"
+
+
+def suggestion(ref="", at="17:00", minutes=30, *, title="", project="", why="It is short."):
+    return {"ref": ref, "title": title, "project": project, "at": at, "minutes": minutes, "why": why}
+
+
+class Model:
+    def __init__(self, reply):
+        self.reply, self.asked = reply, []
+
+    def propose(self, prompt):
+        self.asked.append(prompt)
+        if isinstance(self.reply, BaseException):
+            raise self.reply
+        return self.reply
+
+
+class Day(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name)
+        self.vault = empty_vault(self.tmp / "vault")
+        settings = self.vault / ".obsidian/plugins/tasknotes/data.json"
+        settings.write_text(json.dumps({**json.loads(settings.read_text()), "fieldMapping": FIELDS}))
+        (self.vault / "Perseverance").mkdir()
+        (self.vault / "Perseverance/Goals.md").write_text(GOALS)
+        self.now = datetime.fromtimestamp(NOW, UTC)  # Saturday 28 November, 12:15
+        self.state, self.home = day.State(self.tmp / "state/day"), self.tmp / "state/home"
+        self.errors = io.StringIO()
+        redirect = contextlib.redirect_stderr(self.errors)
+        redirect.__enter__()
+        self.addCleanup(redirect.__exit__, None, None, None)
+
+    def view(self, tomorrow=False, now=None):
+        now = now or self.now
+        return day.view(self.vault, now=now, day=now.date() + timedelta(days=tomorrow), state=self.state, home_dir=self.home)
+
+    def keep(self, plan, **more):
+        return day.keep(self.vault, {**plan, **more}, self.state, now=self.now)
+
+    def text(self, name):
+        return (self.vault / f"Tasks/{name}.md").read_text()
+
+    def thought(self, title="Go to the church", wanted="2026-11-28", time="", **plan):
+        id, root = str(uuid.uuid4()), self.vault / catch.FOLDER
+        for name in ("thoughts", "answers", "marks"):
+            (root / name).mkdir(parents=True, exist_ok=True)
+        (root / f"thoughts/{id}.json").write_text(json.dumps({"schema_version": "catch_thought.v1", "id": id, "text": "SPOKEN",
+                                                              "private": False, "created_at": "2026-11-27T10:00:00+00:00"}))
+        (root / f"answers/{id}.json").write_text(json.dumps({"lead": "x", "why": "y", "plan": {
+            "sure": True, "title": title, "day": wanted, "time": time, **plan}}))
+        return id
+
+    # Reading
+
+    def test_the_day_its_loose_ends_and_the_goals_that_need_a_project(self):
+        t(self.vault, "church", scheduled="2026-11-28T14:00", estimate=90)
+        t(self.vault, "someday today", scheduled="2026-11-28")
+        t(self.vault, "over", scheduled="2026-11-28T08:00", status="done", completed="2026-11-28")
+        t(self.vault, "daily", scheduled="2026-11-20", extra="recurrence: 'FREQ=DAILY'\n")
+        t(self.vault, "letter", scheduled="2026-11-26", projects=("Thesis",))
+        t(self.vault, "speak", projects=("French",), estimate=5)
+        t(self.vault, "spoke", status="done", completed="2026-11-20", projects=("French",))
+        t(self.vault, "monday", scheduled="2026-11-30")
+        self.thought()
+        self.thought("Another day", "2026-11-30")
+        plan = self.view()
+        self.assertEqual({(i["title"], i["at"], i["dur"], i["fixed"]) for i in plan["items"]},
+                         {("church", "14:00", 90, False), ("someday today", "", None, False), ("daily", "", None, True)})
+        self.assertEqual([(r["title"], r["since"], r["dur"]) for r in plan["loose"]], [("letter", "THU 26 NOV", None), ("speak", "", 5)])
+        self.assertEqual([c["title"] for c in plan["caught"]], ["Go to the church"])
+        self.assertEqual([(g["name"], g["projects"], g["days"], g["ask"]) for g in plan["goals"]],
+                         [("French", ["French"], 8, False), ("Finish the thesis", [], None, True)])
+        home.save_link(self.home, "Finish the thesis", "Thesis")
+        self.assertEqual([(g["projects"], g["ask"]) for g in self.view()["goals"]], [(["French"], False), (["Thesis"], False)])
+        home.save_link(self.home, "Finish the thesis", "")
+        self.assertEqual([(g["projects"], g["ask"]) for g in self.view()["goals"]], [(["French"], False), ([], False)])
+
+    def test_tomorrow_offers_what_is_left_of_today(self):
+        t(self.vault, "church", scheduled="2026-11-29T10:30")
+        t(self.vault, "today", scheduled="2026-11-28T09:00")
+        t(self.vault, "daily", scheduled="2026-11-20", extra="recurrence: 'FREQ=DAILY'\n")
+        plan = self.view(tomorrow=True)
+        self.assertEqual((plan["day"], plan["tomorrow"]), ("2026-11-29", True))
+        self.assertEqual({i["title"] for i in plan["items"]}, {"church", "daily"})
+        self.assertEqual([r["title"] for r in plan["loose"]], ["today"])
+
+    def test_an_incomplete_read_is_not_planned(self):
+        (self.vault / "Tasks/broken.md").write_text("---\ntitle: [broken\n---\n")
+        with self.assertRaisesRegex(day.DayError, "full plan"):
+            self.view()
+
+    # Drafting
+
+    def draft(self, *suggestions, **more):
+        plan = {**self.view(more.pop("tomorrow", False)), **more}
+        model = Model({"say": "Two things.", "suggestions": list(suggestions)})
+        return day.draft(self.vault, plan, model, self.state), model.asked[0]
+
+    def test_a_draft_holds_only_what_fits(self):
+        t(self.vault, "church", scheduled="2026-11-28T14:00", estimate=90)
+        t(self.vault, "speak", projects=("French",), estimate=5, modified="2026-11-22T10:00:00Z")
+        t(self.vault, "photos")
+        self.thought()
+        good, prompt = self.draft(suggestion("L1", "17:00", 5), suggestion("C1", "16:00"),
+                                  suggestion("", "18:00", 20, title="Read: one / page", project="French"))
+        self.assertEqual([(s["title"], s["at"], s["dur"], s["project"], s["id"].split(":")[0]) for s in good["suggestions"]],
+                         [("Go to the church", "16:00", 30, None, "caught"), ("speak", "17:00", 5, "French", "task"),
+                          ("Read one page", "18:00", 20, "French", "new")])
+        self.assertEqual(good["say"], "Two things.")
+        for needed in ("Saturday 28 November 2026 (today)", "12:15 now", "12:15 to 22:45", "- 14:00 | church | 90 min",
+                       "L1 | speak | project: French | 5 min", "C1 | Go to the church", "## French", "not said"):
+            self.assertIn(needed, prompt)
+        self.assertNotIn("SPOKEN", prompt)
+        bad = [suggestion("L1", "09:00"), suggestion("L1", "14:30"), suggestion("L1", "13:45"), suggestion("L9"), suggestion("L1", "25:00"),
+               suggestion("L1", minutes=0), suggestion("L1", minutes=500), suggestion("", title="photos"), suggestion("", title="Church"),
+               suggestion(), "text", {"ref": "L1"}, suggestion("L1", "23:15")]
+        for item in bad:
+            result, _ = self.draft(item)
+            self.assertEqual((result["suggestions"], result["say"]), ([], "Nothing I thought of fits this day. That’s fine."), item)
+        result, _ = self.draft(suggestion("L1", "17:00"), suggestion("L1", "18:00"), suggestion("L2", "17:15"))
+        self.assertEqual(([s["at"] for s in result["suggestions"]], result["say"]), (["17:00"], "This is what fits."))
+        result, _ = self.draft(suggestion("L1", "17:00", 60), suggestion("L2", "19:00", 30), have=120)
+        self.assertEqual([s["title"] for s in result["suggestions"]], ["photos"])  # 90 of the 120 minutes are taken
+        self.assertEqual(self.view()["loose"][0]["title"], "speak")
+
+    def test_a_sentence_changes_the_draft_and_only_the_draft(self):
+        t(self.vault, "church", scheduled="2026-11-28T14:00")
+        t(self.vault, "speak", modified="2026-11-22T10:00:00Z")
+        t(self.vault, "photos")
+        first, _ = self.draft(suggestion("L1", "17:00"), suggestion("", "18:00", title="Read a page"))
+        plan = self.view()
+        plan["items"] += first["suggestions"]
+        photos = next(r for r in plan["loose"] if r["title"] == "photos")
+        model = Model({"say": "Later then.", "suggestions": [suggestion("S2", "20:00"), suggestion("S1", "19:00")]})
+        plan |= {"words": "only the evening", "left_out": [photos["id"]], "left_out_titles": ["photos"]}
+        second = day.draft(self.vault, plan, model, self.state)
+        self.assertEqual([(s["id"], s["at"]) for s in second["suggestions"]], [(s["id"], a) for s, a in zip(first["suggestions"], ("19:00", "20:00"))])
+        prompt = model.asked[0]
+        self.assertIn("They tell you\nonly the evening", prompt)
+        self.assertIn("left these out just now\n- photos", prompt)
+        self.assertIn("## Loose ends and caught plans\n(none)", prompt)
+
+    def test_no_model_no_suggestions_and_a_daily_limit(self):
+        plan, before = self.view(), digest(self.vault)
+        for code, told in (("model_network_error", "No connection"), ("model_usage_limit", "limit"), ("model_failed", "try again")):
+            with self.assertRaisesRegex(day.DayError, told):
+                day.draft(self.vault, plan, Model(PlanningUnavailable(code)), self.state)
+        with self.assertRaisesRegex(day.DayError, "try again"):
+            day.draft(self.vault, plan, Model({"say": 1}), self.state)
+        with mock.patch.object(day, "DAILY_CALLS", 4), self.assertRaisesRegex(day.DayError, "limit"):
+            day.draft(self.vault, plan, Model({}), self.state)
+        self.assertEqual(digest(self.vault), before)
+
+    # Keeping
+
+    def kept(self):
+        """A day with one of each: moved, unchanged, given a length, sent back, new and caught."""
+        for name, more in {"church": {"scheduled": "2026-11-28T14:00", "estimate": 90}, "same": {"scheduled": "2026-11-28T15:30:00Z"},
+                           "off": {"scheduled": "2026-11-28"}, "speak": {"projects": ("French",)}}.items():
+            t(self.vault, name, extra="aliases: [x]\n# a comment: kept\n", **more)
+        (self.vault / "Tasks/church.md").open("a").write("\nBody --- planned: no\r\n---\nmore")
+        id, plan = self.thought(), self.view()
+        rows = {r["title"]: r for r in plan["items"] + plan["loose"]}
+        rows["church"]["at"], rows["speak"] = "16:15", {**rows["speak"], "at": "17:00", "dur": 5}
+        items = [rows["church"], rows["same"], rows["speak"], {"id": "new:Read a page", "title": "Read a page", "at": "18:00", "dur": 20,
+                                                               "project": "French"},
+                 {**plan["caught"][0], "at": "19:00", "dur": 45}]
+        return id, {**plan, "items": items, "removed": [rows["off"]]}
+
+    def test_keeping_changes_only_the_day_the_time_and_the_length(self):
+        id, plan = self.kept()
+        before = {name: self.text(name) for name in ("church", "same", "off", "speak")}
+        self.assertEqual(self.keep(plan), {"ok": True, "changed": 5, "failed": []})
+        stamp = "modified: '2026-11-28T12:15:00.000+00:00'"
+        old = "modified: '2026-11-20T10:00:00Z'"
+        self.assertEqual(self.text("church"), before["church"].replace("'2026-11-28T14:00'", "'2026-11-28T16:15'").replace(old, stamp))
+        self.assertEqual(self.text("same"), before["same"])
+        self.assertEqual(self.text("off"), before["off"].replace("planned: '2026-11-28'\n", "").replace(old, stamp))
+        self.assertEqual(self.text("speak"), before["speak"].replace(old, stamp).replace(
+            "# a comment: kept\n", '# a comment: kept\nplanned: "2026-11-28T17:00"\nestimate: 5\n'))
+        self.assertIn('scheduled: "2026-11-28T18:00"\ntimeEstimate: 20\nprojects:\n  - "French"', self.text("Read a page"))
+        self.assertIn('scheduled: "2026-11-28T19:00"', self.text("Go to the church"))
+        self.assertIn("estimate: 45", self.text("Go to the church"))
+        self.assertEqual(self.state.kept(), ["2026-11-28"])
+        self.assertTrue(self.view()["kept"])
+        self.assertEqual(catch.Store(self.vault).record(id)["state"], "added")
+
+    def test_undo_puts_everything_back(self):
+        id, plan = self.kept()
+        before = digest(self.vault)
+        self.keep(plan)
+        self.assertEqual(day.undo(self.vault, self.state), {"ok": True, "failed": []})
+        (self.vault / catch.FOLDER / "plans").rmdir()
+        self.assertEqual(digest(self.vault), before)
+        self.assertEqual((self.state.kept(), self.view()["caught"][0]["id"]), ([], "caught:" + id))
+        with self.assertRaisesRegex(day.DayError, "Nothing to undo"):
+            day.undo(self.vault, self.state)
+
+    def test_undo_leaves_what_was_edited_since(self):
+        _, plan = self.kept()
+        self.keep(plan)
+        (self.vault / "Tasks/church.md").write_text(self.text("church") + "new line")
+        (self.vault / "Tasks/Read a page.md").write_text(self.text("Read a page") + "started")
+        result = day.undo(self.vault, self.state)
+        self.assertEqual(len(result["failed"]), 2)
+        self.assertTrue(self.text("church").endswith("new line") and self.text("Read a page").endswith("started"))
+        self.assertNotIn("planned", self.text("speak"))
+
+    def test_a_crash_between_two_tasks_can_be_undone(self):
+        _, plan = self.kept()
+        before, real, calls = digest(self.vault), day._replace, []
+
+        def crash(*args):
+            calls.append(args)
+            if len(calls) == 2:
+                raise KeyboardInterrupt
+            real(*args)
+        with mock.patch.object(day, "_replace", crash), self.assertRaises(KeyboardInterrupt):
+            self.keep(plan)
+        self.assertNotEqual(digest(self.vault), before)
+        self.assertEqual(day.undo(self.vault, self.state)["failed"], [])
+        self.assertEqual(digest(self.vault), before)
+
+    def test_a_changed_note_a_taken_title_and_a_lost_thought_are_reported(self):
+        id, plan = self.kept()
+        (self.vault / "Tasks/church.md").write_text(self.text("church") + "typed meanwhile")
+        (self.vault / "Tasks/Read a page.md").write_text("mine")
+        catch.Store(self.vault).mark(id, "deleted")
+        result = self.keep(plan)
+        self.assertEqual((result["changed"], len(result["failed"])), (2, 3), result)
+        self.assertIn("planned: '2026-11-28T14:00'", self.text("church"))
+        self.assertEqual(self.text("Read a page"), "mine")
+
+    def test_repeating_tasks_and_past_days_are_not_touched(self):
+        t(self.vault, "daily", scheduled="2026-11-20", extra="recurrence: 'FREQ=DAILY'\n")
+        plan, before = self.view(), digest(self.vault)
+        plan["items"][0]["at"] = "15:00"
+        self.assertEqual(self.keep(plan)["changed"], 0)
+        with self.assertRaisesRegex(day.DayError, "over"):
+            self.keep(plan, day="2026-11-27")
+        for id in ("note:Daily/x.md", "../x"):
+            with self.assertRaises(day.DayError):
+                self.keep(plan, items=[{"id": id, "title": "x", "at": "15:00"}])
+        self.assertEqual(self.keep(plan, items=[{"id": "task:../../x.md", "title": "x", "at": "", "rev": ""}])["changed"], 0)
+        self.assertEqual(digest(self.vault), before)
+
+    def test_a_field_under_another_name_is_refused(self):
+        settings = self.vault / ".obsidian/plugins/tasknotes/data.json"
+        settings.write_text(json.dumps({**json.loads(settings.read_text()), "fieldMapping": {}}))
+        t(self.vault, "church", scheduled="2026-11-28T14:00")
+        plan, before = self.view(), digest(self.vault)
+        plan["items"][0]["at"] = "15:00"
+        self.assertEqual(self.keep(plan)["changed"], 0)
+        self.assertEqual(digest(self.vault), before)
+
+    def test_edits_keep_every_other_byte_or_refuse(self):
+        edit = lambda text, value='"2026-12-27T10:30"': day.edit_note(text, {"scheduled": value})
+        for old, new in (('scheduled: 2026-12-01\n', 'scheduled: "2026-12-27T10:30"\n'), ("scheduled: '2026-12-01'\r\n", "scheduled: '2026-12-27T10:30'\r\n"),
+                         ("scheduled:\n", 'scheduled: "2026-12-27T10:30"\n')):
+            nl = "\r\n" if "\r" in old else "\n"
+            head, tail = f"---{nl}title: Ж{nl}", f"tags:{nl}  - task{nl}---{nl}scheduled: body\n\u2028end"
+            self.assertEqual(edit(head + old + tail), head + new + tail)
+        self.assertEqual(edit("---\ntitle: x\ntags:\n- task\n---"), '---\ntitle: x\ntags:\n- task\nscheduled: "2026-12-27T10:30"\n---')
+        self.assertEqual(edit("---\nscheduled: 2026-12-01\n---\n", None), "---\n---\n")
+        self.assertEqual(edit("---\nother.scheduled: 1\n---\n", None), "---\nother.scheduled: 1\n---\n")
+        for odd in ("no frontmatter", "---\nscheduled: x\n", "---\nscheduled: a\nscheduled: b\n---\n", "---\nscheduled: >\n  2026\n---\n",
+                    "---\nscheduled: 2026-12-01 # mine\n---\n", "---\nscheduled:\n  - a\n---\n", "---\nscheduled:\n- a\n---\n",
+                    "---\nscheduled: [a]\n---\n", '---\nscheduled: "a\\"b"\n---\n', "---\nscheduled: &x 1\n---\n"):
+            with self.assertRaises(ValueError, msg=odd):
+                edit(odd)
+
+    def test_commands(self):
+        t(self.vault, "church", scheduled=datetime.now(UTC).date().isoformat())
+
+        def run(*args, text=""):
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, XDG_STATE_HOME=str(self.tmp / "xdg")), mock.patch("sys.stdin", io.StringIO(text)), \
+                    contextlib.redirect_stdout(out):
+                code = day.main(["--vault", str(self.vault), "--timezone", "UTC", *args])
+            result = json.loads(out.getvalue())
+            self.assertEqual(code == 0, result["ok"])
+            return result
+        plan = run("view")
+        self.assertEqual([i["title"] for i in plan["items"]], ["church"])
+        self.assertEqual(run("undo"), {"ok": False, "error": "Nothing to undo."})
+        self.assertEqual(run("link", "Finish the thesis", "Thesis"), {"ok": True})
+        plan["items"][0]["at"] = "22:00"
+        self.assertEqual(run("keep", text=json.dumps(plan))["changed"], 1)
+        self.assertEqual(run("undo"), {"ok": True, "failed": []})
+        for broken in ("", "[]", '{"items": 1}', '{"items": [{}], "day": "2099-01-01"}'):
+            self.assertFalse(run("keep", text=broken)["ok"])
+        folder = self.tmp / "xdg/perseverance-ai/day"
+        self.assertEqual({oct(p.stat().st_mode & 0o777) for p in folder.iterdir()} | {oct(folder.stat().st_mode & 0o777)}, {"0o600", "0o700"})
+
+
+if __name__ == "__main__":
+    unittest.main()

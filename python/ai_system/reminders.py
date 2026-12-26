@@ -1,14 +1,16 @@
 """Fixed-time planning reminders: deterministic, no model call, nothing written to the vault.
 
-A reminder is shown only when it is still useful: the morning one before noon if
-no planning session has started today, the evening one from 18:00 if none has
-started since then. Clicking "Plan now" runs the given open command.
+A reminder is shown only when it is still useful: the morning one before noon if today is not
+planned yet, the evening one from 18:00 if nobody checked in since then and tomorrow is not
+planned yet. A day counts as planned when a planning conversation started, or when it was kept
+in the Plan view. Clicking "Plan now" runs the given open command.
 """
 from __future__ import annotations
 
+import json
 import shlex
 import subprocess
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 KINDS = {
@@ -29,12 +31,22 @@ def sessions_today(log_dir: Path, now: datetime) -> list[datetime]:
     return starts
 
 
+def kept_days(log_dir: Path) -> list[str]:
+    """Days kept in the Plan view (change 0020), whose private state sits beside the session logs."""
+    try:
+        kept = json.loads((log_dir.parent / "day/days.json").read_text(encoding="utf-8")).get("kept")
+    except (OSError, ValueError, AttributeError):
+        return []
+    return kept if isinstance(kept, list) else []
+
+
 def is_due(kind: str, now: datetime, log_dir: Path) -> bool:
-    started = sessions_today(log_dir, now)
+    started, kept = sessions_today(log_dir, now), kept_days(log_dir)
     if kind == "morning":
-        return now.hour < 12 and not started
+        return now.hour < 12 and not started and f"{now:%Y-%m-%d}" not in kept
     if kind == "evening":
-        return now.hour >= 18 and not any(start.hour >= 18 for start in started)
+        return now.hour >= 18 and not any(start.hour >= 18 for start in started) \
+            and f"{now + timedelta(days=1):%Y-%m-%d}" not in kept
     raise ValueError(f"unknown reminder {kind}")
 
 

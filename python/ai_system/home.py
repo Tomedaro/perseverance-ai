@@ -146,6 +146,29 @@ def _save_let_go(state_dir: Path, items: Mapping[str, str]) -> None:
     os.chmod(_let_go_file(folder), 0o600)
 
 
+# --- Which project a goal belongs to (private local state, change 0020) ----------
+
+def load_links(state_dir: Path) -> dict[str, str]:
+    """Goal heading -> project name; an empty name means the user said there is none."""
+    try:
+        data = json.loads((Path(state_dir) / "goal-links.json").read_text(encoding="utf-8")[:MAX_LET_GO_BYTES])
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
+
+
+def save_link(state_dir: Path, goal: str, project: str) -> None:
+    folder = Path(state_dir)
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    atomic_write_json(folder / "goal-links.json", {**load_links(folder), goal: project})
+    os.chmod(folder / "goal-links.json", 0o600)
+
+
+def goal_projects(name: str, links: Mapping[str, str]) -> set[str]:
+    """The projects whose tasks count for a goal: the one with its name, and the linked one."""
+    return {p.casefold() for p in (name, links.get(name, "")) if p}
+
+
 # --- Goals note ------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -197,11 +220,11 @@ def recency(last: date | None, today_date: date) -> tuple[str, int | None, str]:
     return level, days, f"{level} · {days} days"
 
 
-def _last_completion(tasks: list[Mapping[str, Any]], name: str, today_date: date) -> date | None:
-    """Latest completion of a task of this project: completedDate, or a completed recurring instance."""
-    wanted, latest = name.casefold(), None
+def _last_completion(tasks: list[Mapping[str, Any]], wanted: set[str], today_date: date) -> date | None:
+    """Latest completion of a task of these projects: completedDate, or a completed recurring instance."""
+    latest = None
     for task in tasks:
-        if wanted not in {p.casefold() for p in _projects(task)}:
+        if not wanted & {p.casefold() for p in _projects(task)}:
             continue
         days = [_day(task.get("completedDate"))]
         instances = task.get("complete_instances")
@@ -224,6 +247,14 @@ class Home:
     loose: dict[str, str]  # loose-end row ID -> dateModified, for let go
 
 
+def _block_minutes(block: Mapping[str, Any]) -> int | None:
+    times = [re.fullmatch(r"(\d\d):(\d\d)", str(block.get(key) or "")) for key in ("startTime", "endTime")]
+    if not all(times):
+        return None
+    start, end = (int(t[1]) * 60 + int(t[2]) for t in times)
+    return end - start if end > start else None
+
+
 def _today_rows(tasks: list[dict], snapshot: dict, zone: ZoneInfo, today_date: date,
                 current: set[str], startable: set[str]) -> list[dict[str, Any]]:
     rows: list[tuple[str, dict[str, Any]]] = []
@@ -236,7 +267,7 @@ def _today_rows(tasks: list[dict], snapshot: dict, zone: ZoneInfo, today_date: d
             continue
         rows.append((local[1] or "~", {
             "id": task_row_id(task), "time": local[1] or "—", "title": str(task["title"]),
-            "project": (_projects(task) or [None])[0],
+            "project": (_projects(task) or [None])[0], "estimate": _estimate(task),
             "status": "done" if task.get("completed") is True else "todo"}))
     for entry in snapshot.get("entries", []):
         task = by_id.get(str(entry.get("taskId") or ""))
@@ -248,7 +279,7 @@ def _today_rows(tasks: list[dict], snapshot: dict, zone: ZoneInfo, today_date: d
         time_of_day = None if entry.get("allDay") else local[1]
         rows.append((time_of_day or "~", {
             "id": task_row_id(task), "time": time_of_day or "—", "title": str(task["title"]),
-            "project": (_projects(task) or [None])[0],
+            "project": (_projects(task) or [None])[0], "estimate": _estimate(task),
             "status": "done" if entry.get("isCompleted") is True else "todo"}))
     for block in snapshot.get("timeblocks", []):
         if _day(block.get("day")) != today_date:
@@ -256,7 +287,7 @@ def _today_rows(tasks: list[dict], snapshot: dict, zone: ZoneInfo, today_date: d
         start = block.get("startTime") if isinstance(block.get("startTime"), str) else None
         rows.append((start or "~", {"id": "note:" + str(block["path"]), "time": start or "—",
                                     "title": str(block.get("title") or block["path"]), "project": None,
-                                    "status": "todo"}))
+                                    "estimate": _block_minutes(block), "status": "todo"}))
     rows.sort(key=lambda pair: (pair[0], pair[1]["title"].casefold()))
     result, seen = [], set()
     for _, row in rows:
@@ -317,13 +348,12 @@ def _now_rows(view: today.TodayView, tasks_by_path: Mapping[str, dict]) -> list[
     return result
 
 
-def _next_step(name: str, now_rows: list[dict], today_rows: list[dict], tasks: list[dict],
+def _next_step(wanted: set[str], now_rows: list[dict], today_rows: list[dict], tasks: list[dict],
                loose_rows: list[dict], zone: ZoneInfo, today_date: date) -> dict[str, Any] | None:
-    wanted = name.casefold()
     by_id = {task_row_id(t): {p.casefold() for p in _projects(t)} for t in tasks}
 
     def mine(row: Mapping[str, Any]) -> bool:
-        return wanted in by_id.get(row["id"], set())
+        return bool(wanted & by_id.get(row["id"], set()))
 
     for row in now_rows:
         if mine(row):
@@ -333,7 +363,7 @@ def _next_step(name: str, now_rows: list[dict], today_rows: list[dict], tasks: l
             return {"title": row["title"], "when": None if row["time"] == "—" else row["time"], "id": row["id"]}
     future = []
     for task in tasks:
-        if not _open(task) or wanted not in {p.casefold() for p in _projects(task)}:
+        if not _open(task) or not wanted & {p.casefold() for p in _projects(task)}:
             continue
         local = _local(task.get("scheduled"), zone)
         if local is not None and local[0] > today_date:
@@ -349,7 +379,7 @@ def _next_step(name: str, now_rows: list[dict], today_rows: list[dict], tasks: l
 
 def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any], *, as_of_epoch: int,
                timezone_name: str, kits: Mapping[str, today.Kit], let_go: Mapping[str, str],
-               goals_text: str | None) -> Home:
+               goals_text: str | None, links: Mapping[str, str] = {}) -> Home:
     """Pure: the home view from one snapshot, its Current Situation, the goals note and local state."""
     zone = ZoneInfo(timezone_name)
     moment = datetime.fromtimestamp(as_of_epoch, zone)
@@ -371,12 +401,13 @@ def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any],
         goals_text = ""
     in_use = sorted({p for t in tasks if t.get("archived") is not True for p in _projects(t)}, key=str.casefold)
     for goal in parse_goals(goals_text or ""):
-        level, days, label = recency(_last_completion(tasks, goal.name, today_date), today_date)
+        wanted = goal_projects(goal.name, links)
+        level, days, label = recency(_last_completion(tasks, wanted, today_date), today_date)
         goal_rows.append({
             "name": goal.name, "recency": level, "days": days, "label": label,
-            "matched": goal.name.casefold() in {p.casefold() for t in tasks for p in _projects(t)},
+            "matched": bool(wanted & {p.casefold() for t in tasks for p in _projects(t)}),
             "milestones": [{"text": text, "done": done} for text, done in goal.milestones],
-            "next": _next_step(goal.name, now_rows, today_all, tasks, loose_rows, zone, today_date)})
+            "next": _next_step(wanted, now_rows, today_all, tasks, loose_rows, zone, today_date)})
 
     view = {
         "version": VIEW_VERSION,
@@ -407,7 +438,8 @@ def read_home(vault: Path, *, as_of_epoch: int, timezone_name: str, kit_dir: Pat
                                           read_policy=read_policy, snapshot=snapshot)
     goals_text, _ = read_goals_note(vault)
     return build_home(vault, snapshot, situation, as_of_epoch=as_of_epoch, timezone_name=timezone_name,
-                      kits=today.load_kits(kit_dir), let_go=load_let_go(state_dir), goals_text=goals_text)
+                      kits=today.load_kits(kit_dir), let_go=load_let_go(state_dir), goals_text=goals_text,
+                      links=load_links(state_dir))
 
 
 # --- Actions ---------------------------------------------------------------------

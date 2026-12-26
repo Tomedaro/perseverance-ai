@@ -2,6 +2,7 @@
 """Planning reminders: shown only while useful; a click opens the planner, nothing else happens."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import stat
@@ -50,6 +51,19 @@ def test_evening_due_from_18_unless_already_checked_in_this_evening():
         assert not is_due("evening", at(19), logs)
         (logs / "2026-12-02Tgarbage.jsonl").write_text("", encoding="utf-8")
         assert not is_due("evening", at(20), logs)
+
+
+def test_a_kept_day_needs_no_reminder():
+    with tempfile.TemporaryDirectory() as tmp:
+        logs, days = Path(tmp) / "planning", Path(tmp) / "day/days.json"
+        logs.mkdir()
+        days.parent.mkdir()
+        for kept, morning, evening in ((["2026-12-02"], False, True), (["2026-12-03"], True, False), ([], True, True)):
+            days.write_text(json.dumps({"kept": kept}), encoding="utf-8")
+            assert (is_due("morning", at(9), logs), is_due("evening", at(19), logs)) == (morning, evening), kept
+        for broken in ("{", "[]", '{"kept": 1}'):
+            days.write_text(broken, encoding="utf-8")
+            assert is_due("morning", at(9), logs), broken
 
 
 def test_click_opens_planner_dismiss_and_skip_do_nothing():

@@ -1,6 +1,6 @@
 # Change 0020 — Plan the day inside the home panel
 
-Status: draft, awaiting approval of the screens.
+Status: approved by the user on 2026-12-26, with the screens. Built; live acceptance pending, see [evidence](EVIDENCE.md).
 
 ## Why
 
@@ -9,6 +9,7 @@ PLAN opens a terminal conversation with an empty prompt, and it goes unused: fro
 ## Behavior
 
 - **PLAN (`p`) opens a view in the panel.** What is already scheduled today is there at once. A draft of at most three suggestions from goals, loose ends and caught plans follows, each with one reason.
+- **It plans today or tomorrow.** From 21:00 it opens on tomorrow, because little of today is left. This was added while building.
 - **The day is a landscape.** The sun stands above the current time on the hour line, and each task is a flag at its time. After the day is kept, the same landscape heads the home panel.
 - **Every item can be changed:** moved by key, button or dragging; given a length; left out; or added from the loose ends.
 - **A sentence changes the draft** ("less", "only the evening"). It changes suggestions, never what the user scheduled himself.
@@ -18,7 +19,7 @@ PLAN opens a terminal conversation with an empty prompt, and it goes unused: fro
 
 ## Changing existing tasks
 
-The user agreed on 2026-12-26 that the panel may change the day and time of existing tasks, only when he presses KEEP THIS DAY. Until now Perseverance only created tasks. This needs an ADR with these limits:
+The user agreed on 2026-12-26 that the panel may change the day and time of existing tasks, only when he presses KEEP THIS DAY. Until now Perseverance only created tasks. [ADR 0015](../../docs/adr/0015-keeping-a-day.md) sets these limits:
 
 - Only `scheduled` and, when the user set a length, `timeEstimate` change, plus TaskNotes' own modification date. The rest of the note stays byte for byte.
 - A note that changed since the view read it is left alone and reported.
@@ -34,7 +35,7 @@ Suggestions can serve a goal only if it is linked to a project. None of the thre
 
 ## Not included
 
-Automatic rescheduling, extra reminders, streaks, the evening close, "if it goes wrong" lines, other days than today, and planning on the phone.
+Automatic rescheduling, extra reminders, streaks, the evening close, "if it goes wrong" lines, days after tomorrow, and planning on the phone.
 
 ## Acceptance
 

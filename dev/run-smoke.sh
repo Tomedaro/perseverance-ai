@@ -49,6 +49,7 @@ tests=(
   tests/reminders_smoke.py
   tests/today_smoke.py
   tests/home_smoke.py
+  tests/day_smoke.py
   tests/listen_smoke.py
   tests/interaction_lifecycle_smoke.py
   tests/interaction_surface_smoke.py
