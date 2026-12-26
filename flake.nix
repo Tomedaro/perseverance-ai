@@ -54,6 +54,16 @@
             '';
           };
           listen = mkListen ./python;
+          # Catch engine (change 0018): thoughts from the phone and the panel, answered through Codex.
+          mkCatch = python: pkgs.writeShellApplication {
+            name = "perseverance-catch";
+            runtimeInputs = [ (pkgs.python3.withPackages (ps: [ ps.tzdata ])) pkgs.codex pkgs.bubblewrap ];
+            text = ''
+              export PYTHONPATH=${python} PYTHONDONTWRITEBYTECODE=1
+              exec python3 -m ai_system.catch "$@"
+            '';
+          };
+          catch = mkCatch ./python;
           # Resident Quickshell home panel (change 0014, Amber Cathode). The plan command comes
           # from the environment (PERSEVERANCE_PLAN_CMD). `perseverance-panel-toggle [MONITOR WORKSPACE]`
           # shows or hides it; with arguments it opens on that monitor and hides when that workspace is left.
@@ -69,6 +79,7 @@
               #!${pkgs.runtimeShell}
               export PERSEVERANCE_HOME_CMD=${home}/bin/perseverance-home
               export PERSEVERANCE_LISTEN_CMD=${listen}/bin/perseverance-listen
+              export PERSEVERANCE_CATCH_CMD=${catch}/bin/perseverance-catch
               export PERSEVERANCE_VT323=${pkgs.vt323}/share/fonts/truetype/VT323-Regular.ttf
               exec ${pkgs.quickshell}/bin/quickshell -p $config "\$@"
               EOF
@@ -91,11 +102,12 @@
             text = ''
               export PERSEVERANCE_HOME_CMD=${mkHome "\\$PERSEVERANCE_CHECKOUT/python"}/bin/perseverance-home
               export PERSEVERANCE_LISTEN_CMD=${mkListen "$PERSEVERANCE_CHECKOUT/python"}/bin/perseverance-listen
+              export PERSEVERANCE_CATCH_CMD=${mkCatch "$PERSEVERANCE_CHECKOUT/python"}/bin/perseverance-catch
               export PERSEVERANCE_VT323=${pkgs.vt323}/share/fonts/truetype/VT323-Regular.ttf
               exec "$@"
             '';
           };
-        in { inherit mtn plan home listen panel preview-env; default = plan; });
+        in { inherit mtn plan home listen catch panel preview-env; default = plan; });
       devShells = nixpkgs.lib.genAttrs systems (system:
         let
           pkgs = import nixpkgs { inherit system; };

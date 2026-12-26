@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
+<style>
+@font-face{font-family:VT;src:url(@@FONT@@)}
+:root{--bg:#0c0a04;--sel:#221a08;--border:#2a2208;--line:#5a4410;--control:#9d7527;--text:#e07828;--hi:#ffb000;--muted:#b67432;--read:#f0b46a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/1.5 monospace}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left}
+main{min-height:100%;display:flex;flex-direction:column;padding:0 22px 20px}
+.crt{font-family:VT,monospace;color:var(--hi);text-shadow:0 0 9px #ffc84466;line-height:1.1;letter-spacing:.5px;overflow-wrap:anywhere}
+.land{height:170px;margin:0 -22px 18px;background:url(@@LAND@@) center/cover;image-rendering:pixelated;flex:none}
+.head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.head .crt{font-size:34px;letter-spacing:2px}
+.key{min-height:50px;padding:10px 18px;border:1px solid var(--control);border-radius:2px;color:var(--hi);text-align:center;font-size:14px}
+.key:active{background:var(--sel)}
+.fill{background:var(--hi);border-color:var(--hi);color:var(--bg)}.fill:active{background:#ffc844}
+.group{color:var(--muted);font-size:12px;letter-spacing:1px;margin:16px 0 4px}
+.item{display:block;width:100%;border-top:1px solid var(--border);padding:12px 2px;min-height:62px}
+.item:active{background:var(--sel)}
+.item .crt{font-size:25px;color:var(--text);text-shadow:none;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.item.ready .crt{color:var(--hi);text-shadow:0 0 9px #ffc84466}
+small{display:block;color:var(--muted);font-size:12px;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.back{min-height:56px;color:var(--hi);align-self:flex-start;padding-right:20px}
+.asked{border-left:3px solid var(--line);padding:4px 0 4px 14px;color:var(--muted);white-space:pre-line;overflow-wrap:anywhere;margin:4px 0 14px}
+.lead{font-size:34px}
+.why{font-size:16px;line-height:1.6;color:var(--read);white-space:pre-line;margin:16px 0 24px}
+.keys{margin-top:auto;display:flex;gap:8px}.keys .fill{flex:1}
+</style></head><body><main id="m"></main>
+<script>
+@@SCRIPT@@
+</script>
+<script>
+var m = document.getElementById('m'), root = '', rows = null, open = null, armed = false, seen = '', problem = '';
+// The pixel font covers Latin only; other scripts fall back to a font that looks a third bigger.
+var latin = /^[\u0000-\u024F\u2000-\u206F\u20A0-\u20CF\u2190-\u21FF]*$/;
+function tidy(s) { return s.replace(/« /g, '«\u00a0').replace(/ ([»?!:;])/g, '\u00a0$1'); }
+function el(tag, cls, text) { var e = document.createElement(tag); e.className = cls || ''; if (text) e.textContent = tidy(text); if (/\bcrt\b/.test(cls) && text && !latin.test(text)) e.style.zoom = .74; for (var i = 3; i < arguments.length; i++) if (arguments[i]) e.append(arguments[i]); return e; }
+function key(label, act, cls) { var b = el('button', cls || 'key', label); b.onclick = act; return b; }
+function shell(cmd) { return Tasker.runShell({ cmd: cmd, timeout: 15 }).then(function (r) { return (r && r.stdout) || ''; }); }
+function show(row) { open = row; armed = false; Tasker.setVariable('catch_reading', row ? 'true' : 'false'); draw(); window.scrollTo(0, 0); }
+function mark(row, kind) { return shell(markCommand(root, row.id, kind)).then(function (out) { if (out.indexOf('OK') < 0) throw new Error('mark'); }); }
+
+function item(row) {
+  var note = row.state === 'ready' ? row.answer.lead : when(row.at, Date.now()) + { waiting: ' · waiting for an answer', read: ' · answered', 'private': ' · private · never sent' }[row.state];
+  var b = el('button', 'item ' + row.state, '', el('div', 'crt', row.text), el('small', '', note));
+  b.onclick = function () {
+    if (row.state === 'ready') { row.state = 'read'; mark(row, 'read').catch(function () {}); }
+    show(row);
+  };
+  return b;
+}
+function list() {
+  m.append(el('div', 'land'), el('div', 'head', '', el('span', 'crt', 'THOUGHTS'), key('+ CATCH', function () {
+    Tasker.runTask({ name: 'PAI Catch' }); Tasker.dismissLayout(Tasker.getCurrentScreenId());
+  }, 'key fill')));
+  if (problem || !rows) { m.append(el('p', 'why', problem || 'Reading…')); return; }
+  if (!rows.length) m.append(el('p', 'why', 'Nothing caught yet.'));
+  [['ANSWERS READY', ['ready']], ['WAITING', ['waiting']], ['EARLIER', ['read', 'private']]].forEach(function (g) {
+    var some = rows.filter(function (r) { return g[1].indexOf(r.state) >= 0; });
+    if (some.length) m.append(el('div', 'group', g[0]));
+    some.forEach(function (r) { m.append(item(r)); });
+  });
+}
+function answer() {
+  m.append(key('◂ Thoughts', function () { show(null); }, 'back'), el('div', 'asked', open.text));
+  if (open.answer) m.append(el('div', 'group', 'THE COUNCIL'), el('div', 'crt lead', open.answer.lead), el('div', 'why', open.answer.why));
+  else m.append(el('div', 'why', open.state === 'private' ? 'Private. No model has seen this.' : 'Not answered yet. It will come when your laptop is on.'));
+  if (problem) m.append(el('div', 'why', problem));
+  m.append(el('div', 'keys', '', key(armed ? 'DELETE ON BOTH?' : 'DELETE', function () {
+    if (!armed) { armed = true; draw(); return; }
+    var gone = open;
+    mark(gone, 'deleted').then(function () { problem = ''; rows = rows.filter(function (r) { return r.id !== gone.id; }); show(null); },
+      function () { problem = 'Couldn’t delete it. Try again.'; armed = false; draw(); });
+  }), key('GOT IT', function () { show(null); }, 'key fill')));
+}
+function draw() { m.replaceChildren(); (open ? answer : list)(); }
+
+function refresh() {
+  if (document.hidden) return;
+  shell(readCommand(root)).then(function (out) {
+    var fresh = parse(out);
+    if (!fresh) throw new Error('read');
+    if (out === seen && !problem) return;
+    seen = out; problem = ''; rows = fresh;
+    if (open) { var now = rows.filter(function (r) { return r.id === open.id; })[0]; if (now && now.answer && !open.answer) { now.state = 'read'; mark(now, 'read').catch(function () {}); open = now; draw(); } }
+    else draw();
+  }).catch(function () { if (!rows) { problem = 'Couldn’t read your thoughts. Run “PAI Catch Setup” in Tasker.'; draw(); } });
+}
+function start(tries) {
+  if (!window.Tasker) { if (tries) setTimeout(start, 50, tries - 1); else { problem = 'This page only works inside Tasker.'; draw(); } return; }
+  root = Tasker.getVariable('CatchRoot') || '';
+  if (!root) { problem = 'Catch isn’t set up yet. Run “PAI Catch Setup” in Tasker.'; draw(); return; }
+  // The back gesture on an answer returns to the list; the screen then sets catch_reading to false.
+  Tasker.onVariableChanged('catch_reading', function (name, value) { if (value === 'false' && open) show(null); });
+  refresh();
+  setInterval(refresh, 10000);
+  document.addEventListener('visibilitychange', refresh);
+}
+draw();
+start(60);
+</script></body></html>

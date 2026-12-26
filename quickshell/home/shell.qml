@@ -12,6 +12,7 @@ ShellRoot {
     readonly property string engine: Quickshell.env("PERSEVERANCE_HOME_CMD") || "perseverance-home"
     readonly property string planner: Quickshell.env("PERSEVERANCE_PLAN_CMD") || "perseverance-open"
     readonly property string listener: Quickshell.env("PERSEVERANCE_LISTEN_CMD") || ""
+    readonly property string catcher: Quickshell.env("PERSEVERANCE_CATCH_CMD") || ""
     readonly property string mono: "JetBrainsMono Nerd Font"
     readonly property string crt: vt.status === FontLoader.Ready ? vt.name : mono
     // VT323 covers Latin only. Other scripts (Cyrillic, …) use the mono face, scaled to VT323's visual size,
@@ -24,7 +25,7 @@ ShellRoot {
         && viewData.goals.rows.every(g => !g.matched && g.milestones.length === 0)
     readonly property bool anyUnmatched: !!viewData && viewData.goals.rows.some(g => !g.matched)
     // Amber Cathode; muted and control match the bar's contrast-checked values (~/NixOS modules/themes/amber-cathode.nix).
-    readonly property var p: ({bg:"#0c0a04", surface:"#110e06", selected:"#221a08", border:"#2a2208", line:"#5a4410", control:"#9d7527", text:"#e07828", hi:"#ffb000", muted:"#b67432", faint:"#6a4e14", glow:"#ffc844"})
+    readonly property var p: ({bg:"#0c0a04", surface:"#110e06", selected:"#221a08", border:"#2a2208", line:"#5a4410", control:"#9d7527", read:"#f0b46a", text:"#e07828", hi:"#ffb000", muted:"#b67432", faint:"#6a4e14", glow:"#ffc844"})
     property var viewData: null
     property bool shown: false
     property bool reading: false
@@ -45,6 +46,17 @@ ShellRoot {
     property string listening: ""    // the moment being played
     property string listenNext: ""   // pressed while another clip was still stopping
     property var listenLast: ({})    // last clip ID per moment, for rotation
+    property var caught: null         // the Catch view (change 0018); null = not read yet
+    property bool catchUnread: false  // another read was asked for while one was running
+    property string caughtOpen: ""    // the thought shown in full
+    property string deleting: ""      // DELETE was pressed once
+    property bool earlierShown: false
+    property bool keepPrivate: false
+    // An answer that was just opened counts as read at once, but keeps its place while it is open.
+    readonly property var caughtRows: !caught ? [] : caught.rows.concat(caught.earlier.filter(r => r.id === caughtOpen))
+        .sort((a, b) => b.at - a.at).concat(earlierShown ? caught.earlier.filter(r => r.id !== caughtOpen) : [])
+    // Answers come first; the loose ends give way so the panel stays short.
+    readonly property int looseShown: catcher !== "" ? 3 : 1000
     readonly property bool onHyprland: !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
     FontLoader { id: vt; source: Quickshell.env("PERSEVERANCE_VT323") ? "file://" + Quickshell.env("PERSEVERANCE_VT323") : "" }
     Timer { id: toastTimer; interval: 6000; onTriggered: { root.toast = ""; root.undoRow = null } }
@@ -58,6 +70,7 @@ ShellRoot {
     function showPanel(monitor, workspace) {
         screenTarget = screenForFocus(monitor); homeWorkspace = workspace || ""; shown = true; selection = 0; choosePicked = false; problems = null;
         if (listener !== "" && !momentsProcess.running) momentsProcess.running = true;
+        caughtOpen = ""; deleting = ""; earlierShown = false; readCaught();
         refresh(); Qt.callLater(() => keys.forceActiveFocus());
     }
     function hidePanel() { shown = false; stopListening() }
@@ -70,8 +83,9 @@ ShellRoot {
         if (!viewData) return [];
         let a = [];
         for (let r of viewData.now) a.push({kind:"now", row:r});
+        if (catcher !== "") for (let r of caughtRows) a.push({kind:"caught", row:r});
         for (let r of viewData.today.rows) if (r.status !== "done") a.push({kind:"today", row:r});
-        for (let r of viewData.loose.rows) a.push({kind:"loose", row:r});
+        for (let r of viewData.loose.rows.slice(0, looseShown)) a.push({kind:"loose", row:r});
         return a;
     }
     function selected() { let a = entries(); return selection >= 0 && selection < a.length ? a[selection] : null }
@@ -82,6 +96,7 @@ ShellRoot {
     function isSelected(kind, id) { let s = selected(); return s && s.kind === kind && s.row.id === id }
     function activate(openOnly) {
         let s = selected(); if (!s) return;
+        if (s.kind === "caught") { openCaught(s.row); return }
         if (!openOnly && viewData.state === "choose" && s.kind === "now" && !choosePicked) return;
         let row = s.row;
         action(openOnly ? "open" : (s.kind !== "loose" && row.action === "start" ? "start" : "open"), row);
@@ -122,6 +137,59 @@ ShellRoot {
         listenProcess.running = true;
     }
     function stopListening() { listenNext = ""; listening = ""; listenProcess.running = false }
+    // Catch: the engine owns the files; the panel shows them and passes on what was pressed.
+    function readCaught() {
+        if (catcher === "") return;
+        if (caughtProcess.running) { catchUnread = true; return }
+        caughtProcess.running = true;
+    }
+    function openCaught(row) {
+        deleting = "";
+        caughtOpen = caughtOpen === row.id ? "" : row.id;
+        if (row.state === "ready") catchAction(["read", row.id]);
+        // Closing a read thought folds it into "earlier"; keep the selection on something that exists.
+        Qt.callLater(() => { let i = entries().findIndex(e => e.kind === "caught" && e.row.id === row.id); selection = Math.max(0, i) });
+    }
+    function deleteCaught(row) {
+        if (deleting !== row.id) { deleting = row.id; return }
+        deleting = ""; caughtOpen = ""; catchAction(["delete", row.id]);
+    }
+    function catchAction(args, text) { catchComponent.createObject(root, {command:[catcher].concat(args), text:text || "", adding:args[0] === "add", running:true}) }
+    function addCaught(text) { if (text.trim() !== "") catchAction(keepPrivate ? ["add", "--private"] : ["add"], text) }
+    Timer { interval: 3000; repeat: true; running: root.shown && !!root.caught && root.caught.rows.some(r => r.state === "waiting"); onTriggered: root.readCaught() }
+    Process {
+        id: caughtProcess
+        property string line: ""
+        property string shownLine: ""  // an unchanged view is not assigned again, so rows are not rebuilt under the pointer
+        command: [root.catcher, "view"]
+        stdout: SplitParser { onRead: data => { caughtProcess.line = data } }
+        onStarted: line = ""
+        onExited: (code, status) => {
+            let found = null; try { found = JSON.parse(line) } catch (e) {}
+            if (code !== 0 || !found || found.version !== 1) root.say(found && found.error ? found.error : "Couldn't read your caught thoughts.");
+            else if (line !== shownLine) { shownLine = line; root.caught = found }
+            if (root.catchUnread) { root.catchUnread = false; Qt.callLater(() => root.readCaught()) }
+        }
+    }
+    Component {
+        id: catchComponent
+        Process {
+            id: catchProcess
+            property string text
+            property bool adding
+            property var result: null
+            stdinEnabled: true
+            stdout: SplitParser { onRead: data => { try { catchProcess.result = JSON.parse(data) } catch (e) {} } }
+            onStarted: { if (adding) write(text); stdinEnabled = false }
+            onExited: (code, status) => {
+                if (!result || !result.ok) root.say(result && result.error ? result.error : "Couldn't save that. Try again.");
+                // The text stays in the field until it is safely stored.
+                else if (adding) { if (field.text === text) field.text = ""; root.keepPrivate = false }
+                root.readCaught();
+                destroy();
+            }
+        }
+    }
     IpcHandler {
         target: "perseverance"
         function toggle(): void { if (root.shown) root.hidePanel(); else root.showPanel() }
@@ -247,6 +315,7 @@ ShellRoot {
                 else if (event.text === "u") { if (root.undoRow) root.action("undo-let-go", root.undoRow) }
                 else if (event.text === "p") root.plan();
                 else if (event.text === "g") root.action("open-goals", null);
+                else if (event.text === "c" && root.catcher !== "") field.forceActiveFocus();
                 else if ("1230".includes(event.text) && event.text !== "") root.fit = ({"1":5,"2":15,"3":45,"0":0})[event.text];
                 else return;
                 event.accepted = true;
@@ -308,6 +377,96 @@ ShellRoot {
                                 }
                             }
                         }
+                        ColumnLayout {
+                            visible: root.catcher !== ""; Layout.fillWidth: true; spacing: 4
+                            Kicker {
+                                readonly property int ready: root.caught ? root.caught.rows.filter(r => r.state === "ready").length : 0
+                                readonly property int waiting: root.caught ? root.caught.rows.filter(r => r.state === "waiting").length : 0
+                                label: "CAUGHT"
+                                side: [ready ? ready + (ready === 1 ? " answer ready" : " answers ready") : "", waiting ? waiting + " on the way" : ""].filter(x => x).join(" · ")
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true; Layout.topMargin: 4; Layout.bottomMargin: 2; spacing: 8
+                                Rectangle {
+                                    Layout.fillWidth: true; implicitHeight: 32; radius: 2; color: root.p.surface; border.color: field.activeFocus ? root.p.hi : root.p.line
+                                    TextInput {
+                                        id: field
+                                        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 11; rightMargin: 11 }
+                                        clip: true; color: root.p.read; selectionColor: root.p.line; selectedTextColor: root.p.hi; font.family: root.mono; font.pixelSize: 13; maximumLength: 8000
+                                        Keys.onPressed: event => {
+                                            // Handled here because TextInput passes Enter on, which would also open the selected row.
+                                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.addCaught(text);
+                                            // Esc or Down leaves the field and keeps the text; Esc again closes the panel.
+                                            else if (event.key === Qt.Key_Escape || event.key === Qt.Key_Down) keys.forceActiveFocus();
+                                            else return;
+                                            event.accepted = true;
+                                        }
+                                        Small { visible: field.text === ""; anchors.verticalCenter: parent.verticalCenter; text: "What crossed your mind?"; font.pixelSize: 13 }
+                                    }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor; onPressed: event => { field.forceActiveFocus(); event.accepted = false } }
+                                }
+                                Item {
+                                    implicitWidth: privateRow.implicitWidth; implicitHeight: 32
+                                    Row {
+                                        id: privateRow; anchors.verticalCenter: parent.verticalCenter; spacing: 7
+                                        Rectangle { width: 13; height: 13; anchors.verticalCenter: parent.verticalCenter; color: "transparent"; border.color: root.p.control; Rectangle { visible: root.keepPrivate; anchors.fill: parent; anchors.margins: 3; color: root.p.hi } }
+                                        Small { text: "private"; color: root.keepPrivate ? root.p.hi : root.p.muted }
+                                    }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.keepPrivate = !root.keepPrivate }
+                                }
+                                Key { implicitHeight: 32; label: "CATCH"; onPressed: root.addCaught(field.text) }
+                            }
+                            Small { visible: !!root.caught && !!root.caught.problem; text: root.caught && root.caught.problem ? root.caught.problem : ""; color: root.p.read; Layout.leftMargin: 10 }
+                            Repeater {
+                                model: root.caughtRows
+                                Rectangle {
+                                    id: thought; required property var modelData; required property int index
+                                    readonly property bool open: root.caughtOpen === modelData.id
+                                    readonly property bool fresh: modelData.state === "ready"
+                                    Layout.fillWidth: true; implicitHeight: thoughtColumn.implicitHeight
+                                    color: open || thoughtHover.hovered || root.isSelected("caught", modelData.id) ? root.p.selected : "transparent"
+                                    HoverHandler { id: thoughtHover }
+                                    Column {
+                                        id: thoughtColumn; width: parent.width
+                                        Item {
+                                            width: parent.width; height: thought.open ? Math.max(34, title.implicitHeight + 10) : 34
+                                            Rectangle { id: dot; x: 10; y: 13; width: 9; height: 9; color: thought.fresh ? root.p.hi : "transparent"; border.color: thought.fresh ? root.p.hi : root.p.control }
+                                            Glow {
+                                                id: title; anchors { left: dot.right; leftMargin: 12; right: status.left; rightMargin: 14; top: parent.top; topMargin: 5 }
+                                                text: thought.open ? thought.modelData.text : thought.modelData.text.replace(/\s+/g, " ")
+                                                wrapMode: thought.open ? Text.Wrap : Text.NoWrap; elide: thought.open ? Text.ElideNone : Text.ElideRight
+                                                font.family: root.face(text); font.pixelSize: root.px(text, 22); color: thought.fresh ? root.p.hi : root.p.text; glowing: thought.fresh
+                                            }
+                                            Small {
+                                                id: status; anchors { right: parent.right; rightMargin: 10; top: parent.top; topMargin: 10 }
+                                                text: ({ready: thought.modelData.from + " · " + thought.modelData.when, waiting: "the Council is looking into it", failed: "no answer came", read: thought.modelData.when, private: thought.modelData.when + " · private, never sent"})[thought.modelData.state]
+                                            }
+                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { keys.forceActiveFocus(); root.openCaught(thought.modelData) } }
+                                        }
+                                        Column {
+                                            visible: thought.open; x: 31; width: parent.width - 45; spacing: 8; bottomPadding: 14
+                                            Glow { visible: thought.modelData.lead !== ""; width: parent.width; wrapMode: Text.Wrap; text: thought.modelData.lead; font.family: root.face(text); font.pixelSize: root.px(text, 26); color: root.p.hi }
+                                            Text {
+                                                width: Math.min(parent.width, 640); wrapMode: Text.Wrap; textFormat: Text.PlainText; font.family: root.mono; font.pixelSize: 13; lineHeight: 1.35; color: root.p.read; visible: text !== ""
+                                                text: ({waiting: "Not answered yet.", failed: "The Council couldn't answer this one. Your thought is safe.", private: "Private. No model has seen this."})[thought.modelData.state] || thought.modelData.why
+                                            }
+                                            Row {
+                                                spacing: 8; topPadding: 4
+                                                Key { visible: ["ready", "read"].includes(thought.modelData.state); label: "GOT IT"; onPressed: root.openCaught(thought.modelData) }
+                                                Key { visible: thought.modelData.state === "failed"; label: "TRY AGAIN"; onPressed: root.catchAction(["retry", thought.modelData.id]) }
+                                                Key { label: root.deleting === thought.modelData.id ? "DELETE ON BOTH?" : "DELETE"; onPressed: root.deleteCaught(thought.modelData) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Small {
+                                readonly property int folded: !root.caught ? 0 : root.caught.earlier_total - (root.earlierShown ? 0 : root.caught.earlier.filter(r => r.id === root.caughtOpen).length)
+                                visible: folded > 0; Layout.leftMargin: 10; Layout.topMargin: 2
+                                text: root.earlierShown ? "hide earlier ▴" : folded + " earlier ▸"
+                                MouseArea { anchors.fill: parent; anchors.margins: -5; cursorShape: Qt.PointingHandCursor; onClicked: { root.earlierShown = !root.earlierShown; keys.forceActiveFocus() } }
+                            }
+                        }
                         RowLayout {
                             visible: root.moments.length > 0; Layout.fillWidth: true; spacing: 8
                             Small { text: "LISTEN" }
@@ -339,7 +498,7 @@ ShellRoot {
                                 RowLayout { Layout.fillWidth: true; Glow { text: "LOOSE ENDS"; font.family: root.face(text); font.pixelSize: root.px(text, 22); font.letterSpacing: 2; color: root.p.hi } Item { Layout.fillWidth: true } Repeater { model: [5,15,45,0]; Key { required property int modelData; label: modelData ? modelData + "m" : "ANY"; filled: root.fit === modelData; onPressed: root.fit = modelData } } }
                                 Small { text: "Unfinished and unscheduled. Say how much time you have." }
                                 Repeater {
-                                    model: root.viewData ? root.viewData.loose.rows : []
+                                    model: root.viewData ? root.viewData.loose.rows.slice(0, root.looseShown) : []
                                     Item {
                                         id: loose; required property var modelData; required property int index; Layout.fillWidth: true; implicitHeight: 38
                                         readonly property bool fits: root.fit === 0 || (modelData.estimate !== null && modelData.estimate <= root.fit)
@@ -358,7 +517,10 @@ ShellRoot {
                                         }
                                     }
                                 }
-                                Small { visible: root.viewData && root.viewData.loose.more > 0; text: root.viewData ? root.viewData.loose.more + " more" : "" }
+                                Small {
+                                    readonly property int more: root.viewData ? root.viewData.loose.more + Math.max(0, root.viewData.loose.rows.length - root.looseShown) : 0
+                                    visible: more > 0; text: more + " more"
+                                }
                             }
                         }
                         Kicker { label: "GOALS"; side: "glow = recent progress · track = your milestones" }
@@ -409,7 +571,7 @@ ShellRoot {
                 }
                 Rectangle { x: 34; y: -5; width: title.implicitWidth + 16; height: 30; color: root.p.bg; Glow { id: title; anchors.centerIn: parent; text: "PERSEVERANCE"; font.family: root.face(text); font.pixelSize: root.px(text, 28); font.letterSpacing: 3; color: root.p.hi; glow: 0.7 } }
                 Rectangle { anchors.right: parent.right; anchors.rightMargin: 34; y: 0; width: dateText.implicitWidth + 16; height: 20; color: root.p.bg; Small { id: dateText; anchors.centerIn: parent; text: root.viewData ? root.viewData.date + " · " + root.viewData.clock : "" } }
-                Rectangle { x: 34; y: parent.height - 20; width: hints.implicitWidth + 16; height: 20; color: root.p.bg; Small { id: hints; anchors.centerIn: parent; text: "↑↓ select   ⏎ start/open   o open   l let go   u undo   1–3 fit · 0 any   p plan   g goals   esc close" } }
+                Rectangle { x: 34; y: parent.height - 20; width: hints.implicitWidth + 16; height: 20; color: root.p.bg; Small { id: hints; anchors.centerIn: parent; text: (root.catcher !== "" ? "c catch   " : "") + "↑↓ select   ⏎ start/open   o open   l let go   u undo   1–3 fit · 0 any   p plan   g goals   esc close" } }
             }
         }
     }

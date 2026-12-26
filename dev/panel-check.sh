@@ -138,5 +138,28 @@ moments
 play stuck --after 0
 EOF
 if ! diff -u "$tmp/expected-listen" "$LISTEN_LOG"; then echo 'FAIL: listen calls mismatch'; exit 1; fi
-if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk,listen}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
-echo "PASS: six states, keyboard actions, stable hover and listen row ($out)"
+kill "$qs_pid"; wait "$qs_pid" 2>/dev/null || true; qs_pid=
+
+# Caught section (change 0018): the real engine on a scratch vault, driven by keys.
+export PERSEVERANCE_CATCH_CMD="$root/tests/panel/fake-catch" CATCH_LOG="$out/catch-argv.log" CATCH_VAULT="$tmp/vault"
+export XDG_STATE_HOME="$tmp/state" FAKE_STATE=empty
+: > "$CATCH_LOG"
+python3 "$root/tests/panel/catch-vault.py" "$CATCH_VAULT"
+quickshell -p "$root/quickshell/home" >"$out/catch.log" 2>&1 & qs_pid=$!
+for ((i=0;i<100;i++)); do
+  if quickshell ipc -p "$root/quickshell/home" show >"$tmp/ipc.log" 2>&1 && grep -q 'target perseverance' "$tmp/ipc.log"; then break; fi
+  sleep .1
+done
+quickshell ipc -p "$root/quickshell/home" call perseverance toggle
+sleep 1.5
+grim "$out/catch.png"
+wtype -k F13 -s 300 -k Down -s 300 -k Return -s 1200  # the second thought is the first with an answer: open it
+grim "$out/catch-open.png"
+wtype -k F13 -s 300 -k Return -s 1200                 # and fold it away
+wtype -k F13 -s 300 -k Down -s 200 -k c -s 300 'Why is glass clear? cgl' -s 300 -k Escape -s 300 -k c -s 300 -k Return -s 1500
+grim "$out/catch-added.png"
+printf 'read 00000001-0000-4000-8000-000000000000\nadd\n' >"$tmp/expected-catch"
+if ! diff -u "$tmp/expected-catch" "$CATCH_LOG"; then echo 'FAIL: catch calls mismatch'; exit 1; fi
+if ! grep -rqF '"text": "Why is glass clear? cgl"' "$CATCH_VAULT/Perseverance/Catch/thoughts"; then echo 'FAIL: typed thought not saved'; exit 1; fi
+if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk,listen,catch}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
+echo "PASS: six states, keyboard actions, stable hover, listen row and caught section ($out)"

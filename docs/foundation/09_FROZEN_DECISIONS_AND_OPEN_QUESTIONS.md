@@ -52,6 +52,8 @@ Models propose. Deterministic code owns:
 
 Do not introduce user-visible LLM-generated task-initiation interventions before the Outcome engine and deterministic baseline trial.
 
+Answers the user asked for are not interventions; see [ADR 0014](../adr/0014-requested-answers.md).
+
 ### A9 — Progressive planning
 
 Unscheduled/date/timed planning have different meanings.

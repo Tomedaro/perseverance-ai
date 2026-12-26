@@ -215,6 +215,20 @@ def _find(name: str, override: str) -> str:
     return str(Path(found).resolve())
 
 
+# With its own instructions, Codex is a plain question-and-answer call: no date, folder, permissions, skills or
+# agent persona in the prompt, and no shell, web, image or plugin tools. `codex debug prompt-input` with these
+# flags shows what is left: the instructions, the prompt, and helper tools that cannot read files.
+_BARE_CODEX = [
+    *(word for setting in ("include_environment_context=false", "include_permissions_instructions=false",
+                           "include_apps_instructions=false", "include_collaboration_mode_instructions=false",
+                           "skills.include_instructions=false", "project_doc_max_bytes=0", 'web_search="disabled"',
+                           'model_instructions_file="/work/instructions.md"') for word in ("-c", setting)),
+    *(word for feature in ("shell_tool", "unified_exec", "code_mode_host", "multi_agent", "view_image", "goals",
+                           "image_generation", "browser_use", "browser_use_external", "in_app_browser", "computer_use",
+                           "tool_suggest", "sleep_tool", "plugins", "apps", "remote_plugin", "skill_search", "hooks")
+      for word in ("--disable", feature))]
+
+
 @dataclass(frozen=True)
 class CodexModel:
     """Proposal-only call through the user's Codex CLI (ChatGPT login), sandboxed."""
@@ -226,6 +240,8 @@ class CodexModel:
     reasoning_effort: str = "medium"
     timeout_seconds: int = 300
     provider: str = "codex"
+    schema: dict[str, Any] = field(default_factory=lambda: PROPOSAL_SCHEMA)
+    instructions: str | None = None  # replaces Codex's own instructions and everything it adds
 
     @classmethod
     def from_path(cls, **kw: Any) -> CodexModel:
@@ -241,6 +257,8 @@ class CodexModel:
                    "--output-schema", "/work/schema.json", "-o", "/work/out.json"]
         if self.model:
             command += ["-m", self.model]
+        if self.instructions is not None:
+            command += _BARE_CODEX
         return [*_sandbox(self.bwrap, self.codex, state=self.codex_home, state_target="/home/user/.codex",
                           work=work, env={"CODEX_HOME": "/home/user/.codex"}), *command, "-"]
 
@@ -249,7 +267,9 @@ class CodexModel:
             raise PlanningUnavailable("model_not_logged_in", "no Codex home; run `codex login`")
         with tempfile.TemporaryDirectory(prefix="perseverance-plan-") as tmp:
             work = Path(tmp)
-            (work / "schema.json").write_text(json.dumps(PROPOSAL_SCHEMA), encoding="utf-8")
+            (work / "schema.json").write_text(json.dumps(self.schema), encoding="utf-8")
+            if self.instructions is not None:
+                (work / "instructions.md").write_text(self.instructions, encoding="utf-8")
             code, log = _run(self.argv(work), prompt, self.timeout_seconds)
             out = work / "out.json"
             if code != 0 or not out.is_file():

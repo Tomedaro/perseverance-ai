@@ -2,8 +2,8 @@
 """Builds the Tasker project for catching a thought on the phone (change 0018).
 
 Only action formats already proven on the user's phone are used: Variable Set (547),
-JavaScriptlet (129) and Show Scene V2 (479). The screen is a native Scene V2, because
-a web page cannot open the keyboard by itself.
+JavaScriptlet (129) and Show Scene V2 (479). The catch screen is a native Scene V2, because
+a web page cannot open the keyboard by itself; the thoughts and answers are a page.
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 OUTPUT = HERE / "PerseveranceCatch.prj.xml"
 SCENE = "PAI Catch Screen"
+THOUGHTS = "PAI Catch Thoughts Screen"
 CREATED = "1798300800000"
 
 BG, FIELD, LINE, CONTROL = "#0c0a04", "#221a08", "#5a4410", "#9d7527"
@@ -69,7 +70,16 @@ def scene() -> dict:
         "type": "Column", "id": "edit", "showWhen": EDITING,
         "modifiers": [FILL, {"type": "Padding", "horizontal": "22", "top": "14"}],
         "children": [
-            image("title", "title", 40),
+            {"type": "Row", "id": "head", "verticalAlignment": "Center", "horizontalArrangement": "SpaceBetween", "modifiers": [FILL],
+             "children": [
+                 image("title", "title", 40),
+                 # The draft stays open underneath.
+                 {"type": "Box", "id": "to_thoughts", "contentAlignment": "CenterEnd",
+                  "modifiers": [{"type": "Size", "width": "150", "height": "48"}],
+                  "children": [text("no_new", "Thoughts ▸", 14, HI, showWhen="!(%CatchNew > 0)"),
+                               text("one_new", "1 answer ▸", 14, HI, showWhen="%CatchNew == 1"),
+                               text("some_new", "%CatchNew answers ▸", 14, HI, showWhen="%CatchNew > 1")],
+                  **on("click", CLICK, {"type": "RunTask", "task": "PAI Catch Thoughts"})}]},
             space("gap_title", 10),
             {"type": "TextInput", "id": "thought", "placeholder": "What crossed your mind?", "text": "",
              "textSize": "19", "color": READ, "multiLine": "true", "autoFocus": "true", "style": "Outlined",
@@ -119,13 +129,34 @@ def scene() -> dict:
              "children": [
                  key("another", text("another_label", "ANOTHER", 14, HI), {"type": "Weight", "amount": "1"},
                      handler=on("click", CLICK, {"type": "RunTask", "task": "PAI Catch"}, CLOSE)),
-                 key("close", text("close_label", "CLOSE", 14, HI), {"type": "Weight", "amount": "1"},
-                     handler=on("click", CLICK, CLOSE))]},
+                 key("thoughts", text("thoughts_label", "ALL THOUGHTS", 14, HI), {"type": "Weight", "amount": "1"},
+                     handler=on("click", CLICK, {"type": "RunTask", "task": "PAI Catch Thoughts"}, CLOSE))]},
         ]}
     return {"name": SCENE, "statusBarColor": BG, "navigationBarColor": BG,
             "isLightStatusBars": "true", "isLightNavigationBars": "true",
             "root": {"type": "Box", "id": "root", "contentAlignment": "TopStart",
                      "modifiers": [{"type": "FillSize"}, {"type": "Background", "color": BG}], "children": [edit, saved]}}
+
+
+def page() -> str:
+    """Tasker reads "://" as an address and replaces %names, so the page must contain neither."""
+    def data(name: str, kind: str) -> str:
+        return f"data:{kind};base64," + base64.b64encode((HERE / "assets" / name).read_bytes()).decode()
+    html = (HERE / "thoughts.html").read_text(encoding="utf-8")
+    for mark, value in (("@@FONT@@", data("vt323-latin.woff2", "font/woff2")), ("@@LAND@@", data("land.png", "image/png")),
+                        ("@@SCRIPT@@", (HERE / "thoughts.js").read_text(encoding="utf-8").strip())):
+        html = html.replace(mark, value)
+    return html
+
+
+def thoughts_scene() -> dict:
+    back = {"type": "screen_back_pressed", "cancelEvent": "%catch_reading"}
+    return {"name": THOUGHTS, "statusBarColor": BG, "navigationBarColor": BG,
+            "isLightStatusBars": "true", "isLightNavigationBars": "true",
+            "eventHandlers": {"handlers": [{"events": [back], "actions": [set_variable("catch_reading", "false")]}]},
+            "root": {"type": "Box", "id": "root", "modifiers": [{"type": "FillSize"}, {"type": "Background", "color": BG}],
+                     "children": [{"type": "WebView", "id": "page", "content": page(), "backgroundColor": BG, "darkMode": "ForceLight",
+                                   "supportZoom": "false", "useWideViewPort": "true", "modifiers": [{"type": "FillSize"}]}]}}
 
 
 def leaf(parent: ET.Element, tag: str, value: str = "", **attrs: str) -> None:
@@ -152,9 +183,9 @@ def javascript(task: ET.Element, name: str) -> None:
     action(task, 129, {0: (HERE / name).read_text(encoding="utf-8"), 1: ""}, {2: 1, 3: 45})
 
 
-def show(task: ET.Element) -> None:
+def show(task: ET.Element, name: str, screen_id: str) -> None:
     # A new screen ID each time: an old one would come back with its old text.
-    node = action(task, 479, {1: SCENE, 2: "pai-catch-%TIMEMS", 3: "Fullscreen", 4: "", 5: "", 6: "", 7: "", 9: "", 10: "", 11: "", 15: ""},
+    node = action(task, 479, {1: name, 2: screen_id + "-%TIMEMS", 3: "Fullscreen", 4: "", 5: "", 6: "", 7: "", 9: "", 10: "", 11: "", 15: ""},
                   {8: 1, 12: 0, 13: 1, 14: 1, 16: 1})
     bundle = ET.Element("Bundle", {"sr": "arg0"})
     vals = ET.SubElement(bundle, "Vals", {"sr": "val"})
@@ -165,22 +196,26 @@ def show(task: ET.Element) -> None:
 
 def build() -> bytes:
     data = ET.Element("TaskerData", {"sr": "", "dvi": "1", "tv": "6.7.6-beta"})
-    tasks = [(2501, "PAI Catch"), (2502, "PAI Catch Save"), (2503, "PAI Catch Setup")]
+    tasks = [(2501, "PAI Catch"), (2502, "PAI Catch Save"), (2503, "PAI Catch Setup"), (2504, "PAI Catch Thoughts")]
     project = ET.SubElement(data, "Project", {"sr": "proj0", "ve": "2"})
-    for tag, value in (("cdate", CREATED), ("name", "Perseverance Catch"), ("scenes", SCENE), ("tids", ",".join(str(i) for i, _ in tasks))):
+    for tag, value in (("cdate", CREATED), ("name", "Perseverance Catch"), ("scenes", f"{SCENE},{THOUGHTS}"), ("tids", ",".join(str(i) for i, _ in tasks))):
         leaf(project, tag, value)
-    node = ET.SubElement(data, "Scene", {"sr": f"scene{SCENE}"})
-    packed = gzip.compress(json.dumps(scene(), ensure_ascii=False, separators=(",", ":")).encode(), mtime=0)
-    for tag, value in (("cdate", CREATED), ("edate", CREATED), ("heightLand", "-1"), ("heightPort", "-1"),
-                       ("lj", base64.b64encode(packed).decode()), ("nme", SCENE), ("widthLand", "-1"), ("widthPort", "-1")):
-        leaf(node, tag, value)
+    for screen in (scene(), thoughts_scene()):
+        node = ET.SubElement(data, "Scene", {"sr": f"scene{screen['name']}"})
+        packed = gzip.compress(json.dumps(screen, ensure_ascii=False, separators=(",", ":")).encode(), mtime=0)
+        for tag, value in (("cdate", CREATED), ("edate", CREATED), ("heightLand", "-1"), ("heightPort", "-1"),
+                           ("lj", base64.b64encode(packed).decode()), ("nme", screen["name"]), ("widthLand", "-1"), ("widthPort", "-1")):
+            leaf(node, tag, value)
     for number, name in tasks:
         task = ET.SubElement(data, "Task", {"sr": f"task{number}"})
         for tag, value in (("cdate", CREATED), ("edate", CREATED), ("id", str(number)), ("nme", name), ("pri", "100")):
             leaf(task, tag, value)
         if name == "PAI Catch":
             set_global(task, "%CatchState", "edit")
-            show(task)
+            show(task, SCENE, "pai-catch")
+            javascript(task, "count.js")  # the screen is already open and updates itself
+        elif name == "PAI Catch Thoughts":
+            show(task, THOUGHTS, "pai-thoughts")
         else:
             javascript(task, "save.js" if name == "PAI Catch Save" else "setup.js")
     ET.indent(data, space=" ")

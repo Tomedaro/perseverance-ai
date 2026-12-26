@@ -36,6 +36,9 @@ while read -r line; do
   [[ $line != *"Configuration Loaded"* ]] || open
 done <&"$log" &
 
+# Answers new thoughts with this checkout's engine, as the installed service does.
+while kill -0 "$panel" 2>/dev/null; do "$PERSEVERANCE_CATCH_CMD" answer || true; sleep 5; done &
+
 while kill -0 "$panel" 2>/dev/null; do
   if read -r -t 1; then call toggle || true
   elif (( $? <= 128 )); then break  # end of input, not the timeout

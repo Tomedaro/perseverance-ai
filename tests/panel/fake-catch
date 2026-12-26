@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# The real engine on a scratch vault; records each call that changes something.
+args=$(printf ' %s' "$@")
+[[ $1 == view ]] || echo "${args:1}" >> "$CATCH_LOG"
+PYTHONPATH=$(dirname "$0")/../../python PYTHONDONTWRITEBYTECODE=1 exec python3 -m ai_system.catch --vault "$CATCH_VAULT" "$@"

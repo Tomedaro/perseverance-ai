@@ -1,6 +1,6 @@
 # Change 0018 — Catch a thought, find an answer
 
-Status: approved by the user on 2026-12-26, with the screens. Build step 1 awaits its check on the phone.
+Status: approved by the user on 2026-12-26, with the screens. Step 1 accepted on the phone the same day; see [evidence](EVIDENCE.md).
 
 ## Why
 
@@ -22,14 +22,14 @@ The user described this need in his own words: "There is much friction in captur
 
 ## Privacy
 
-- The model receives the thought's text and fixed instructions. It gets no notes, goals, tasks, history, device or time.
+- The model receives the thought's text and fixed instructions. It gets no notes, goals, tasks, history, device or time. Codex adds a few helper tools of its own that cannot be switched off (a clock, helper agents); none can read files, run commands or use the web.
 - A private thought syncs between the user's own devices and is never sent to a model. Privacy is set before saving and cannot be switched off by the program.
 - Thought text never appears in logs.
 
 ## Implementation scope
 
 - **Storage:** `Perseverance/Catch/` in the synced vault. Each file has exactly one writer: the capturing device writes the thought, the laptop writes the answer, and each device writes its own read and delete marks. That avoids sync conflicts.
-- **Laptop:** a user service that answers new thoughts through the planner's existing sandboxed Claude or Codex call, on the user's subscription, with no tools. At most one call at a time, and a daily limit.
+- **Laptop:** a user service that answers new thoughts through the planner's sandboxed Codex call, on the user's ChatGPT subscription, with one pinned model and no fallback. At most one call at a time, and 40 a day.
 - **Phone:** `phone-catch/`, a Tasker project. The catch screen is a native Scene V2, because a web page cannot open the keyboard by itself; the list of thoughts and answers may be a page.
 - **Panel:** `quickshell/home/shell.qml`.
 - **ADR 0014:** user-requested answers before outcome tracking (they are not task-initiation interventions, A8), and program-owned files in the vault.
