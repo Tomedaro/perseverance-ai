@@ -27,7 +27,10 @@ open() {
 
 exec {log}< <(exec quickshell --no-color --no-duplicate -p "$config" 2>&1)
 panel=$!
-trap 'kill "$panel" 2>/dev/null || true' EXIT
+# The installed service would answer new thoughts first, with the installed engine.
+installed=(perseverance-catch.path perseverance-catch.timer) paused=
+if systemctl --user -q is-active "${installed[@]}"; then paused=1; systemctl --user stop "${installed[@]}"; fi
+trap 'kill "$panel" 2>/dev/null || true; [[ -z $paused ]] || systemctl --user start "${installed[@]}"' EXIT
 echo "Preview of $config
 Enter shows or hides it, Ctrl+C ends it. Super+I is still the installed panel."
 # Quickshell reloads on save and starts with the panel hidden, so open it after every load.

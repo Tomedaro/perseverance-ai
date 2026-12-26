@@ -52,6 +52,12 @@ ShellRoot {
     property string deleting: ""      // DELETE was pressed once
     property bool earlierShown: false
     property bool keepPrivate: false
+    // The open plan card (change 0019). planDay: "" = no day, "?" = its day has passed and a new one is needed.
+    property string planFor: ""       // a remark whose ADD TO PLAN was pressed
+    property string planDay: ""
+    property string planTime: ""
+    property int planWeek: 0          // the first day shown, counted from today
+    readonly property var planTimes: [["MORNING", "09:00"], ["AFTERNOON", "14:00"], ["EVENING", "19:00"], ["NO TIME", ""]]
     // An answer that was just opened counts as read at once, but keeps its place while it is open.
     readonly property var caughtRows: !caught ? [] : caught.rows.concat(caught.earlier.filter(r => r.id === caughtOpen))
         .sort((a, b) => b.at - a.at).concat(earlierShown ? caught.earlier.filter(r => r.id !== caughtOpen) : [])
@@ -144,9 +150,10 @@ ShellRoot {
         caughtProcess.running = true;
     }
     function openCaught(row) {
-        deleting = "";
+        deleting = ""; planFor = "";
         caughtOpen = caughtOpen === row.id ? "" : row.id;
-        if (row.state === "ready") catchAction(["read", row.id]);
+        if (row.plan) draftPlan(row);
+        if (row.state === "ready" || (row.state === "plan" && caughtOpen === row.id)) catchAction(["read", row.id]);
         // Closing a read thought folds it into "earlier"; keep the selection on something that exists.
         Qt.callLater(() => { let i = entries().findIndex(e => e.kind === "caught" && e.row.id === row.id); selection = Math.max(0, i) });
     }
@@ -154,9 +161,35 @@ ShellRoot {
         if (deleting !== row.id) { deleting = row.id; return }
         deleting = ""; caughtOpen = ""; catchAction(["delete", row.id]);
     }
+    // Days are local "2026-12-27" strings; a day is not always 24 hours long.
+    function dayAt(n) { let d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n) }
+    function iso(d) { return Qt.formatDate(d, "yyyy-MM-dd") }
+    function fromIso(s) { let p = s.slice(0, 10).split("-"); return new Date(Number(p[0]), p[1] - 1, Number(p[2])) }
+    function daysTo(s) { return Math.round((fromIso(s) - dayAt(0)) / 864e5) }
+    function longWhen(s) { return s ? fromIso(s).toLocaleDateString(Qt.locale("en_GB"), "dddd d MMMM") + (s.length > 10 ? ", " + s.slice(11) : "") : "No day yet" }
+    function shortWhen(s) { return s ? fromIso(s).toLocaleDateString(Qt.locale("en_GB"), "ddd d MMM").toUpperCase() + (s.length > 10 ? " " + s.slice(11) : "") : "no day" }
+    function choosing(row) { return row.state === "plan" || (planFor === row.id && ["ready", "read"].includes(row.state)) }
+    function pickDay(day) { planDay = day; if (day.length === 10) planWeek = Math.floor(daysTo(day) / 7) * 7 }
+    function draftPlan(row) { planTime = row.plan.time; planWeek = 0; pickDay(row.plan.day !== "" && daysTo(row.plan.day) < 0 ? "?" : row.plan.day) }
+    function addPlan(row) {
+        if (planDay === "?" || (planDay !== "" && daysTo(planDay) < 0)) { say("Pick a day first."); return }
+        catchAction(["plan", row.id, planDay === "" ? "someday" : planDay + (planTime ? "T" + planTime.replace(":", "") : "")].concat(row.clash ? ["--new"] : []));
+    }
+    // Keys on an open card: ← → day, t time, a add.
+    function planKey(event) {
+        let s = selected();
+        if (!s || s.kind !== "caught" || caughtOpen !== s.row.id || !choosing(s.row)) return false;
+        if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+            let n = (planDay.length === 10 ? daysTo(planDay) : -1) + (event.key === Qt.Key_Right ? 1 : -1);
+            pickDay(n < 0 ? "" : iso(dayAt(n)));
+        } else if (event.text === "t") planTime = planTimes[(planTimes.findIndex(t => t[1] === planTime) + 1) % 4][1];
+        else if (event.text === "a") addPlan(s.row);
+        else return false;
+        return true;
+    }
     function catchAction(args, text) { catchComponent.createObject(root, {command:[catcher].concat(args), text:text || "", adding:args[0] === "add", running:true}) }
     function addCaught(text) { if (text.trim() !== "") catchAction(keepPrivate ? ["add", "--private"] : ["add"], text) }
-    Timer { interval: 3000; repeat: true; running: root.shown && !!root.caught && root.caught.rows.some(r => r.state === "waiting"); onTriggered: root.readCaught() }
+    Timer { interval: 3000; repeat: true; running: root.shown && !!root.caught && root.caught.rows.some(r => ["waiting", "adding"].includes(r.state)); onTriggered: root.readCaught() }
     Process {
         id: caughtProcess
         property string line: ""
@@ -185,6 +218,7 @@ ShellRoot {
                 if (!result || !result.ok) root.say(result && result.error ? result.error : "Couldn't save that. Try again.");
                 // The text stays in the field until it is safely stored.
                 else if (adding) { if (field.text === text) field.text = ""; root.keepPrivate = false }
+                else if (command[1] === "plan") root.refresh();
                 root.readCaught();
                 destroy();
             }
@@ -278,13 +312,63 @@ ShellRoot {
         property string label: ""
         property bool filled: false
         property bool big: false
+        property bool picked: false
         signal pressed()
         // Extra padding: at fractional scales the hinted pixel font draws wider than its measured width.
         implicitWidth: labelText.implicitWidth + (big ? 42 : 26); implicitHeight: big ? 48 : 26
-        radius: 2; color: filled ? (mouse.containsMouse ? root.p.glow : root.p.hi) : (mouse.containsMouse ? root.p.selected : "transparent")
-        border.color: filled || mouse.containsMouse ? root.p.hi : root.p.control
+        radius: 2; color: filled ? (mouse.containsMouse ? root.p.glow : root.p.hi) : picked ? root.p.line : (mouse.containsMouse ? root.p.selected : "transparent")
+        border.color: filled || picked || mouse.containsMouse ? root.p.hi : root.p.control
         Glow { id: labelText; anchors.centerIn: parent; text: key.label; font.family: key.big ? root.crt : root.mono; font.pixelSize: key.big ? 28 : 11; color: key.filled ? root.p.bg : root.p.hi; glowing: !key.filled }
         MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { key.pressed(); keys.forceActiveFocus() } }
+    }
+    component PlanCard: Column {
+        id: card
+        property var row
+        readonly property bool dated: root.planDay.length === 10
+        width: parent ? parent.width : 0; spacing: 9
+        Glow { width: parent.width; wrapMode: Text.Wrap; text: card.row.plan.title; font.family: root.face(text); font.pixelSize: root.px(text, 26); color: root.p.hi }
+        Small { color: root.p.read; font.pixelSize: 13; text: root.planDay === "?" ? "That was for " + root.longWhen(card.row.plan.day) + ". Pick a new day." : card.dated ? root.longWhen(root.planDay) : "Which day?" }
+        Row {
+            spacing: 4
+            Key { height: 42; label: "◂"; onPressed: root.planWeek = Math.max(0, root.planWeek - 7) }
+            Repeater {
+                model: 7
+                Rectangle {
+                    id: cell; required property int index
+                    readonly property var date: root.dayAt(root.planWeek + index)
+                    readonly property bool picked: root.planDay === root.iso(date)
+                    width: 48; height: 42; radius: 2; color: picked ? root.p.line : cellMouse.containsMouse ? root.p.selected : "transparent"; border.color: picked || cellMouse.containsMouse ? root.p.hi : root.p.border
+                    Small { anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 5 } font.pixelSize: 9; text: cell.date.toLocaleDateString(Qt.locale("en_GB"), "ddd").toUpperCase(); color: cell.picked ? root.p.hi : root.p.muted }
+                    Small { anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 4 } font.pixelSize: 14; text: cell.date.getDate(); color: cell.picked ? root.p.hi : root.p.read }
+                    MouseArea { id: cellMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.planDay = root.iso(cell.date); keys.forceActiveFocus() } }
+                }
+            }
+            Key { height: 42; label: "▸"; onPressed: root.planWeek += 7 }
+            Key { height: 42; label: "NO DAY"; picked: root.planDay === ""; onPressed: root.planDay = "" }
+        }
+        Small { visible: card.dated; color: root.p.read; font.pixelSize: 13; text: root.planTime ? "At " + root.planTime : "What time?" }
+        Row {
+            visible: card.dated; spacing: 4
+            Repeater { model: root.planTimes; Key { required property var modelData; label: modelData[0]; picked: root.planTime === modelData[1]; onPressed: root.planTime = modelData[1] } }
+            Rectangle {
+                readonly property bool own: !root.planTimes.some(t => t[1] === root.planTime)
+                width: 66; height: 26; radius: 2; color: own ? root.p.line : root.p.surface; border.color: own || timeField.activeFocus ? root.p.hi : root.p.control
+                TextInput {
+                    id: timeField
+                    function typed() { let t = /^([01]?\d|2[0-3])[:.]?([0-5]\d)$/.exec(text); return t && text.length > 3 ? t[1].padStart(2, "0") + ":" + t[2] : "" }
+                    function follow() { if (typed() !== root.planTime || root.planTime === "") text = root.planTimes.some(t => t[1] === root.planTime) ? "" : root.planTime }
+                    anchors.fill: parent; horizontalAlignment: TextInput.AlignHCenter; verticalAlignment: TextInput.AlignVCenter
+                    color: root.p.hi; font.family: root.mono; font.pixelSize: 11; maximumLength: 5; selectByMouse: true
+                    Component.onCompleted: follow()
+                    onTextEdited: if (typed() !== "") root.planTime = typed()
+                    Connections { target: root; function onPlanTimeChanged() { timeField.follow() } }
+                    Keys.onPressed: event => { if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape].includes(event.key)) { keys.forceActiveFocus(); event.accepted = true } }
+                    Small { visible: timeField.text === ""; anchors.centerIn: parent; text: "10:30…" }
+                }
+            }
+        }
+        Small { visible: card.row.clash !== ""; width: parent.width; wrapMode: Text.Wrap; color: root.p.read; text: "You already have a task called “" + card.row.clash + "”. Add this one with its date in the name?" }
+        Small { text: "← → day   t time   a add" }
     }
     component Kicker: RowLayout {
         property string label: ""
@@ -307,6 +391,7 @@ ShellRoot {
             id: keys
             anchors.fill: parent; focus: true
             Keys.onPressed: event => {
+                if (root.planKey(event)) { event.accepted = true; return }
                 if (event.key === Qt.Key_Escape) root.hidePanel();
                 else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) { let n = root.entries().length; if (n) { root.selection = Math.max(0, Math.min(n - 1, root.selection + (event.key === Qt.Key_Down ? 1 : -1))); root.choosePicked = true } }
                 else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.activate(false);
@@ -382,8 +467,9 @@ ShellRoot {
                             Kicker {
                                 readonly property int ready: root.caught ? root.caught.rows.filter(r => r.state === "ready").length : 0
                                 readonly property int waiting: root.caught ? root.caught.rows.filter(r => r.state === "waiting").length : 0
+                                readonly property int plans: root.caught ? root.caught.rows.filter(r => r.state === "plan").length : 0
                                 label: "CAUGHT"
-                                side: [ready ? ready + (ready === 1 ? " answer ready" : " answers ready") : "", waiting ? waiting + " on the way" : ""].filter(x => x).join(" · ")
+                                side: [plans ? plans + (plans === 1 ? " plan to check" : " plans to check") : "", ready ? ready + (ready === 1 ? " answer ready" : " answers ready") : "", waiting ? waiting + " on the way" : ""].filter(x => x).join(" · ")
                             }
                             RowLayout {
                                 Layout.fillWidth: true; Layout.topMargin: 4; Layout.bottomMargin: 2; spacing: 8
@@ -422,7 +508,9 @@ ShellRoot {
                                 Rectangle {
                                     id: thought; required property var modelData; required property int index
                                     readonly property bool open: root.caughtOpen === modelData.id
-                                    readonly property bool fresh: modelData.state === "ready"
+                                    readonly property bool fresh: modelData.state === "ready" || modelData.state === "plan"
+                                    readonly property bool choosing: root.choosing(modelData)
+                                    readonly property bool planned: modelData.state === "adding" || modelData.state === "added"
                                     Layout.fillWidth: true; implicitHeight: thoughtColumn.implicitHeight
                                     color: open || thoughtHover.hovered || root.isSelected("caught", modelData.id) ? root.p.selected : "transparent"
                                     HoverHandler { id: thoughtHover }
@@ -439,20 +527,26 @@ ShellRoot {
                                             }
                                             Small {
                                                 id: status; anchors { right: parent.right; rightMargin: 10; top: parent.top; topMargin: 10 }
-                                                text: ({ready: thought.modelData.from + " · " + thought.modelData.when, waiting: "the Council is looking into it", failed: "no answer came", read: thought.modelData.when, private: thought.modelData.when + " · private, never sent"})[thought.modelData.state]
+                                                text: ({plan: "a plan? · " + (thought.modelData.plan ? root.shortWhen(thought.modelData.plan.day) : ""), adding: "being added to your plan", added: "in your plan · " + (thought.modelData.task ? root.shortWhen(thought.modelData.task.scheduled) : ""), ready: thought.modelData.from + " · " + thought.modelData.when, waiting: "the Council is looking into it", failed: "no answer came", read: thought.modelData.when, private: thought.modelData.when + " · private, never sent"})[thought.modelData.state]
                                             }
                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { keys.forceActiveFocus(); root.openCaught(thought.modelData) } }
                                         }
                                         Column {
                                             visible: thought.open; x: 31; width: parent.width - 45; spacing: 8; bottomPadding: 14
-                                            Glow { visible: thought.modelData.lead !== ""; width: parent.width; wrapMode: Text.Wrap; text: thought.modelData.lead; font.family: root.face(text); font.pixelSize: root.px(text, 26); color: root.p.hi }
+                                            Loader { active: thought.open && thought.choosing; visible: active; width: parent.width; sourceComponent: Component { PlanCard { row: thought.modelData } } }
+                                            Glow { visible: !!thought.modelData.task; text: thought.modelData.task ? root.longWhen(thought.modelData.task.scheduled) : ""; font.family: root.face(text); font.pixelSize: root.px(text, 26); color: root.p.hi }
+                                            Glow { visible: thought.modelData.lead !== "" && !thought.choosing && !thought.planned; width: parent.width; wrapMode: Text.Wrap; text: thought.modelData.lead; font.family: root.face(text); font.pixelSize: root.px(text, 26); color: root.p.hi }
                                             Text {
-                                                width: Math.min(parent.width, 640); wrapMode: Text.Wrap; textFormat: Text.PlainText; font.family: root.mono; font.pixelSize: 13; lineHeight: 1.35; color: root.p.read; visible: text !== ""
-                                                text: ({waiting: "Not answered yet.", failed: "The Council couldn't answer this one. Your thought is safe.", private: "Private. No model has seen this."})[thought.modelData.state] || thought.modelData.why
+                                                width: Math.min(parent.width, 640); wrapMode: Text.Wrap; textFormat: Text.PlainText; font.family: root.mono; font.pixelSize: 13; lineHeight: 1.35; color: root.p.read; visible: text !== "" && !thought.choosing
+                                                text: ({waiting: "Not answered yet.", failed: "The Council couldn't answer this one. Your thought is safe.", private: "Private. No model has seen this.", adding: "Being added to your plan.", added: thought.modelData.task ? "Task: " + thought.modelData.task.title : ""})[thought.modelData.state] || thought.modelData.why
                                             }
                                             Row {
                                                 spacing: 8; topPadding: 4
-                                                Key { visible: ["ready", "read"].includes(thought.modelData.state); label: "GOT IT"; onPressed: root.openCaught(thought.modelData) }
+                                                Key { visible: ["ready", "read", "added"].includes(thought.modelData.state) && !thought.choosing; label: "GOT IT"; onPressed: root.openCaught(thought.modelData) }
+                                                Key { visible: !!thought.modelData.plan && ["ready", "read"].includes(thought.modelData.state) && !thought.choosing; label: "ADD TO PLAN"; onPressed: { root.draftPlan(thought.modelData); root.planFor = thought.modelData.id } }
+                                                Key { visible: !!thought.modelData.task && thought.modelData.task.uri !== ""; label: "OPEN TASK"; onPressed: { Qt.openUrlExternally(thought.modelData.task.uri); root.hidePanel() } }
+                                                Key { visible: thought.choosing; filled: true; label: thought.modelData.clash ? "ADD WITH ITS DATE" : "ADD TO PLAN"; onPressed: root.addPlan(thought.modelData) }
+                                                Key { visible: thought.choosing; label: "JUST A THOUGHT"; onPressed: { root.planFor = ""; root.catchAction(["thought", thought.modelData.id]) } }
                                                 Key { visible: thought.modelData.state === "failed"; label: "TRY AGAIN"; onPressed: root.catchAction(["retry", thought.modelData.id]) }
                                                 Key { label: root.deleting === thought.modelData.id ? "DELETE ON BOTH?" : "DELETE"; onPressed: root.deleteCaught(thought.modelData) }
                                             }

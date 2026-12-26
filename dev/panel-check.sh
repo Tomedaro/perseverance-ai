@@ -158,8 +158,25 @@ grim "$out/catch-open.png"
 wtype -k F13 -s 300 -k Return -s 1200                 # and fold it away
 wtype -k F13 -s 300 -k Down -s 200 -k c -s 300 'Why is glass clear? cgl' -s 300 -k Escape -s 300 -k c -s 300 -k Return -s 1500
 grim "$out/catch-added.png"
-printf 'read 00000001-0000-4000-8000-000000000000\nadd\n' >"$tmp/expected-catch"
+
+# Plan card (change 0019): open it, move a day on, pick the first time, type another one, add it.
+quickshell ipc -p "$root/quickshell/home" call perseverance toggle
+sleep .5
+quickshell ipc -p "$root/quickshell/home" call perseverance toggle
+sleep 1.5
+wtype -k F13 -s 300 -k Down -k Down -k Down -s 300 -k Return -s 1200
+grim "$out/plan-open.png"
+wtype -k F13 -s 300 -k Right -s 200 -k t -s 500
+grim "$out/plan-picked.png"
+echo "905 561" >&"$clicks"; sleep .5
+wtype -k F13 -s 300 '10:45' -s 300 -k Return -s 300
+grim "$out/plan-typed.png"
+wtype -k F13 -s 300 -k a -s 1500
+grim "$out/plan-added.png"
+church=00000004-0000-4000-8000-000000000000 day=$(date -d '2 days' +%F)
+printf 'read 00000001-0000-4000-8000-000000000000\nadd\nread %s\nplan %s %sT1045\n' $church $church "$day" >"$tmp/expected-catch"
 if ! diff -u "$tmp/expected-catch" "$CATCH_LOG"; then echo 'FAIL: catch calls mismatch'; exit 1; fi
 if ! grep -rqF '"text": "Why is glass clear? cgl"' "$CATCH_VAULT/Perseverance/Catch/thoughts"; then echo 'FAIL: typed thought not saved'; exit 1; fi
+if ! grep -qF "scheduled: \"${day}T10:45\"" "$CATCH_VAULT/TaskNotes/Tasks/Go to the Chinese church.md"; then echo 'FAIL: planned task not created'; exit 1; fi
 if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk,listen,catch}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
-echo "PASS: six states, keyboard actions, stable hover, listen row and caught section ($out)"
+echo "PASS: six states, keyboard actions, stable hover, listen row, caught section and plan card ($out)"

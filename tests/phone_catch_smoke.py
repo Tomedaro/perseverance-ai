@@ -105,13 +105,13 @@ class PhoneCatch(unittest.TestCase):
         for answer in (None, str(self.sdcard / "Documents")):
             self.assertNotIn("CatchRoot", run("setup.js", self.sdcard, answer=answer)["G"])
 
-    def list(self, *commands):
-        """thoughts.js against the real folder: run the commands, then read and parse."""
+    def list(self, *commands, also="null"):
+        """thoughts.js against the real folder: run the commands, then read and parse; `also` is a JS expression."""
         js = json.dumps
         source = ("import * as std from 'std';\nstd.evalScript(" + js((PHONE / "thoughts.js").read_text(encoding="utf-8")) + ");\n"
                   "const sh = c => { const p = std.popen(c, 'r'); const o = p.readAsString(); p.close(); return o };\n"
                   "const said = " + js(list(commands)) + ".map(([id, kind]) => sh(markCommand(" + js(str(self.root)) + ", id, kind)));\n"
-                  "print(JSON.stringify({said, rows: parse(sh(readCommand(" + js(str(self.root)) + ")))}));")
+                  "print(JSON.stringify({said, rows: parse(sh(readCommand(" + js(str(self.root)) + "))), also: " + also + "}));")
         with tempfile.NamedTemporaryFile("w", suffix=".mjs", encoding="utf-8") as file:
             file.write(source)
             file.flush()
@@ -136,9 +136,49 @@ class PhoneCatch(unittest.TestCase):
         self.assertEqual(result["said"], ["OK\n", "OK\n"])
         self.assertEqual(sorted(r["state"] for r in result["rows"]), ["read", "ready"])
         self.assertEqual(count(), "1")
-        self.assertEqual(laptop.marks(), {"read": {ids["later"]}, "deleted": {ids["mine"]}})
+        self.assertEqual(laptop.marks(), {"read": {ids["later"]}, "thought": set(), "deleted": {ids["mine"]}})
         self.assertEqual(sorted(t.text for t in laptop.thoughts()), ["a « b »\nc 'd'", "later"])
         self.assertFalse((self.root / f"thoughts/{ids['mine']}.json").exists())
+
+    def test_plans_agree_with_the_laptop(self):
+        for text in ("a", "b", "c", "d"):
+            self.save(catch_text=text)
+        laptop, state = catch.Store(self.vault), catch.State(self.sdcard / "state")
+        ids = {t.text: t.id for t in laptop.thoughts()}
+        plan = lambda text: {"sure": text != "d", "title": f"Task {text}", "day": "+1", "time": ""}
+        model = type("Model", (), {"propose": lambda self, text: {"lead": "x", "why": "y", "plan": plan(text)}})()
+        catch.answer_waiting(laptop, state, model)
+        states = lambda rows: {r["text"]: (r["state"], r["clash"]) for r in rows}
+
+        def both(*commands):
+            phone = self.list(*commands)["rows"]
+            view = catch.view(laptop, state)
+            self.assertEqual(states(phone), states(view["rows"] + view["earlier"]))
+            return states(phone)
+        self.assertEqual({t: s for t, (s, _) in both().items()}, {"a": "plan", "b": "plan", "c": "plan", "d": "ready"})
+        (self.vault / "TaskNotes/Tasks").mkdir(parents=True)
+        (self.vault / "TaskNotes/Tasks/Task b.md").write_text("mine")
+        asked = both([ids["a"], "plan.2030-01-02T0900"], [ids["b"], "plan.2030-01-02"], [ids["c"], "thought"], [ids["d"], "plan.someday"])
+        self.assertEqual({t: s for t, (s, _) in asked.items()}, {"a": "adding", "b": "adding", "c": "read", "d": "adding"})
+        catch.add_plans(laptop, state)
+        self.assertEqual(both(), {"a": ("added", ""), "b": ("plan", "Task b"), "c": ("read", ""), "d": ("added", "")})
+        self.assertEqual([r["scheduled"] for r in self.list()["rows"] if r["text"] == "a"], ["2030-01-02T09:00"])
+        self.assertEqual(both([ids["b"], "plan.2030-01-02.new"])["b"][0], "adding")
+        catch.add_plans(laptop, state)
+        self.assertEqual(both()["b"][0], "added")
+
+    def test_what_is_picked_on_the_card(self):
+        (self.root).mkdir(parents=True)
+        now = "new Date(2027, 2, 27, 23, 50).getTime()"  # the clocks change the next night
+        row = "{ id: 'x', plan: { day: %s, time: '09:00' } }"
+        result = self.list(also="[" + ", ".join([
+            f"firstPick({row % repr('2027-03-28')}, {now})", f"firstPick({row % repr('2027-04-09')}, {now})",
+            f"firstPick({row % repr('2027-03-26')}, {now})", f"iso(dayAt(1, {now}))", f"iso(dayAt(5, {now}))",
+            "planKind({ day: '2027-03-28', time: '09:00' })", "planKind({ day: '2027-03-28', time: '' }, true)",
+            "planKind({ day: '', time: '09:00' })", "longWhen('2027-03-28T09:00')"]) + "]")["also"]
+        self.assertEqual([(p["day"], p["week"]) for p in result[:3]], [("2027-03-28", 0), ("2027-04-09", 7), ("?", 0)])
+        self.assertEqual(result[3:], ["2027-03-28", "2027-04-01", "plan.2027-03-28T0900", "plan.2027-03-28.new",
+                                      "plan.someday", "Sunday 28 March, 09:00"])
 
     def test_an_unreadable_folder_is_not_an_empty_list(self):
         self.assertIsNone(self.list()["rows"])

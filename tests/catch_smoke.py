@@ -12,7 +12,7 @@ import sys
 import tempfile
 import unittest
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -20,6 +20,10 @@ from ai_system import catch
 from ai_system.planning import CodexModel, PlanningUnavailable
 
 GOOD = {"lead": "Say « j’ai bien mangé ».", "why": "It is what people say."}
+
+
+def planned(day="+1", time="", *, sure=True, title="Go to the Chinese church"):
+    return {**GOOD, "plan": {"sure": sure, "title": title, "day": day, "time": time}}
 
 
 class Model:
@@ -217,6 +221,126 @@ class Catch(unittest.TestCase):
         self.assertFalse(self.cli("read", "../../Goals")[1]["ok"])
         self.assertIn(f"marks/{id}.laptop.deleted", self.files())
         self.assertEqual((self.vault / "Perseverance/Goals.md").read_text(), "PRIVATE GOALS")
+
+    # Plans (change 0019)
+
+    def tasks(self):
+        return {p.stem: p.read_text() for p in (self.vault / "TaskNotes/Tasks").glob("*.md")}
+
+    def row(self, id):
+        view = self.view()
+        return next(r for r in view["rows"] + view["earlier"] if r["id"] == id)
+
+    def plan(self, reply=None, **thought):
+        id = self.phone("Go to the Chinese church tomorrow", **thought)
+        self.answer(Model(reply or planned()))
+        return id
+
+    def in_days(self, n):
+        return (datetime.now().date() + timedelta(days=n)).isoformat()
+
+    def test_the_day_counts_from_when_it_was_caught(self):
+        saturday = date(2026, 12, 26)
+        for said, day in {"+0": "2026-12-26", "+1": "2026-12-27", " Sunday": "2026-12-27", "saturday": "2027-01-02", "+14": "2027-01-09",
+                          "12-30": "2026-12-30", "01-03": "2027-01-03", "02-29": "2028-02-29"}.items():
+            self.assertEqual(str(catch.resolve_day(said, saturday)), day, said)
+        for said in ("", "tomorrow", "13-40", "02-30", "2026-12-27", None, 1):
+            self.assertIsNone(catch.resolve_day(said, saturday), said)
+        self.assertEqual(catch.resolve_day("+1", date(2027, 2, 28)), date(2027, 3, 1))
+        self.assertEqual(catch.resolve_day("+1", date(2027, 3, 27)), date(2027, 3, 28))  # the clocks change that night
+        # Caught just before midnight and answered later; also when the phone was in another time zone.
+        for at in ("2026-12-26T23:50:00+01:00", "2026-12-26T00:10:00+09:00"):
+            self.assertEqual(self.row(self.plan(created_at=at))["plan"]["day"], "2026-12-27")
+
+    def test_a_plan_waits_for_a_press_and_becomes_one_task(self):
+        id = self.plan(planned(time="morning"))
+        self.phone_mark(id, "read")
+        self.assertEqual((self.row(id)["state"], self.row(id)["plan"]["time"]), ("plan", "09:00"))
+        self.assertEqual([r["id"] for r in self.view()["rows"]], [id])
+        self.assertEqual(self.tasks(), {})
+        self.phone_mark(id, f"plan.{self.in_days(2)}T1030")
+        self.assertEqual(self.row(id)["state"], "adding")
+        self.answer(Model())
+        self.assertEqual(list(self.tasks()), ["Go to the Chinese church"])
+        self.assertIn(f'scheduled: "{self.in_days(2)}T10:30"', self.tasks()["Go to the Chinese church"])
+        row = self.row(id)
+        self.assertEqual((row["state"], row["task"]["scheduled"]), ("added", f"{self.in_days(2)}T10:30"))
+        self.assertTrue(row["task"]["uri"].endswith("file=TaskNotes%2FTasks%2FGo%20to%20the%20Chinese%20church"))
+        # Pressed again, on both devices, with other choices.
+        self.phone_mark(id, "plan.someday")
+        self.assertEqual(self.cli("plan", id, self.in_days(3))[0], 0)
+        self.answer(Model())
+        self.assertEqual(len(self.tasks()), 1)
+
+    def test_a_late_request_keeps_its_day(self):
+        id = self.plan(minutes=3 * 1440)
+        self.phone_mark(id, f"plan.{self.in_days(-2)}")
+        self.answer(Model())
+        self.assertIn(f'scheduled: "{self.in_days(-2)}"', self.tasks()["Go to the Chinese church"])
+
+    def test_a_passed_day_is_never_moved(self):
+        id = self.plan(minutes=3 * 1440)
+        self.assertEqual((self.row(id)["state"], self.row(id)["plan"]["day"]), ("plan", self.in_days(-2)))
+        self.assertEqual(self.cli("plan", id, self.in_days(-2))[1]["error"], "That day has passed. Pick another one.")
+        for bad in ("2026-02-30", "tomorrow", "2026-12-27T2560", "../x"):
+            self.assertFalse(self.cli("plan", id, bad)[1]["ok"], bad)
+        self.assertEqual((self.tasks(), self.row(id)["state"]), ({}, "plan"))
+        self.assertEqual(self.cli("plan", id, "someday")[0], 0)
+        self.assertNotIn("scheduled", self.tasks()["Go to the Chinese church"])
+
+    def test_a_taken_title_is_reported_and_the_note_untouched(self):
+        note = self.vault / "TaskNotes/Tasks/Go to the Chinese church.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("mine")
+        id, day = self.plan(), self.in_days(1)
+        self.assertIn("already have a task", self.cli("plan", id, day)[1]["error"])
+        self.assertEqual((self.row(id)["state"], self.row(id)["clash"]), ("plan", "Go to the Chinese church"))
+        self.phone_mark(id, f"plan.{day}.new")
+        self.answer(Model())
+        self.assertEqual(self.row(id)["state"], "added")
+        self.assertEqual((note.read_text(), len(self.tasks())), ("mine", 2))
+        self.assertIn(f"Go to the Chinese church {date.fromisoformat(day):%-d %b}", self.tasks())
+
+    def test_a_crash_on_either_side_of_the_task_makes_one_task(self):
+        real = catch.create_task
+        for before in (True, False):
+            id = self.plan(planned(title=f"Task {before}"))
+            self.phone_mark(id, f"plan.{self.in_days(1)}")
+
+            def crash(*args, **kw):
+                if not before:
+                    real(*args, **kw)
+                raise KeyboardInterrupt
+            with mock.patch.object(catch, "create_task", crash), self.assertRaises(KeyboardInterrupt):
+                self.answer(Model())
+            self.assertEqual(self.row(id)["state"], "adding")
+            self.answer(Model())
+            self.assertEqual(self.row(id)["state"], "added")
+        self.assertEqual(sorted(self.tasks()), ["Task False", "Task True"])
+
+    def test_deleting_a_thought(self):
+        added, asked = self.plan(), self.plan(planned(title="Never"))
+        self.cli("plan", added, self.in_days(1))
+        self.phone_mark(asked, f"plan.{self.in_days(1)}")
+        self.phone_mark(asked, "deleted")
+        self.cli("delete", added)
+        self.answer(Model())
+        self.assertEqual(list(self.tasks()), ["Go to the Chinese church"])
+        self.assertEqual([f for f in self.files() if not f.startswith("marks/")], [])
+
+    def test_a_thought_that_is_not_a_plan(self):
+        sure, unsure = self.plan(), self.plan(planned(sure=False))
+        self.assertEqual(self.row(unsure)["state"], "ready")
+        self.assertEqual(self.cli("thought", sure)[0], 0)
+        self.assertEqual((self.row(sure)["state"], self.row(sure)["lead"]), ("read", GOOD["lead"]))
+        self.assertEqual(self.cli("plan", sure, "someday")[0], 0)  # a change of mind
+        self.assertEqual(self.cli("plan", self.plan(GOOD), "someday")[1]["error"], "There is no plan in that thought.")
+
+    def test_an_unusable_plan_leaves_the_remark(self):
+        for raw in ("x", {}, {"title": " ./: "}, {"title": 3}):
+            self.assertEqual(self.row(self.plan({**GOOD, "plan": raw}))["state"], "ready")
+        plan = self.row(self.plan(planned("soon", "25:99", title="Call: mum / dad?")))["plan"]
+        self.assertEqual(plan, {"sure": True, "title": "Call mum dad", "day": "", "time": ""})
 
     def test_codex_gets_the_instructions_and_nothing_else(self):
         tool, home = self.tmp / "codex", self.tmp / "codex-home"

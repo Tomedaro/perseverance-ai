@@ -1,6 +1,6 @@
 # Change 0019 — A caught plan can become a task
 
-Status: draft, awaiting approval.
+Status: approved by the user on 2026-12-26. Built; live acceptance pending, see [evidence](EVIDENCE.md).
 
 ## Why
 
@@ -9,10 +9,10 @@ On 2026-12-26 the user caught "Go to the Chinese church tomorrow". It was answer
 ## Behavior
 
 - When a thought is something the user intends to do, its answer carries a **plan card** instead of a remark: a short title, the day, the time if one was given, and one question if something needed is missing ("What time?").
-- The question is answered with keys, not typing: Morning, Afternoon, Evening, a time, or No time. The day can be changed the same way.
+- The question is answered with keys, not typing: Morning (09:00), Afternoon (14:00), Evening (19:00), a time, or No time. The day is picked from a week, or left out with No day; a task without a day is a loose end.
 - **ADD TO PLAN** creates one TaskNotes task. **JUST A THOUGHT** turns the card into an ordinary read thought. Without a press, nothing is created.
 - A plan card whose day has passed says so and asks for a new day. It is never moved by itself.
-- After adding, the thought shows the day and time and links to the task.
+- After adding, the thought shows the day and time. On the laptop it also opens the task.
 - A wish without intent to act now ("maybe one day…") stays a remark. When unsure, it is a remark with an ADD TO PLAN key.
 
 ## Dates and privacy
@@ -21,9 +21,10 @@ The model still gets no date. It returns the day in relative form ("tomorrow", "
 
 ## Writing the task
 
-- The laptop creates the task with the planner's existing create-only routine (ADR 0010). It never overwrites or changes an existing note; a title that already exists is reported.
+- The laptop creates the task with the planner's existing create-only routine (ADR 0010). It never overwrites or changes an existing note. A title that already exists is reported, and the user can add the task with its date in the title instead.
 - The phone does not write tasks. ADD TO PLAN there writes a request in `Perseverance/Catch/marks/`, and the laptop creates the task when it is on. The phone says "Will be added when your laptop is on" until then.
 - One request creates at most one task, also after a crash or a repeated sync.
+- A request that reaches the laptop after its day has passed still creates the task on that day, because the user asked for it. It then shows as a loose end.
 
 ## Not included
 

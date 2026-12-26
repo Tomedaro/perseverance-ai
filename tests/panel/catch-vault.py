@@ -1,4 +1,4 @@
-"""Fills a scratch vault for the panel check: one waiting thought, two answers, one private thought."""
+"""Fills a scratch vault for the panel check: one waiting thought, two answers, one private thought, one plan."""
 import datetime
 import json
 import pathlib
@@ -16,6 +16,7 @@ ROWS = [
     ("How does a heat pump warm a house with cold air?",
      ("Cold air still holds heat.", "The fluid in the pump is colder than the air outside, so heat flows into it."), False),
     ("Вещи на продажу", None, True),
+    ("Go to the Chinese church tomorrow", ("Sit near the back the first time.", "You can watch before you join in."), False),
 ]
 now = datetime.datetime.now().astimezone()
 for n, (text, answer, private) in enumerate(ROWS):
@@ -24,5 +25,7 @@ for n, (text, answer, private) in enumerate(ROWS):
     (root / f"thoughts/{id}.json").write_text(json.dumps(
         {"schema_version": "catch_thought.v1", "id": id, "device": "phone", "created_at": at, "private": private, "text": text}))
     if answer:
+        plan = {"sure": True, "title": "Go to the Chinese church", "time": "",
+                "day": (now.date() + datetime.timedelta(days=1)).isoformat()} if "tomorrow" in text else None
         (root / f"answers/{id}.json").write_text(json.dumps(
-            {"schema_version": "catch_answer.v1", "id": id, "lead": answer[0], "why": answer[1]}))
+            {"schema_version": "catch_answer.v1", "id": id, "lead": answer[0], "why": answer[1], "plan": plan}))
