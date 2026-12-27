@@ -10,8 +10,12 @@
 
 All 13 open tasks were closed as done, as tomorrow, as let go, and mixed. Each time 13 notes changed, the reader reported the new state, and undo made the copy identical to the original. The vault itself was not touched.
 
+## Live, 2026-12-27
+
+The user tried the view in the preview: "It works, looks great!" He asked for it to be installed.
+
 ## Not yet observed
 
-- Closing a real day, and a goal lighting up from it.
+- A goal lighting up from a day closed in the installed panel.
 - TaskNotes in a running Obsidian showing a task finished this way.
 - The evening reminder opening the view.

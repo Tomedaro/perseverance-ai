@@ -1,6 +1,6 @@
 # Change 0021 — Close the day inside the home panel
 
-Status: approved by the user on 2026-12-27 ("Yes, build the evening close"), including marking tasks done.
+Status: approved by the user on 2026-12-27 ("Yes, build the evening close"), including marking tasks done. Accepted live the same day; see [evidence](EVIDENCE.md).
 
 ## Why
 
