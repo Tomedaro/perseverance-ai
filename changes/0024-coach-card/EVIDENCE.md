@@ -23,9 +23,9 @@ Five made-up tasks were sent through the user's ChatGPT subscription, in English
 
 ## Live, 2026-12-27
 
-The user taught it French in the preview (kitty and Anki) and asked for a workspace of his choosing, which was then added.
+The user taught it French in the preview (kitty and Anki) and asked for a workspace of his choosing. With that added he tried it again: "It works great!" He asked for the install.
 
 ## Not yet observed
 
-- A chosen workspace on the user's own desktop.
-- Whether Zen, ChatGPT and Anki behave as their stand-ins did.
+- The installed panel, and Super+N opening the card.
+- Whether a browser page and ChatGPT open as their stand-ins did.

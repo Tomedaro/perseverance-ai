@@ -1,6 +1,6 @@
 # Change 0024 — START opens the right things, and the Coach card
 
-Status: approved by the user on 2026-12-27 ("The screens look great! Both suggestions suit me, build."), from a clickable mock-up. Not yet accepted live; see [evidence](EVIDENCE.md).
+Status: approved by the user on 2026-12-27 ("The screens look great! Both suggestions suit me, build."), from a clickable mock-up. Accepted in the preview the same day ("It works great!"); see [evidence](EVIDENCE.md).
 
 ## Why
 
