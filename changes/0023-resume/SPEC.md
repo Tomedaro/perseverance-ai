@@ -1,6 +1,6 @@
 # Change 0023 — Resume: come back to where you stopped
 
-Status: approved by the user on 2026-12-27 ("Looks great! Keep the lines private for now… Build."), from a clickable mock-up. Not yet accepted live; see [evidence](EVIDENCE.md).
+Status: approved by the user on 2026-12-27 ("Looks great! Keep the lines private for now… Build."), from a clickable mock-up. Accepted in the preview the same day ("It works, feels right!"); see [evidence](EVIDENCE.md).
 
 ## Why
 
