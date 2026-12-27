@@ -95,6 +95,22 @@ ShellRoot {
     property string placeSay: ""
     property bool placeUndo: false
     property bool placeBusy: false
+    // What START opens, being asked or changed (change 0024): {id, title, scope, edit, options, keep, all, adding}
+    property var learning: null
+    property string learnSay: ""
+    property bool learnBusy: false
+    property var appList: []          // installed applications, read when one is being added
+    // The Coach card: "" = none, "small", "full", "stop", "stuck", "tired", "thinking", "reply", "learn" or "done"
+    property string coach: ""
+    property string coachMonitor: ""  // where the card was asked for; "" = where the task's workspace is
+    property bool coachHovered: false
+    property string coachNote: ""
+    property string startedId: ""     // just started: its card opens once
+    property int coachTurn: 0         // an answer to an older question is ignored
+    property string stuckSaid: ""
+    property string step: ""          // the smaller step ChatGPT offered
+    property string stepSay: ""       // why there is none
+    property var steps: []            // offered since "I'm stuck" was pressed
     property int minute: 0            // makes the clock move while the panel stays open
     Timer { interval: 60000; repeat: true; running: root.shown; onTriggered: root.minute++ }
     function clockAfter(start, since) { minute; return Math.min(1439, start + Math.floor((Date.now() - since) / 60000)) }
@@ -135,11 +151,16 @@ ShellRoot {
     function showPanel(monitor, workspace) {
         screenTarget = screenForFocus(monitor); homeWorkspace = workspace || ""; shown = true; selection = 0; choosePicked = false; problems = null;
         planning = false; closing = false; kept = ""; keptLine = ""; placeSay = ""; asking = ""; askOnRead = false; minute++;
+        if (coach !== "learn") learning = null;
+        showCoach(onTask ? "small" : "");
         if (listener !== "" && !momentsProcess.running) momentsProcess.running = true;
         caughtOpen = ""; deleting = ""; earlierShown = false; goalOpen = ""; readCaught();
         refresh(); Qt.callLater(() => keys.forceActiveFocus());
     }
-    function hidePanel() { shown = false; asking = ""; stopListening() }
+    function hidePanel() {
+        if (shown) learning = null;
+        shown = false; asking = ""; problems = null; stopListening();
+    }
     // Scrolls a selected row into view, once the rows have their places.
     function reveal(row) {
         Qt.callLater(() => {
@@ -195,8 +216,10 @@ ShellRoot {
         let next = Object.assign({}, inflight); delete next[proc.rowId]; inflight = next;
         if (!result || !result.ok) { say(result && result.error ? result.error : "Perseverance couldn't complete that action."); return }
         if (proc.verb === "start" || proc.verb === "retry") {
+            startedId = proc.rowId;
             if ((result.failed && result.failed.length) || result.workspace_failed) { problems = result; problemId = proc.rowId }
             else hidePanel();
+            refresh();
         } else if (proc.verb === "let-go") { say("Let go: " + proc.row.title + ". It stays in your vault.", proc.row); refresh() }
         else if (proc.verb === "undo-let-go") { say("Undone"); refresh() }
         else hidePanel();
@@ -211,17 +234,138 @@ ShellRoot {
     function setPlace(args, input, told, canUndo) {
         if (placeBusy) return;
         placeBusy = true;
+        let task = onTask;
         dayComponent.createObject(root, {command:[engine].concat(args), input:input ? JSON.stringify(input) : "", done:r => {
+            let ok = !!r && r.ok;
             placeBusy = false; asking = "";
-            placeSay = r && r.ok ? told : r && r.error ? r.error : "Couldn't save that. Try again."; placeUndo = !!r && r.ok && canUndo;
+            placeSay = ok ? told : r && r.error ? r.error : "Couldn't save that. Try again."; placeUndo = ok && canUndo;
+            learning = ok && task && r.apps && r.apps.length ? learnFrom(task, r.apps) : null; learnSay = "";
+            // In the card a line that wasn't saved stays in its field.
+            if (!shown && (ok || coach !== "stop")) showCoach(learning ? "learn" : "done");
             keys.forceActiveFocus(); refresh();
         }, running:true});
     }
+    // The open applications are looked at only here, and only while nothing is remembered for this task.
+    function lookToo(args) { return onTask.kit ? args : args.concat(["--look"]) }
+    function stopTask(text) { if (onTask) setPlace(lookToo(["stop"]), {line:text}, text.trim() ? "Your place is saved." : "Saved without a line.", true) }
     function saveLine(text) {
-        if (asking === "stop") setPlace(["stop"], {line:text}, text.trim() ? "Your place is saved." : "Saved without a line.", true);
+        if (asking === "stop") stopTask(text);
         else if (placeTask) setPlace(["line", placeTask.id], {line:text}, "Your line is changed.", true);
     }
-    function finishTask() { if (onTask) setPlace(["finish"], null, onTask.repeats ? "Good. It repeats, so tick it in TaskNotes too." : "Good. The evening close will have it marked as done.", true) }
+    function finishTask() { if (onTask) setPlace(lookToo(["finish"]), null, onTask.repeats ? "Good. It repeats, so tick it in TaskNotes too." : "Good. The evening close will have it marked as done.", true) }
+    // What START opens (change 0024). Options are "app:ID", "page:URL" or "step:N" of what is remembered already.
+    readonly property string learnTitle: !learning ? "" : learning.edit ? "What should open for “" + learning.title + "”?" : "Open these next time?"
+    function learnFrom(task, apps) {
+        let options = apps.map(a => ({key:"app:" + a.id, label:a.name}));
+        return {id:task.id, title:task.title, scope:task.scope || null, edit:false, options:options, keep:options.slice(0, 5).map(o => o.key), all:!!task.scope, adding:false};
+    }
+    function editOpens(row) {
+        let options = (row.kit ? row.kit.labels : []).map((l, i) => ({key:"step:" + i, label:l}));
+        placeSay = ""; learnSay = "";
+        learning = {id:row.id, title:row.title, scope:row.scope || null, edit:true, options:options, keep:options.map(o => o.key), all:row.kit ? row.kit.all : !!row.scope, adding:false};
+        if (!options.length) addOpen();
+    }
+    function patchLearning(patch) { if (learning) learning = Object.assign({}, learning, patch); learnSay = "" }
+    function toggleOpen(key) { patchLearning({keep:learning.keep.includes(key) ? learning.keep.filter(k => k !== key) : learning.keep.concat([key])}) }
+    function addOpen() {
+        patchLearning({adding:true});
+        dayComponent.createObject(root, {command:[engine, "apps"], input:"", done:r => { if (r && r.ok) appList = r.apps }, running:true});
+    }
+    function appMatches(text) {
+        let t = text.trim().toLowerCase();
+        if (t === "") return [];
+        return appList.filter(a => a.name.toLowerCase().includes(t) && !learning.options.some(o => o.key === "app:" + a.id))
+            .sort((a, b) => b.name.toLowerCase().startsWith(t) - a.name.toLowerCase().startsWith(t)).slice(0, 6);
+    }
+    function addOption(key, label) { patchLearning({adding:false, options:learning.options.filter(o => o.key !== key).concat([{key:key, label:label}]), keep:learning.keep.filter(k => k !== key).concat([key])}) }
+    function addApp(app) { addOption("app:" + app.id, app.name) }
+    function enterOpen(text) {
+        let t = text.trim(), found = appMatches(t);
+        if (/^(https?:\/\/)?[^\s\/]+\.[^\s\/.]{2,}(\/\S*)?$/i.test(t)) {
+            let url = /^https?:\/\//i.test(t) ? t : "https://" + t;
+            addOption("page:" + url, url.replace(/^https?:\/\/(www\.)?/i, "").split(/[\/?#]/)[0]);
+        } else if (found.length) addApp(found[0]);
+        else { learnSay = t === "" ? "" : "No app with that name. A page needs its address."; return false }
+        return true;
+    }
+    function listOf(names) { return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1] }
+    function shorter(s, n) { return s.length > n ? s.slice(0, n - 1) + "…" : s }
+    function saveOpens() {
+        let l = learning;
+        if (!l || learnBusy) return;
+        learnBusy = true;
+        dayComponent.createObject(root, {command:[engine, "remember", l.id], input:JSON.stringify({keep:l.keep, all:l.all}), done:r => {
+            learnBusy = false;
+            if (!r || !r.ok) { learnSay = r && r.error ? r.error : "Couldn't save that. Try again."; return }
+            learning = null; placeUndo = false;
+            placeSay = "START will open " + (listOf(r.opens) || "nothing") + (l.all ? " for " + l.scope : " for this task") + ".";
+            if (!shown) showCoach("done");
+            refresh();
+        }, running:true});
+    }
+    function dismissLearning() { learning = null; learnSay = ""; if (!shown) showCoach("done") }
+    function learnKey(event) {
+        if (!learning) return false;
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) saveOpens();
+        else if (event.key === Qt.Key_Escape) dismissLearning();
+        else return false;
+        return true;
+    }
+    // The Coach card (change 0024): in the corner of the started task's workspace while home is hidden.
+    readonly property string taskMonitor: {
+        if (!onTask) return "";
+        if (!onHyprland) return Quickshell.screens.length ? Quickshell.screens[0].name : "";
+        let found = onTask.workspace ? Hyprland.monitors.values.find(m => m.activeWorkspace && String(m.activeWorkspace.id) === onTask.workspace) : null;
+        return found ? found.name : "";
+    }
+    readonly property string coachWhere: coachMonitor || taskMonitor
+    readonly property var coachScreen: { let name = coachWhere, screens = Quickshell.screens; for (let i = 0; i < screens.length; ++i) if (screens[i].name === name) return screens[i]; return null }
+    readonly property bool coachAsks: ["stop", "stuck", "learn"].includes(coach)
+    readonly property bool coachOn: !shown && coach !== "" && coachScreen !== null && (onTask !== null || ["learn", "done"].includes(coach))
+    function showCoach(state) {
+        // Anything but the small fire stays where it was opened, until it is done.
+        coachMonitor = ["", "small"].includes(state) ? "" : state === "full" ? coachMonitor : coachWhere || (screenForFocus("") || {name:""}).name;
+        if (["stop", "full"].includes(state)) placeSay = "";
+        if (state === "small") coachNote = "";
+        coach = state;
+    }
+    function cardKey() {
+        if (!shown && coach === "learn") return true;
+        if (!onTask) return false;
+        if (shown) { planning = false; closing = false; stopHere(); return true }
+        if (coach === "full") showCoach("stop");
+        else if (!["stop", "stuck", "thinking"].includes(coach)) { coachMonitor = (screenForFocus("") || {name:""}).name; showCoach("full") }
+        return true;
+    }
+    onOnTaskChanged: {
+        if (onTask) { if (startedId === onTask.id) { startedId = ""; showCoach("full") } else if (coach === "") showCoach("small") }
+        else { fiveTimer.stop(); if (!["", "learn", "done"].includes(coach)) showCoach("") }
+    }
+    Timer { id: restTimer; interval: root.coachNote !== "" ? 20000 : 9000; running: root.coachOn && root.coach === "full" && !root.coachHovered; onTriggered: root.showCoach("small") }
+    Timer { interval: 6000; running: root.coachOn && root.coach === "done" && !root.coachHovered; onTriggered: root.showCoach(root.onTask ? "small" : "") }
+    Timer { id: fiveTimer; interval: 300000; onTriggered: if (["small", "full"].includes(root.coach)) { root.coachNote = "That was five minutes. Stop here, or go on."; root.showCoach("full") } }
+    // A start from an earlier day, or a task finished in Obsidian, should not keep its fire.
+    Timer { interval: 1800000; repeat: true; running: root.onTask !== null && !root.shown; onTriggered: root.refresh() }
+    function askSmaller(words) {
+        if (!onTask || words.trim() === "") return;
+        let turn = ++coachTurn;
+        stuckSaid = words; step = ""; showCoach("thinking");
+        callDay(["smaller"], {title:onTask.title, words:words, before:steps}, r => {
+            if (turn !== coachTurn || coach !== "thinking") return;
+            if (r && r.ok) { step = r.step; steps = steps.concat([r.step]) }
+            else stepSay = r && r.error ? r.error : "No answer came back. You can ask again.";
+            showCoach("reply");
+        });
+    }
+    // The step becomes the task's line: private, and the first thing to change when the user stops.
+    function takeStep() {
+        let text = step;
+        dayComponent.createObject(root, {command:[engine, "line", onTask.id], input:JSON.stringify({line:text}), done:r => {
+            if (r && r.ok) showCoach("full"); else { step = ""; stepSay = r && r.error ? r.error : "Couldn't save that. Try again." }
+            refresh();
+        }, running:true});
+    }
+    Component.onCompleted: refresh()  // the small fire is back after a restart
 
     function minutesOf(s) { return s ? Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5)) : -1 }
     function clockOf(m) { return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0") }
@@ -523,6 +667,8 @@ ShellRoot {
         function closeOn(monitor: string, workspace: string): void { root.showPanel(monitor, workspace); root.openClose() }
         // Its own shortcut: stop the task that was started, else show home with the last place first.
         function resumeOn(monitor: string, workspace: string): void { root.showPanel(monitor, workspace); root.askOnRead = true }
+        // The same shortcut from any workspace, while a task is started: its card, then where to stop. False: show home.
+        function card(): bool { return root.cardKey() }
         function hide(): void { root.hidePanel() }
     }
     Connections {
@@ -689,7 +835,7 @@ ShellRoot {
                     Small { text: card.running ? "YOU STARTED THIS AT " + card.row.since : (card.row.started ? "YOU STARTED THIS · " : "YOU STOPPED HERE · ") + card.row.when.toUpperCase() }
                     Glow { Layout.fillWidth: true; text: card.row.title; elide: Text.ElideRight; font.family: root.face(text); font.pixelSize: root.px(text, 34); color: root.p.hi }
                     Line { visible: card.row.line !== ""; text: card.row.line }
-                    Small { visible: !!card.row.opens && !(card.running && card.row.back); text: "CONTINUE OPENS  " + (card.row.opens || "") }
+                    OpensLine { Layout.fillWidth: true; visible: card.row.id !== ""; row: card.row; verb: card.running ? "START" : "CONTINUE" }
                     Small { visible: card.row.old === true; Layout.topMargin: 3; font.pixelSize: 13; color: root.p.read; text: "It's been a while. Is this still the right next step?" }
                 }
                 Key { big: true; filled: !card.quiet; label: card.running && card.row.back ? "BACK TO IT" : "▶ CONTINUE"; onPressed: root.carryOn() }
@@ -747,6 +893,197 @@ ShellRoot {
         Rectangle { Layout.fillWidth: true; height: 1; color: root.p.border }
         Small { text: parent.side; visible: text !== "" }
     }
+    // What START opens for a task. Pressing it opens the choice.
+    component OpensLine: Small {
+        property var row
+        property string verb: "START"
+        elide: Text.ElideRight; color: opensMouse.containsMouse ? root.p.hi : root.p.muted
+        text: (root.learning && root.learning.id === row.id ? "▾ " : "▸ ") + (row.opens ? verb + " OPENS  " + row.opens : row.kit ? verb + " OPENS NOTHING" : "OPENS NOTHING YET. IT LEARNS WHAT YOU USE") + (row.kit && !row.kit.all && row.scope ? "  · ONLY FOR THIS TASK" : "")
+        MouseArea { id: opensMouse; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { keys.forceActiveFocus(); if (root.learning && root.learning.id === parent.row.id) root.learning = null; else root.editOpens(parent.row) } }
+    }
+    // The choice itself, on home and in the card.
+    component Opens: ColumnLayout {
+        id: opens
+        readonly property var asked: root.learning || ({options:[], keep:[], scope:null, all:false, adding:false, edit:false})
+        signal leave()  // the text field was left; the keyboard goes back to where the choice is shown
+        spacing: 9
+        Flow {
+            Layout.fillWidth: true; spacing: 6
+            Repeater { model: opens.asked.options; Key { required property var modelData; picked: opens.asked.keep.includes(modelData.key); label: (picked ? "■ " : "□ ") + modelData.label; onPressed: root.toggleOpen(modelData.key) } }
+            Key { visible: !opens.asked.adding; label: "+ AN APP OR PAGE"; onPressed: root.addOpen() }
+        }
+        Rectangle {
+            visible: opens.asked.adding; Layout.fillWidth: true; implicitHeight: 32; radius: 2; color: root.p.surface; border.color: addField.activeFocus ? root.p.hi : root.p.line
+            TextInput {
+                id: addField
+                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 11; rightMargin: 11 }
+                clip: true; color: root.p.read; selectionColor: root.p.line; selectedTextColor: root.p.hi; font.family: root.mono; font.pixelSize: 13; maximumLength: 2000; selectByMouse: true
+                onVisibleChanged: if (visible) { text = ""; forceActiveFocus() }
+                Component.onCompleted: if (visible) forceActiveFocus()
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { if (root.enterOpen(text)) opens.leave() }
+                    else if (event.key === Qt.Key_Escape) { root.patchLearning({adding:false}); opens.leave() }
+                    else return;
+                    event.accepted = true;
+                }
+                Small { visible: addField.text === ""; anchors.verticalCenter: parent.verticalCenter; text: "An app's name, or a page's address"; font.pixelSize: 13 }
+            }
+            MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor; onPressed: event => { addField.forceActiveFocus(); event.accepted = false } }
+        }
+        Flow {
+            visible: opens.asked.adding && addField.text.trim() !== ""; Layout.fillWidth: true; spacing: 6
+            Repeater { model: opens.asked.adding ? root.appMatches(addField.text) : []; Key { required property var modelData; label: modelData.name; onPressed: { root.addApp(modelData); opens.leave() } } }
+        }
+        Flow {
+            visible: !!opens.asked.scope; Layout.fillWidth: true; spacing: 6
+            Small { height: 26; verticalAlignment: Text.AlignVCenter; text: "FOR" }
+            Key { label: "EVERY " + root.shorter(opens.asked.scope || "", 24).toUpperCase() + " TASK"; picked: opens.asked.all; onPressed: root.patchLearning({all:true}) }
+            Key { label: "ONLY THIS ONE"; picked: !opens.asked.all; onPressed: root.patchLearning({all:false}) }
+        }
+        Small { visible: root.learnSay !== ""; Layout.fillWidth: true; wrapMode: Text.Wrap; color: root.p.read; font.pixelSize: 13; text: root.learnSay }
+        Row {
+            spacing: 8
+            Key { filled: true; label: opens.asked.keep.length === 0 ? "OPEN NOTHING" : opens.asked.edit ? "SAVE" : "YES, NEXT TIME"; onPressed: root.saveOpens() }
+            Key { label: opens.asked.edit ? "BACK" : "NOT NOW"; onPressed: root.dismissLearning() }
+        }
+    }
+    component Flame: Item {
+        implicitWidth: 20; implicitHeight: 20
+        readonly property var shades: ({"4":"#6b3c0c", "5":"#a05a10", "6":"#d9821a", "7":"#ffb000", "8":"#ffdc8a"})
+        Repeater { model: 25; Rectangle { required property int index; readonly property string shade: "..7...78...787.6787654445"[index]; visible: shade !== "."; x: index % 5 * 4; y: Math.floor(index / 5) * 4; width: 4; height: 4; color: parent.shades[shade] || "transparent" } }
+    }
+    component CardField: Rectangle {
+        id: cardField
+        property string hint: ""
+        property alias text: cardInput.text
+        signal entered()
+        signal leave()
+        implicitHeight: 32; radius: 2; color: root.p.surface; border.color: cardInput.activeFocus ? root.p.hi : root.p.line
+        TextInput {
+            id: cardInput
+            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 11; rightMargin: 11 }
+            clip: true; color: root.p.read; selectionColor: root.p.line; selectedTextColor: root.p.hi; font.family: root.mono; font.pixelSize: 13; maximumLength: 300; selectByMouse: true
+            Component.onCompleted: { forceActiveFocus(); selectAll() }
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) cardField.entered();
+                else if (event.key === Qt.Key_Escape) cardField.leave();
+                else return;
+                event.accepted = true;
+            }
+            Small { visible: cardInput.text === ""; width: parent.width; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: cardField.hint; font.pixelSize: 13 }
+        }
+        MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor; onPressed: event => { cardInput.forceActiveFocus(); event.accepted = false } }
+    }
+    // One part of the card. It exists only while it is shown, so its field starts fresh and takes the keyboard.
+    component Part: Loader { property var when: []; active: when.includes(root.coach); visible: active; Layout.fillWidth: true }
+    component Told: Text { Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; font.family: root.mono; font.pixelSize: 13; color: root.p.read }
+    component Loud: Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight; font.family: root.face(text); font.pixelSize: root.px(text, 27); color: root.p.hi }
+    component CoachCard: Rectangle {
+        id: coachCard
+        readonly property var task: root.onTask || ({title:"", line:"", since:"", id:""})
+        implicitWidth: 396; implicitHeight: parts.implicitHeight + 28; radius: 4; color: root.p.bg; border.color: root.p.line
+        Rectangle { width: 3; height: parent.height; color: root.p.hi }
+        HoverHandler { onHoveredChanged: root.coachHovered = hovered }
+        Component.onDestruction: root.coachHovered = false
+        FocusScope {
+            id: choice; focus: true; anchors.fill: parent
+            Keys.onPressed: event => { if (root.learnKey(event)) event.accepted = true }
+            ColumnLayout {
+                id: parts; anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14; leftMargin: 17 } spacing: 9
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 9
+                    Flame {}
+                    Small { visible: root.coach !== "done"; Layout.fillWidth: true; wrapMode: Text.Wrap; text: root.coach === "learn" ? root.placeSay.toUpperCase() : root.coach === "reply" && root.step !== "" ? "A SMALLER STEP" : "SINCE " + coachCard.task.since }
+                    Loud { visible: root.coach === "done"; font.pixelSize: root.px(text, 21); text: root.placeSay }
+                    Key { visible: root.coach === "done" && root.placeUndo; label: "UNDO"; onPressed: root.setPlace(["undo-place"], null, "Undone.", false) }
+                    Key { visible: !["learn", "done"].includes(root.coach); label: "–"; onPressed: root.showCoach("small") }
+                }
+                Loud { visible: ["full", "stop"].includes(root.coach); text: coachCard.task.title }
+                Line { visible: root.coach === "full" && coachCard.task.line !== ""; text: coachCard.task.line }
+                Told { visible: root.coach === "full" && root.coachNote !== ""; text: root.coachNote }
+                Flow {
+                    visible: root.coach === "full"; Layout.fillWidth: true; spacing: 8
+                    Key { visible: root.onHyprland && root.taskMonitor === "" && !!root.onTask && root.onTask.back; filled: true; label: "BACK TO IT"; onPressed: root.carryOn() }
+                    Key { label: "STOP HERE"; onPressed: root.showCoach("stop") }
+                    Key { label: "FINISHED"; onPressed: root.finishTask() }
+                    Key { visible: root.dayer !== ""; label: "I'M STUCK"; onPressed: { root.steps = []; root.showCoach("stuck") } }
+                }
+                Rectangle {
+                    property real rest: 1
+                    visible: root.coach === "full"; Layout.preferredWidth: parent.width * rest; implicitHeight: 2; color: root.p.line
+                    NumberAnimation on rest { running: restTimer.running && !root.reducedMotion; from: 1; to: 0; duration: restTimer.interval }
+                }
+                Part { when: ["stop"]; sourceComponent: Component { ColumnLayout { spacing: 9
+                    Told { text: "What comes first when you return? One line, or none." }
+                    CardField { id: stopField; Layout.fillWidth: true; hint: "For example: begin with Saturday evening"; text: coachCard.task.line; onEntered: root.stopTask(text); onLeave: root.showCoach("full") }
+                    Told { visible: root.placeSay !== ""; text: root.placeSay }
+                    Row { spacing: 8; Key { filled: true; label: "SAVE MY PLACE"; onPressed: root.stopTask(stopField.text) } Key { label: "BACK"; onPressed: root.showCoach("full") } }
+                } } }
+                Part { when: ["stuck"]; sourceComponent: Component { ColumnLayout { spacing: 9
+                    Loud { text: "What's in the way?" }
+                    Flow { Layout.fillWidth: true; spacing: 6
+                        Repeater { model: ["I don't know how to begin", "It's too big", "Something is missing"]; Key { required property string modelData; label: modelData; onPressed: root.askSmaller(modelData) } }
+                        Key { label: "I'm tired"; onPressed: root.showCoach("tired") }
+                    }
+                    CardField { Layout.fillWidth: true; hint: "Or say it in your words"; onEntered: root.askSmaller(text); onLeave: root.showCoach("full") }
+                    Small { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "ChatGPT gets the task's name and what you say here. Not your line, and not your apps." }
+                } } }
+                Part { when: ["tired"]; sourceComponent: Component { ColumnLayout { spacing: 9
+                    Loud { text: "Then stop here." }
+                    Told { text: "It will still be here tomorrow. Or do five minutes and stop after that." }
+                    Row { spacing: 8; Key { filled: true; label: "STOP HERE"; onPressed: root.showCoach("stop") } Key { label: "FIVE MORE MINUTES"; onPressed: { fiveTimer.restart(); root.showCoach("full") } } }
+                } } }
+                Told { visible: root.coach === "thinking"; text: "The Council is looking for a smaller step…" }
+                Part { when: ["reply"]; sourceComponent: Component { ColumnLayout { spacing: 9
+                    Loud { text: root.step || root.stepSay }
+                    Flow { Layout.fillWidth: true; spacing: 8
+                        Key { visible: root.step !== ""; filled: true; label: "I'LL DO THAT"; onPressed: root.takeStep() }
+                        Key { label: root.step !== "" ? "ANOTHER ONE" : "TRY AGAIN"; onPressed: root.askSmaller(root.stuckSaid) }
+                        Key { label: "STOP HERE"; onPressed: root.showCoach("stop") }
+                    }
+                } } }
+                Part { when: ["learn"]; sourceComponent: Component { ColumnLayout { spacing: 9
+                    Component.onCompleted: choice.forceActiveFocus()
+                    Loud { text: root.learnTitle }
+                    Opens { Layout.fillWidth: true; onLeave: choice.forceActiveFocus() }
+                    Small { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "You had them open here. I read their names just now, nothing else." }
+                } } }
+            }
+        }
+    }
+    component CoachWindow: PanelWindow {
+        screen: root.coachScreen
+        anchors { right: true; bottom: true }
+        margins { right: 18; bottom: 18 }
+        color: "transparent"
+        WlrLayershell.exclusionMode: ExclusionMode.Normal
+    }
+    // Two windows, because a window is given the keyboard when it appears: this one never is, so it cannot
+    // interrupt what the user is typing elsewhere.
+    CoachWindow {
+        visible: root.coachOn && !root.coachAsks
+        implicitWidth: root.coach === "small" ? pill.implicitWidth : quietCard.implicitWidth; implicitHeight: root.coach === "small" ? pill.implicitHeight : quietCard.implicitHeight
+        WlrLayershell.layer: root.coach === "small" ? WlrLayer.Top : WlrLayer.Overlay  // the small fire stays under a full-screen window
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        Loader { id: quietCard; anchors.fill: parent; active: root.coachOn && !root.coachAsks && root.coach !== "small"; sourceComponent: Component { CoachCard {} } }
+        Rectangle {
+            id: pill
+            visible: root.coach === "small"; implicitWidth: pillRow.implicitWidth + 21; implicitHeight: 34; radius: 3; color: root.p.bg; border.color: pillMouse.containsMouse ? root.p.hi : root.p.line
+            Row {
+                id: pillRow; x: 9; anchors.verticalCenter: parent.verticalCenter; spacing: 9
+                Flame {}
+                Glow { anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, 300); elide: Text.ElideRight; text: root.onTask ? root.onTask.title : ""; font.family: root.face(text); font.pixelSize: root.px(text, 18); color: root.p.hi }
+            }
+            MouseArea { id: pillMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.showCoach("full") }
+        }
+    }
+    CoachWindow {
+        visible: root.coachOn && root.coachAsks
+        implicitWidth: askingCard.implicitWidth; implicitHeight: askingCard.implicitHeight
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+        Loader { id: askingCard; anchors.fill: parent; focus: true; active: root.coachOn && root.coachAsks; sourceComponent: Component { CoachCard {} } }
+    }
     PanelWindow {
         id: window
         visible: root.shown
@@ -763,6 +1100,7 @@ ShellRoot {
                 if (root.planning) { root.planViewKey(event); return }
                 if (root.closing) { root.closeViewKey(event); return }
                 if (root.planKey(event)) { event.accepted = true; return }
+                if (root.learnKey(event)) { event.accepted = true; return }
                 if (event.key === Qt.Key_Escape) root.hidePanel();
                 else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
                     // The first press leaves the card of the task the user was on.
@@ -1049,7 +1387,7 @@ ShellRoot {
                                             Layout.fillWidth: true
                                             Glow { Layout.fillWidth: true; text: nowRow.modelData.title; elide: Text.ElideRight; font.family: root.face(text); font.pixelSize: root.px(text, 34); color: root.p.hi }
                                             Small { text: [nowRow.modelData.when, nowRow.modelData.project, nowRow.modelData.estimate !== null ? nowRow.modelData.estimate + " MIN" : null, nowRow.modelData.finished ? "FINISHED" : null].filter(x => x).join(" · ") }
-                                            Small { visible: !!nowRow.modelData.opens; text: "START OPENS  " + (nowRow.modelData.opens || "") }
+                                            OpensLine { Layout.fillWidth: true; visible: nowRow.modelData.action === "start" && !nowRow.modelData.finished; row: nowRow.modelData }
                                         }
                                         Key { visible: !nowRow.modelData.finished; big: true; filled: root.isSelected("now", nowRow.modelData.id) && (root.viewData.state !== "choose" || root.choosePicked); label: nowRow.modelData.action === "start" ? "▶ START" : "OPEN"; onPressed: { root.select("now", nowRow.index); root.activate(false) } }
                                         Key { visible: nowRow.modelData.action === "start"; label: "NOTE"; onPressed: { root.select("now", nowRow.index); root.activate(true) } }
@@ -1070,6 +1408,20 @@ ShellRoot {
                             visible: root.placeSay !== ""; Layout.fillWidth: true
                             Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; text: root.placeSay; font.family: root.face(text); font.pixelSize: root.px(text, 22); color: root.p.hi }
                             Key { visible: root.placeUndo; label: "UNDO"; onPressed: root.setPlace(["undo-place"], null, "Undone.", false) }
+                        }
+                        // What START should open: asked once after a stop, or changed by hand (change 0024).
+                        Loader {
+                            active: root.shown && root.learning !== null; visible: active; Layout.fillWidth: true
+                            sourceComponent: Component {
+                                Rectangle {
+                                    implicitHeight: asked.implicitHeight + 28; radius: 2; color: "transparent"; border.color: root.p.line
+                                    ColumnLayout {
+                                        id: asked; anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14; leftMargin: 23 } spacing: 9
+                                        Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; text: root.learnTitle; font.family: root.face(text); font.pixelSize: root.px(text, 26); color: root.p.hi }
+                                        Opens { Layout.fillWidth: true; onLeave: keys.forceActiveFocus() }
+                                    }
+                                }
+                            }
                         }
                         RowLayout {
                             visible: root.kept !== ""; Layout.fillWidth: true

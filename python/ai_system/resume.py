@@ -135,7 +135,9 @@ def finish(state_dir: Path, now: datetime, *, repeats: bool) -> bool:
 def change_line(state_dir: Path, row_id: str, line: Any, now: datetime) -> bool:
     before, state = load(state_dir, now), load(state_dir, now)
     if row_id not in state["places"]:
-        return False
+        if not state["on"] or state["on"]["id"] != row_id:
+            return False
+        state["places"][row_id] = {"line": "", "at": state["on"]["at"], "started": True}  # the started task has a line too
     state["places"][row_id]["line"] = clean(line)
     _save(state_dir, state, before)
     return True
@@ -213,7 +215,8 @@ def view(state: dict[str, Any], tasks: Mapping[str, dict[str, Any]], now: dateti
     if on and on["id"] in tasks:
         return {"on": {**tasks[on["id"]], "id": on["id"], "since": datetime.fromtimestamp(on["at"], now.tzinfo).strftime("%H:%M"),
                        "line": places.get(on["id"], {"line": ""})["line"],
-                       "back": bool(on["workspace"]) and on["session"] == session}, "place": None}
+                       "back": bool(on["workspace"]) and on["session"] == session,
+                       "workspace": on["workspace"] if on["session"] == session else None}, "place": None}
     if not places:
         return {"on": None, "place": None}
     row_id, place = max(places.items(), key=lambda item: item[1]["at"])

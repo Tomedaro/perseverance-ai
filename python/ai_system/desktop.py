@@ -1,7 +1,8 @@
-"""Start's desktop actions on Hyprland (changes 0013, 0014), without a GUI toolkit.
+"""Start's desktop actions on Hyprland (changes 0013, 0014, 0024), without a GUI toolkit.
 
 argv only, never a shell. Every failure becomes RuntimeError so Start can list it and retry
 just that step. Desktop entries and URI handlers come from Gio; windows are moved with hyprctl.
+Of a window only its class, workspace and address are used, never its title.
 """
 from __future__ import annotations
 
@@ -13,6 +14,8 @@ import gi
 
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
+
+from .today import Window  # noqa: E402
 
 APP_NAME = "Perseverance"
 
@@ -71,19 +74,31 @@ class HyprDesktop:
             raise RuntimeError(f"not installed: {app_id}")
         return info
 
-    def bring(self, app_id: str, workspace: str) -> None:
-        """Move this app's existing windows (and only these) to the task workspace (decision A1)."""
-        wm_class = (self._app(app_id).get_startup_wm_class() or app_id.removesuffix(".desktop")).casefold()
+    def _clients(self) -> list[dict]:
+        """Open windows, the most recently used first."""
         try:
             clients = json.loads(self._hyprctl("clients", "-j"))
-        except ValueError as error:
+            found = [{"class": str(c["class"]).casefold(), "workspace": str(c["workspace"]["id"]),
+                      "address": str(c["address"]), "used": int(c.get("focusHistoryID", 0))} for c in clients]
+        except (ValueError, KeyError, TypeError) as error:
             raise RuntimeError("bad clients list") from error
-        for client in clients if isinstance(clients, list) else []:
-            address = str(client.get("address", ""))
-            if str(client.get("class", "")).casefold() == wm_class and re.fullmatch(r"0x[0-9a-f]+", address) \
-                    and str(client.get("workspace", {}).get("id")) != workspace:
-                self._dispatch(f'hl.dsp.window.move({{ workspace = "{int(workspace)}", follow = false, '
-                               f'window = "address:{address}" }})')
+        return sorted((c for c in found if re.fullmatch(r"0x[0-9a-f]+", c["address"])), key=lambda c: c["used"])
+
+    def windows(self, app_id: str) -> list[Window]:
+        wm_class = (self._app(app_id).get_startup_wm_class() or app_id.removesuffix(".desktop")).casefold()
+        return [Window(c["address"], c["workspace"]) for c in self._clients() if c["class"] == wm_class]
+
+    def classes_on(self, workspace: str) -> list[str]:
+        """The window classes on one workspace, casefolded."""
+        return list(dict.fromkeys(c["class"] for c in self._clients() if c["workspace"] == workspace))
+
+    def single_window(self, app_id: str) -> bool:
+        return self._app(app_id).get_boolean("SingleMainWindow")
+
+    def move(self, address: str, workspace: str) -> None:
+        """Move one window without following it (decision A1 of change 0013)."""
+        self._dispatch(f'hl.dsp.window.move({{ workspace = "{int(workspace)}", follow = false, '
+                       f'window = "address:{address}" }})')
 
     def open_uri(self, uri: str, app_id: str | None) -> None:
         if not app_id:

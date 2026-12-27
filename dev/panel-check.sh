@@ -81,9 +81,12 @@ wait "$reopen_pid"
 sleep .5
 cat >"$tmp/expected" <<'EOF'
 ["view"]
+["view"]
 ["start","task:kit"]
 ["view"]
+["view"]
 ["start","task:plain"]
+["view"]
 ["view"]
 ["open","task:kit"]
 ["view"]
@@ -267,17 +270,17 @@ notes >"$tmp/notes-before"
 fresh_view goals toggleOn                                            # opened and hidden again: only home is needed
 quickshell ipc -p "$root/quickshell/home" call perseverance toggle; sleep 3
 grim "$out/goals.png"
-echo "560 793" >&"$clicks"; sleep 1.5                                # the first goal's projects
-echo "727 800" >&"$clicks"; sleep 2.5                                # French on
+echo "560 801" >&"$clicks"; sleep 1.5                                # the first goal's projects
+echo "727 808" >&"$clicks"; sleep 2.5                                # French on
 grim "$out/goals-linked.png"
 linked '{"Speak French at work": ["French"]}'
-echo "727 800" >&"$clicks"; sleep 2.5                                # and off
+echo "727 808" >&"$clicks"; sleep 2.5                                # and off
 linked '{"Speak French at work": []}'
-echo "560 897" >&"$clicks"; sleep 1.5                                # the second one
-echo "812 885" >&"$clicks"; sleep 2.5                                # NOT A GOAL
+echo "560 905" >&"$clicks"; sleep 1.5                                # the second one
+echo "812 893" >&"$clicks"; sleep 2.5                                # NOT A GOAL
 grim "$out/goals-hidden.png"
 linked '{"Speak French at work": [], "Constraints": null}'
-echo "830 857" >&"$clicks"; sleep 2.5                                # bring it back
+echo "830 865" >&"$clicks"; sleep 2.5                                # bring it back
 grim "$out/goals-back.png"
 linked '{"Speak French at work": [], "Constraints": []}'
 notes | cmp - "$tmp/notes-before"
@@ -304,16 +307,19 @@ export FAKE_NOW=2026-12-15T10:50
 # The packaged panel and launcher script, as Super+N uses them.
 panel=$(nix build --no-link --print-out-paths "$root#panel" 2>/dev/null)
 quickshell -p "$panel/share/perseverance/home" >"$out/resume-packaged.log" 2>&1 & qs_pid=$!
-sleep 3; "$panel/bin/perseverance-panel-toggle" HEADLESS-1 5 resume; sleep 4
+sleep 3; "$panel/bin/perseverance-panel-toggle" card; sleep 1        # the started task's card, so home is not needed
+grim "$out/resume-card.png"
+"$panel/bin/perseverance-panel-toggle" HEADLESS-1 5 resume; sleep 4
 wtype -k F13 -s 300 'from the package' -s 200 -k Return -s 2500; over
 left "[null, {\"$church\": \"from the package\"}]"
 "$PERSEVERANCE_HOME_CMD" undo-place >/dev/null
+if "$panel/bin/perseverance-panel-toggle" card; then echo 'FAIL: a card without a panel'; exit 1; fi
 fresh_view resume-stop resumeOn                                      # its own shortcut asks at once
 grim "$out/resume-asked.png"
 wtype -k F13 -s 300 'snc: ask about the choir' -s 200 -k Return -s 2500   # letters that are shortcuts stay text
 grim "$out/resume-saved.png"
 left "[null, {\"$church\": \"snc: ask about the choir\"}]"
-echo "1369 569" >&"$clicks"; sleep 2.5                               # UNDO
+echo "1369 508" >&"$clicks"; sleep 2.5                               # UNDO
 left "[\"$church\", {}]"
 wtype -k F13 -s 300 -k n -s 2500                                     # back to it
 quickshell ipc -p "$root/quickshell/home" call perseverance toggle; sleep 3
@@ -323,7 +329,7 @@ export FAKE_NOW=2026-12-15T13:00
 fresh_view resume-place resumeOn
 grim "$out/resume-place.png"
 wtype -k F13 -s 300 -k Return -s 2500; over                          # Enter continues the place that comes first
-printf 'enter_empty_workspace\ngo_to 7\nenter_empty_workspace\n' | diff -u - "$HOME_LOG" || { echo 'FAIL: desktop calls mismatch'; exit 1; }
+printf 'enter_empty_workspace\nclasses_on 7\nclasses_on 7\ngo_to 7\nclasses_on 7\nenter_empty_workspace\n' | diff -u - "$HOME_LOG" || { echo 'FAIL: desktop calls mismatch'; exit 1; }
 notes | cmp - "$tmp/notes-before"
 export FAKE_NOW=2026-12-15T21:30 FAKE_HOUR=21
 fresh_view resume-close closeOn
@@ -341,5 +347,53 @@ export FAKE_NOW=2026-12-15T21:30
 "$PERSEVERANCE_DAY_CMD" undo >/dev/null
 notes | cmp - "$tmp/notes-before"
 left "[\"$church\", {\"$church\": \"Ask about the choir\"}]"
-if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk,listen,catch,day,day-offline,evening,evening-late,goals,resume-*}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
-echo "PASS: six states, keyboard actions, stable hover, listen row, caught section, plan card, Plan view, closing the day, goals and resume ($out)"
+# What START opens, and the Coach card (change 0024): learn two applications, change them on home, continue, get stuck, finish.
+export XDG_STATE_HOME="$tmp/coach-state" HOME_LOG="$out/coach-calls.log" FAKE_NOW=2026-12-15T10:32 FAKE_HOUR=10
+place="$XDG_STATE_HOME/perseverance-ai/home/resume.json" weekend='Describe your weekend aloud.md'
+: >"$HOME_LOG"; : >"$DAY_LOG"
+card() { [[ $(quickshell ipc -p "$root/quickshell/home" call perseverance card) == "$1" ]] || { echo "FAIL: the card is not $1"; exit 1; }; sleep 1.5; }
+opens() { python3 -c '
+import json, sys
+found = [[k["projects"], [s["target"] for s in k["steps"]]] for k in json.load(open(sys.argv[1]))["kits"]]
+sys.exit(found != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/today/kits.json" "$1" || { echo "FAIL: START does not open $1"; exit 1; }; }
+fresh_view coach toggleOn
+card false                                                           # nothing was started: the shortcut shows home
+quickshell ipc -p "$root/quickshell/home" call perseverance toggle; sleep 3
+wtype -k F13 -s 300 -k Down -s 200 -k Down -s 200 -k Return -s 3000
+grim "$out/coach-full.png"
+card true                                                            # the same shortcut again asks where to stop
+grim "$out/coach-stop.png"
+wtype -k F13 -s 300 'Start with Saturday' -s 200 -k Return -s 2500
+grim "$out/coach-learn.png"
+left "[null, {\"$weekend\": \"Start with Saturday\"}]"
+wtype -k F13 -s 300 -k Return -s 2500                                # YES, NEXT TIME
+grim "$out/coach-done.png"
+opens '[[["French"], ["anki.desktop", "zen.desktop"]]]'
+quickshell ipc -p "$root/quickshell/home" call perseverance toggle; sleep 3
+grim "$out/coach-home.png"
+echo "643 571" >&"$clicks"; sleep 1.5  # what CONTINUE opens
+echo "749 623" >&"$clicks"; sleep 1.5                                  # + AN APP OR PAGE
+wtype -k F13 -s 300 'kiw' -s 300
+grim "$out/coach-adding.png"
+wtype -k F13 -s 300 -k Return -s 500
+echo "827 623" >&"$clicks"; sleep 1.5
+wtype -k F13 -s 300 'www.lemonde.fr/langue' -s 200 -k Return -s 500
+grim "$out/coach-edited.png"
+wtype -k F13 -s 300 -k Return -s 2500                                # SAVE
+opens '[[["French"], ["anki.desktop", "zen.desktop", "kiwix.desktop", "https://www.lemonde.fr/langue"]]]'
+wtype -k F13 -s 300 -k n -s 3500                                     # CONTINUE; the page opens the browser by itself
+grim "$out/coach-again.png"
+echo "1752 1023" >&"$clicks"; sleep 1.5                              # I'M STUCK
+wtype -k F13 -s 300 'I forgot the words' -s 200 -k Return -s 3000
+grim "$out/coach-step.png"
+echo "1575 1035" >&"$clicks"; sleep 3                                # I'LL DO THAT
+left "[\"$weekend\", {\"$weekend\": \"Say one sentence: where were you on Saturday at ten?\"}]"
+echo "1654 1023" >&"$clicks"; sleep 3                                # FINISHED, and nothing is asked: the answer is known
+grim "$out/coach-finished.png"
+left '[null, {}]'; over
+printf '["smaller", {"title": "Describe your weekend aloud", "words": "I forgot the words", "before": []}]\n' | diff -u - "$DAY_LOG" || { echo 'FAIL: more than the name and the words was sent'; exit 1; }
+printf '%s\n' enter_empty_workspace 'classes_on 7' enter_empty_workspace 'launch_app anki.desktop' 'launch_app kiwix.desktop' 'open_uri https://www.lemonde.fr/langue None' \
+  | diff -u - <(grep -v '^windows\|^handler_for' "$HOME_LOG") || { echo 'FAIL: desktop calls mismatch'; exit 1; }
+notes | cmp - "$tmp/notes-before"
+if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk,listen,catch,day,day-offline,evening,evening-late,goals,resume-*,coach}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
+echo "PASS: six states, keyboard actions, stable hover, listen row, caught section, plan card, Plan view, closing the day, goals, resume and the Coach card ($out)"

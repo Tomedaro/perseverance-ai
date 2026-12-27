@@ -186,8 +186,12 @@ FRENCH = [step("note", "Care conversations", "Offering help"), step("app", "Anki
 
 
 class FakeDesktop:
-    def __init__(self, fail=()):
-        self.calls, self.fail = [], set(fail)
+    """`windows`: by application, the workspaces of its open windows, the most recently used first."""
+
+    def __init__(self, fail=(), windows=None, single=(), opens=True):
+        self.calls, self.fail, self.single, self.opens = [], set(fail), set(single), opens
+        self.open = {app: [today.Window(f"0x{app[:4]}{n}", ws) for n, ws in enumerate(places)]
+                     for app, places in (windows or {}).items()}
 
     def _do(self, *call):
         self.calls.append(call)
@@ -199,16 +203,31 @@ class FakeDesktop:
         return "7"
 
     def handler_for(self, scheme):
-        return "md.obsidian.Obsidian.desktop" if scheme == "obsidian" else None
+        return {"obsidian": "md.obsidian.Obsidian.desktop", "https": "zen.desktop"}.get(scheme)
 
-    def bring(self, app_id, workspace):
-        self._do("bring", app_id, workspace)
+    def windows(self, app_id):
+        return list(self.open.get(app_id, []))
+
+    def single_window(self, app_id):
+        return app_id in self.single
+
+    def move(self, address, workspace):
+        self._do("move", address, workspace)
+        self.open = {app: [today.Window(w.address, workspace if w.address == address else w.workspace) for w in found]
+                     for app, found in self.open.items()}
+
+    def appear(self, app_id, workspace="1"):
+        """A new window, on the workspace Hyprland gives it."""
+        found = self.open.setdefault(app_id, [])
+        found.insert(0, today.Window(f"0xnew{app_id[:4]}{len(found)}", workspace))
 
     def open_uri(self, uri, app_id):
         self._do("open", uri, app_id)
 
     def launch_app(self, app_id):
         self._do("launch", app_id)
+        if self.opens:
+            self.appear(app_id)
 
     def notify(self, text):
         self._do("notify", text)
@@ -228,6 +247,10 @@ def test_installed_apps_lists_visible_entries_first_match_wins():
         apps = today.installed_apps([first, second])
         assert apps == {"anki.desktop": DesktopApp("anki.desktop", "Anki"),
                         "sub-tool.desktop": DesktopApp("sub-tool.desktop", "Tool")}, apps
+        # A window belongs to the application that names its class, else to the one with its name; others are left out.
+        named = {"a.desktop": DesktopApp("a.desktop", "Other", "zen-beta"), "zen-beta.desktop": DesktopApp("zen-beta.desktop", "Zen"),
+                 "kitty.desktop": DesktopApp("kitty.desktop", "kitty", "special"), "Thunar.desktop": DesktopApp("Thunar.desktop", "Files")}
+        assert [a.name for a in today.apps_of_classes(["thunar", "zen-beta", "kitty", "filemanager"], named)] == ["Files", "Zen"]
 
 
 def test_kit_resolution_accepts_only_what_the_user_typed():
@@ -306,49 +329,96 @@ def test_start_switches_workspace_then_runs_steps_and_retries_only_failures():
         view = read(vault, state)
         assert view.state == "now" and view.rows[0].kit == kit, view
         clock = [100.0]
-        desktop = FakeDesktop(fail={"learnharness.desktop"})
+        desktop = FakeDesktop(fail={"learnharness.desktop"}, windows={"md.obsidian.Obsidian.desktop": ["5", "6"],
+                                                                      "chatgpt.desktop": ["4"]})
         session = Session(vault, view, Launcher(), desktop=desktop, clock=lambda: clock[0])
         result = session.activate()
         assert result.ran and not result.workspace_failed
         assert [s.target for s in result.failed] == ["learnharness.desktop"]
         assert desktop.calls == [
             ("enter",),
-            ("bring", "md.obsidian.Obsidian.desktop", "7"),
+            ("move", "0xmd.o0", "7"), ("move", "0xmd.o1", "7"),
             ("open", "obsidian://open?vault=My%20Vault&file=French%2FCare%20conversations%23Offering%20help", None),
-            ("bring", "anki.desktop", "7"), ("launch", "anki.desktop"),
-            ("bring", "chatgpt.desktop", "7"), ("open", "https://chatgpt.com/g/g-p-123/project", "chatgpt.desktop"),
-            ("bring", "learnharness.desktop", "7"),
+            ("launch", "anki.desktop"),
+            ("move", "0xchat0", "7"), ("open", "https://chatgpt.com/g/g-p-123/project", "chatgpt.desktop"),
+            ("launch", "learnharness.desktop"),
             ("notify", today.HINTS["dictation"])], desktop.calls
         clock[0] += 5
         desktop.calls.clear()
         assert session.start(0).ran is False and desktop.calls == []
         desktop.fail.clear()
         assert session.run_steps(result.failed) == ()
-        assert desktop.calls == [("bring", "learnharness.desktop", "7"), ("launch", "learnharness.desktop")]
+        assert desktop.calls == [("launch", "learnharness.desktop")]
         clock[0] += 10
-        broken = FakeDesktop(fail={"enter"})
+        broken = FakeDesktop(fail={"enter"}, windows={"chatgpt.desktop": ["4"]})
         again = Session(vault, view, Launcher(), desktop=broken, clock=lambda: clock[0]).start(0)
-        assert again.workspace_failed and again.failed == () and not any(c[0] == "bring" for c in broken.calls)
+        assert again.workspace_failed and again.failed == () and not any(c[0] == "move" for c in broken.calls)
         assert digest(vault) == before
 
 
-def test_settle_pulls_late_kit_windows_to_the_task_workspace_only_after_start():
+def started(temp, desktop, *steps, sleeps=None):
+    view = today.TodayView("today", (today.Row("x", "Today", Target("Tasks/x.md"), "Open task note", Kit(("French",), steps)),), 0, ())
+    session = Session(Path(temp), view, Launcher(), desktop=desktop, sleep=(sleeps if sleeps is not None else []).append)
+    session.settle()
+    assert desktop.calls == []  # nothing started, nothing moved
+    assert session.start(0).failed == ()
+    return session
+
+
+def test_settle_pulls_late_windows_to_the_task_once():
     with tempfile.TemporaryDirectory() as temp:
-        vault = vault_in(temp)
-        note(vault, "French/Care conversations.md", PRACTICE)
-        kit, _ = today.resolve_kit({"project": "French", "steps": FRENCH}, user_texts=[ASKED], vault=vault, apps=APPS)
-        row = today.Row("French", "Today", Target("Tasks/x.md"), "Open task note", kit)
-        view = today.TodayView("today", (row,), 0, ())
-        desktop = FakeDesktop()
-        session = Session(vault, view, Launcher(), desktop=desktop)
-        session.settle()
-        assert desktop.calls == []  # nothing started, nothing moved
-        session.start(0)
+        desktop = FakeDesktop(opens=False)
+        session = started(temp, desktop, Step("app", "anki.desktop", "Anki"), Step("app", "learnharness.desktop", "LearnHarness"))
         desktop.calls.clear()
-        desktop.fail = {"anki.desktop"}  # a refused move must not stop the others
         session.settle()
-        assert desktop.calls == [("bring", "md.obsidian.Obsidian.desktop", "7"), ("bring", "anki.desktop", "7"),
-                                 ("bring", "chatgpt.desktop", "7"), ("bring", "learnharness.desktop", "7")]
+        assert desktop.calls == []
+        desktop.appear("anki.desktop"), desktop.appear("learnharness.desktop")
+        desktop.fail = {"0xnewanki0"}  # a refused move must not stop the others, and is tried again
+        session.settle()
+        assert desktop.calls == [("move", "0xnewanki0", "7"), ("move", "0xnewlear0", "7")], desktop.calls
+        desktop.fail, desktop.calls = set(), []
+        session.settle()
+        desktop.open["anki.desktop"] = [today.Window("0xnewanki0", "2")]  # the user moved it away
+        session.settle()
+        assert desktop.calls == [("move", "0xnewanki0", "7")], desktop.calls
+
+
+def test_one_window_is_moved_and_several_stay_where_they_are():
+    zen, page = Step("app", "zen.desktop", "Zen"), Step("link", "https://a.example/x", "a.example")
+    second = Step("link", "https://b.example", "b.example")
+    with tempfile.TemporaryDirectory() as temp:
+        one = FakeDesktop(windows={"zen.desktop": ["2"]})
+        started(temp, one, zen)
+        assert one.calls == [("enter",), ("move", "0xzen.0", "7")], one.calls  # and not started a second time
+
+        several = FakeDesktop(windows={"zen.desktop": ["2", "3"]})
+        session = started(temp, several, zen)
+        for _ in range(12):
+            session.settle()
+        assert several.calls == [("enter",), ("launch", "zen.desktop"), ("move", "0xnewzen.2", "7")], several.calls
+        assert [w.workspace for w in several.open["zen.desktop"]] == ["7", "2", "3"]
+
+        # It opened no new window: its latest one comes after all.
+        stubborn = FakeDesktop(windows={"chatgpt.desktop": ["2", "3"]}, opens=False)
+        session = started(temp, stubborn, Step("app", "chatgpt.desktop", "ChatGPT"))
+        for _ in range(12):
+            session.settle()
+        assert stubborn.calls == [("enter",), ("launch", "chatgpt.desktop"), ("move", "0xchat0", "7")], stubborn.calls
+
+        # Anki says it has one main window, so its other windows belong to it.
+        anki = FakeDesktop(windows={"anki.desktop": ["2", "3"]}, single={"anki.desktop"})
+        started(temp, anki, Step("app", "anki.desktop", "Anki"))
+        assert anki.calls == [("enter",), ("move", "0xanki0", "7"), ("move", "0xanki1", "7")], anki.calls
+
+        # Pages go to the task's own browser window, which has to be there first; the browser is not opened twice.
+        pages = FakeDesktop(windows={"zen.desktop": ["2", "3"]})
+        started(temp, pages, zen, page, second)
+        assert pages.calls == [("enter",), ("launch", "zen.desktop"), ("move", "0xnewzen.2", "7"),
+                               ("open", "https://a.example/x", None), ("open", "https://b.example", None)], pages.calls
+        closed, sleeps = FakeDesktop(), []
+        started(temp, closed, page, second, sleeps=sleeps)  # its window never came: the second page opens anyway
+        assert closed.calls == [("enter",), ("open", "https://a.example/x", None), ("open", "https://b.example", None)]
+        assert round(sum(sleeps)) == today.WINDOW_WAIT_SECONDS
 
 
 def main():

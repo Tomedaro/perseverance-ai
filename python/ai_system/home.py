@@ -359,7 +359,23 @@ def _loose_rows(tasks: list[dict], zone: ZoneInfo, today_date: date,
     return [(row, modified) for _, row, modified in carried + unscheduled]
 
 
-def _now_rows(view: today.TodayView, tasks_by_path: Mapping[str, dict]) -> list[dict[str, Any]]:
+def _scope(task: Mapping[str, Any], kits: Mapping[str, today.Kit]) -> tuple[str, ...]:
+    """The projects that "every task of …" means for this task: those of its project's kit, else its first project."""
+    for project in _projects(task):
+        if project.casefold() in kits:
+            return kits[project.casefold()].projects
+    return tuple(_projects(task)[:1])
+
+
+def _kit_view(task: Mapping[str, Any] | None, kits: Mapping[str, today.Kit]) -> dict[str, Any]:
+    """What the panel needs to show and change what Start opens; `kit` is None until something was remembered."""
+    kit = today.kit_for(task, kits)
+    return {"kit": kit and {"labels": [step.label for step in kit.steps], "all": not kit.note},
+            "scope": next(iter(_scope(task, kits)), None) if task else None}
+
+
+def _now_rows(view: today.TodayView, tasks_by_path: Mapping[str, dict],
+              kits: Mapping[str, today.Kit]) -> list[dict[str, Any]]:
     rows = list(view.rows)
     if view.state == "today":
         timed = [row for row in rows if row.when != "Today"]
@@ -375,7 +391,7 @@ def _now_rows(view: today.TodayView, tasks_by_path: Mapping[str, dict]) -> list[
         result.append({"id": _row_id(row), "title": row.label, "when": when,
                        "project": (_projects(task) or [None])[0] if task else None,
                        "estimate": _estimate(task), "action": "start" if task else "open",
-                       "opens": row.kit.opens if row.kit else None})
+                       "opens": row.kit.opens if row.kit else None, **_kit_view(task, kits)})
     return result
 
 
@@ -420,7 +436,7 @@ def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any],
     tasks_by_path = {t["path"]: t for t in tasks}
     tv = today.choose_view(snapshot, situation, as_of_epoch=as_of_epoch, timezone_name=timezone_name, kits=kits)
 
-    now_rows = _now_rows(tv, tasks_by_path)
+    now_rows = _now_rows(tv, tasks_by_path, kits)
     state = places or {"on": None, "places": {}, "finished": {}}
     today_all = _today_rows(tasks, snapshot, zone, today_date, {r["id"] for r in now_rows})
     # What was called finished waits for the evening close, not among the loose ends.
@@ -437,7 +453,8 @@ def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any],
             continue
         kit = today.kit_for(task, kits)
         cards[row_id] = {"title": str(task["title"]), "project": (_projects(task) or [None])[0],
-                         "repeats": bool(task.get("recurrence")), "opens": kit.opens if kit else None}
+                         "repeats": bool(task.get("recurrence")), "opens": kit.opens if kit else None,
+                         **_kit_view(task, kits)}
 
     warnings = list(tv.warnings)
     goal_rows: list[dict[str, Any]] = []
@@ -558,6 +575,49 @@ def back(state_dir: Path, *, now: datetime, desktop: Any) -> None:
     desktop.go_to(on["workspace"])
 
 
+# --- What Start opens (change 0024) ------------------------------------------------
+
+def open_apps(state_dir: Path, *, now: datetime, desktop: Any, apps: Mapping[str, today.DesktopApp]) -> list[dict[str, str]]:
+    """The applications on the started task's workspace, once, as the user stops. Looking never gets in the way of stopping."""
+    on = resume.load(state_dir, now)["on"]
+    if not on or not on["workspace"] or on["session"] != _session():
+        return []
+    try:
+        classes = desktop.classes_on(on["workspace"])
+    except RuntimeError:
+        return []
+    return [{"id": app.app_id, "name": app.name} for app in today.apps_of_classes(classes, apps)]
+
+
+def remember(home: Home, row_id: str, keep: list[Any], for_all: bool, *, kit_dir: Path,
+             apps: Mapping[str, today.DesktopApp], now: datetime) -> list[str]:
+    """Store what Start opens. `keep`: "step:N" of the present kit, "app:ID" or "page:URL"; nothing means open nothing."""
+    task = home.tasks.get(row_id)
+    if task is None:
+        raise ActionError(STALE)
+    old = today.kit_for(task, home.kits) or NOTHING
+    steps: dict[tuple[str, str], today.Step] = {}
+    for key in keep:
+        kind, _, value = str(key).partition(":")
+        if kind == "step" and value.isdecimal() and int(value) < len(old.steps):
+            step = old.steps[int(value)]
+        elif kind == "app" and value in apps:
+            step = today.Step("app", value, apps[value].name)
+        elif kind == "page" and today._https(value):
+            step = today.Step("link", value, today.urlsplit(value).hostname.removeprefix("www.")[:today.MAX_KIT_NAME])
+        else:
+            raise ActionError("That page needs an https address." if kind == "page" else STALE)
+        steps.setdefault((step.kind, step.target), step)
+    if len(steps) > today.MAX_KIT_STEPS:
+        raise ActionError(f"START opens up to {today.MAX_KIT_STEPS} things. Leave one out.")
+    projects = _scope(task, home.kits) if for_all else ()
+    if for_all and (not projects or None in map(today._safe_name, projects)):
+        raise ActionError("This task has no project I can use. Choose only this one.")
+    kit = today.Kit(projects, tuple(steps.values()), "" if for_all else task["path"])
+    today.save_kit(kit_dir, kit, now=now, forget_note=task["path"])
+    return [step.label for step in kit.steps if step.kind != "hint"]
+
+
 def _settle(session: today.Session, kit: today.Kit, sleep: Callable[[float], None]) -> None:
     for _ in range(SETTLE_PASSES if kit.steps else 0):
         sleep(1)
@@ -616,10 +676,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timezone", default=None, help="IANA zone (default: system)")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("view")
-    for name in ("start", "open", "let-go", "undo-let-go", "line", "forget"):
+    for name in ("start", "open", "let-go", "undo-let-go", "line", "forget", "remember"):
         sub.add_parser(name).add_argument("row_id")
-    for name in ("back", "stop", "finish", "undo-place"):  # `stop` and `line` read {"line": …} on standard input
+    # On standard input: `stop` and `line` read {"line": …}, `remember` {"keep": […], "all": …}.
+    for name in ("back", "stop", "finish", "undo-place", "apps"):
         sub.add_parser(name)
+    for name in ("stop", "finish"):
+        sub.choices[name].add_argument("--look", action="store_true", help="also name the open applications")
     again = sub.add_parser("retry")
     again.add_argument("row_id")
     again.add_argument("indexes", type=int, nargs="+")
@@ -637,12 +700,20 @@ def main(argv: list[str] | None = None) -> int:
             undo_let_go(args.row_id, state_dir)
             _emit({"ok": True})
             return 0
+        if args.command == "apps":
+            found = sorted(today.installed_apps().values(), key=lambda app: app.name.casefold())
+            _emit({"ok": True, "apps": [{"id": app.app_id, "name": app.name} for app in found]})
+            return 0
+        seen = {}
+        if getattr(args, "look", False):
+            from .desktop import HyprDesktop
+            seen = {"apps": open_apps(state_dir, now=now, desktop=HyprDesktop(), apps=today.installed_apps())}
         if args.command in ("stop", "line", "forget", "undo-place"):
             line = json.loads(sys.stdin.read(64 * 1024))["line"] if args.command in ("stop", "line") else ""
             done = resume.stop(state_dir, line, now) if args.command == "stop" else \
                 resume.change_line(state_dir, args.row_id, line, now) if args.command == "line" else \
                 resume.forget(state_dir, args.row_id, now) if args.command == "forget" else resume.undo(state_dir)
-            _emit({"ok": True} if done else {"ok": False, "error": STALE})
+            _emit({"ok": True, **seen} if done else {"ok": False, "error": STALE})
             return 0
         if args.command == "back":
             from .desktop import HyprDesktop
@@ -664,7 +735,11 @@ def main(argv: list[str] | None = None) -> int:
             if not on:
                 raise ActionError(STALE)
             resume.finish(state_dir, now, repeats=on["repeats"])
-            _emit({"ok": True})
+            _emit({"ok": True, **seen})
+        elif args.command == "remember":
+            chosen = json.loads(sys.stdin.read(64 * 1024))
+            _emit({"ok": True, "opens": remember(home, args.row_id, chosen["keep"], chosen["all"] is True, now=now,
+                                                 kit_dir=today.default_state_dir(), apps=today.installed_apps())})
         else:
             from .desktop import HyprDesktop
             if args.command == "start":

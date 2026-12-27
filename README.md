@@ -66,7 +66,9 @@ To plan a day, press **Super+I**, then `p`; see [Change 0020](changes/0020-plan-
 
 To close a day, press **Super+I**, then `e`: mark each unfinished task done, tomorrow or let go, add anything else you finished, and press CLOSE THE DAY. Only that writes to your tasks, and it can be undone; see [Change 0021](changes/0021-evening-close/SPEC.md).
 
-START goes to a fresh workspace and opens what the project's Start kit names; without a kit it opens nothing. When you stop, press **Super+I**, then `s`, and write what comes first next time. Home then shows that task first, with CONTINUE (`n`). These lines stay on this computer; see [Change 0023](changes/0023-resume/SPEC.md).
+START goes to a fresh workspace and opens what you use for that project. It learns this when you stop: it names the applications you had open and asks once. Press the line under a task to change them or to add a page. While you work, a small card stays in the corner: STOP HERE, FINISHED, or I'M STUCK for one smaller step from ChatGPT; see [Change 0024](changes/0024-coach-card/SPEC.md).
+
+When you stop, on the card or on home (`s`), write what comes first next time. Home then shows that task first, with CONTINUE (`n`). These lines stay on this computer; see [Change 0023](changes/0023-resume/SPEC.md).
 
 In the goals note (`Perseverance/Goals.md`), every `##` heading is a goal, until a second `#` heading: what is below that one is background. Finished tasks light a goal through its projects. Until you choose, that is the project with the goal's name; press the project line under a goal to change it. See [Change 0022](changes/0022-goals-and-sections/SPEC.md).
 

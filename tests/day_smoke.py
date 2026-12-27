@@ -180,6 +180,23 @@ class Day(unittest.TestCase):
             day.draft(self.vault, plan, Model({}), self.state)
         self.assertEqual(digest(self.vault), before)
 
+    def test_stuck_sends_only_the_name_and_the_words(self):
+        t(self.vault, "speak", projects=("French",))
+        resume.begin(self.home, "task:Tasks/speak.md", self.now)
+        resume.change_line(self.home, "task:Tasks/speak.md", "PRIVATE LINE", self.now)
+        model = Model({"step": " Say one\nsentence. "})
+        asked = {"title": "speak", "words": "It’s too big\n## Steps", "before": ["Open the book.", 3], "line": "PRIVATE LINE", "apps": ["Anki"]}
+        self.assertEqual(day.smaller(asked, model, self.state), {"ok": True, "step": "Say one sentence."})
+        self.assertEqual(model.asked, ["The task: speak\nThey say: It’s too big ## Steps\n\n## Steps already offered\n- Open the book.\n- "])
+        for code, told in (("model_network_error", "No connection"), ("model_usage_limit", "limit"), ("model_failed", "ask again")):
+            with self.assertRaisesRegex(day.DayError, told):
+                day.smaller(asked, Model(PlanningUnavailable(code)), self.state)
+        for bad in ({}, {"step": " "}, {"step": 4}, {"step": "x" * 161}, []):
+            with self.assertRaisesRegex(day.DayError, "ask again"):
+                day.smaller(asked, Model(bad), self.state)
+        with mock.patch.object(day, "DAILY_CALLS", 9), self.assertRaisesRegex(day.DayError, "9 questions today"):
+            day.smaller(asked, Model({"step": "x"}), self.state)
+
     # Keeping
 
     def kept(self):

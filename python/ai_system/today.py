@@ -31,9 +31,11 @@ _ATX = re.compile(r" {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*\Z")
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
 
 KITS_VERSION = 1
-MAX_KITS = 20
-MAX_KITS_BYTES = 64 * 1024
+MAX_KITS = 100
+MAX_KITS_BYTES = 256 * 1024
 MAX_KIT_STEPS = 5
+WINDOW_WAIT_SECONDS = 6  # for a new browser window, before a page is opened in it
+BUSY_PASSES = 5  # settle passes before an application that opened no new window gives its latest one
 MAX_KIT_NAME = 120
 MAX_URL = 2048
 MAX_VAULT_NOTES = 50_000
@@ -63,8 +65,10 @@ class Step:
 
 @dataclass(frozen=True)
 class Kit:
+    """What Start opens for the tasks of some projects or, with `note`, for one task. No steps: nothing, as the user chose."""
     projects: tuple[str, ...]
     steps: tuple[Step, ...]
+    note: str = ""
 
     @property
     def opens(self) -> str:
@@ -178,6 +182,12 @@ def target_uri(vault: Path, target: Target) -> str:
 class DesktopApp:
     app_id: str
     name: str
+    wm_class: str = ""
+
+    @property
+    def window_class(self) -> str:
+        """The class of its windows, casefolded; HyprDesktop.windows looks for the same one."""
+        return (self.wm_class or self.app_id.removesuffix(".desktop")).casefold()
 
 
 def _parse_desktop_entry(path: Path) -> dict[str, str]:
@@ -219,8 +229,16 @@ def installed_apps(data_dirs: list[Path] | None = None) -> dict[str, DesktopApp]
                     or fields.get("Hidden") == "true" or not fields.get("Name"):
                 apps[app_id] = DesktopApp(app_id, "")  # shadows later duplicates, never matched by name
                 continue
-            apps[app_id] = DesktopApp(app_id, fields["Name"][:MAX_KIT_NAME])
+            apps[app_id] = DesktopApp(app_id, fields["Name"][:MAX_KIT_NAME], fields.get("StartupWMClass", ""))
     return {key: app for key, app in apps.items() if app.name}
+
+
+def apps_of_classes(classes: list[str], apps: Mapping[str, DesktopApp]) -> list[DesktopApp]:
+    """The applications these windows belong to. A window no application claims cannot be opened again, so it is left out."""
+    by_class: dict[str, DesktopApp] = {}
+    for app in sorted(apps.values(), key=lambda a: a.app_id.removesuffix(".desktop").casefold() != a.window_class):
+        by_class.setdefault(app.window_class, app)
+    return [by_class[c] for c in classes if c in by_class]
 
 
 def _safe_name(value: Any) -> str | None:
@@ -362,7 +380,7 @@ def _step_from_json(data: Any) -> Step:
 
 
 def _kit_to_json(kit: Kit, saved_at: str) -> dict[str, Any]:
-    return {"projects": list(kit.projects), "saved_at": saved_at,
+    return {"projects": list(kit.projects), "saved_at": saved_at, **({"note": kit.note} if kit.note else {}),
             "steps": [{"kind": s.kind, "target": s.target, "label": s.label, "heading": s.heading, "via": s.via}
                       for s in kit.steps]}
 
@@ -382,33 +400,38 @@ def _read_kits_file(state_dir: Path) -> list[dict[str, Any]]:
     return [record for record in data["kits"][:MAX_KITS] if isinstance(record, dict)]
 
 
+def _note_key(note: str) -> str:
+    return "\0" + note  # a project name cannot contain this character
+
+
 def load_kits(state_dir: Path) -> dict[str, Kit]:
-    """Kits by case-folded project name. A kit with any invalid part is dropped, never partly used."""
+    """Kits by case-folded project name, or by note. A kit with any invalid part is dropped, never partly used."""
     kits: dict[str, Kit] = {}
     for record in _read_kits_file(state_dir):
         try:
-            projects = record.get("projects")
-            steps = record.get("steps")
-            if not isinstance(projects, list) or not isinstance(steps, list) \
-                    or not 0 < len(steps) <= MAX_KIT_STEPS:
+            projects, steps, note = record.get("projects"), record.get("steps"), record.get("note", "")
+            if not isinstance(projects, list) or not isinstance(steps, list) or len(steps) > MAX_KIT_STEPS:
                 raise ValueError("kit")
             names = tuple(_safe_name(p) for p in projects)
-            if not names or None in names:
+            if None in names or bool(names) == bool(note) or (note and not _valid_relative(note)):
                 raise ValueError("kit")
-            kit = Kit(names, tuple(_step_from_json(step) for step in steps))
+            kit = Kit(names, tuple(_step_from_json(step) for step in steps), note)
         except ValueError:
             continue
-        for name in names:
-            kits.setdefault(name.casefold(), kit)
+        for key in [_note_key(note)] if note else [name.casefold() for name in names]:
+            kits.setdefault(key, kit)
     return kits
 
 
-def save_kit(state_dir: Path, kit: Kit, *, now: datetime) -> None:
-    """Store an approved kit, replacing any kit for the same project; only an explicit yes calls this."""
-    names = {p.casefold() for p in kit.projects}
+def save_kit(state_dir: Path, kit: Kit, *, now: datetime, forget_note: str = "") -> None:
+    """Store an approved kit, replacing any kit for the same project or task; only an explicit yes calls this.
+
+    `forget_note`: the task whose own kit the new one also replaces.
+    """
+    names, notes = {p.casefold() for p in kit.projects}, [n for n in (kit.note, forget_note) if n]
     kept = [r for r in _read_kits_file(state_dir)
             if not (isinstance(r.get("projects"), list)
-                    and names & {p.casefold() for p in r["projects"] if isinstance(p, str)})]
+                    and names & {p.casefold() for p in r["projects"] if isinstance(p, str)}) and r.get("note") not in notes]
     records = [*kept, _kit_to_json(kit, now.isoformat(timespec="seconds"))][-MAX_KITS:]
     folder = Path(state_dir)
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -418,6 +441,9 @@ def save_kit(state_dir: Path, kit: Kit, *, now: datetime) -> None:
 
 
 def kit_for(task: Mapping[str, Any] | None, kits: Mapping[str, Kit]) -> Kit | None:
+    """The task's own kit, else that of its first project with one."""
+    if task and _note_key(str(task.get("path"))) in kits:
+        return kits[_note_key(str(task.get("path")))]
     projects = task.get("projects") if task else None
     for project in projects if isinstance(projects, list) else []:
         if isinstance(project, str) and project.casefold() in kits:
@@ -509,6 +535,12 @@ def choose_view(snapshot: dict[str, Any], situation: dict[str, Any], *, as_of_ep
 
 # --- Actions ---------------------------------------------------------------------
 
+@dataclass(frozen=True)
+class Window:
+    address: str
+    workspace: str
+
+
 class Desktop(Protocol):
     """What Start may do on the desktop; implementations raise RuntimeError on failure."""
 
@@ -516,7 +548,11 @@ class Desktop(Protocol):
 
     def handler_for(self, scheme: str) -> str | None: ...
 
-    def bring(self, app_id: str, workspace: str) -> None: ...
+    def windows(self, app_id: str) -> list[Window]: ...  # the most recently used first
+
+    def single_window(self, app_id: str) -> bool: ...  # the application says it has one main window
+
+    def move(self, address: str, workspace: str) -> None: ...
 
     def open_uri(self, uri: str, app_id: str | None) -> None: ...
 
@@ -533,18 +569,28 @@ class StartResult:
 
 
 class Session:
-    """Selection, opening and Start for one displayed view; the home panel only renders it."""
+    """Selection, opening and Start for one displayed view; the home panel only renders it.
+
+    An application that is open elsewhere with one window is moved to the task. With several, they stay where they are
+    and a new one is opened (change 0024). Obsidian and applications with one main window are moved whole.
+    """
 
     def __init__(self, vault: Path, view: TodayView, launch: Callable[[str], None],
-                 desktop: Desktop | None = None, clock: Callable[[], float] = time.monotonic):
+                 desktop: Desktop | None = None, clock: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], None] = time.sleep):
         self.vault = Path(vault)
         self.view = view
         self.launch = launch
         self.desktop = desktop
         self.clock = clock
+        self.sleep = sleep
         self.workspace: str | None = None
         self._started: dict[int, float] = {}
-        self._kit_apps: tuple[str, ...] = ()
+        self._known: dict[str, set[str]] = {}  # by application: windows it had before, or that were moved already
+        self._busy: set[str] = set()  # applications whose windows stayed elsewhere and that owe a new one
+        self._opening: set[str] = set()  # applications that were closed until a page was opened in them
+        self._pages: set[str] = set()  # applications that a page of this kit opens anyway
+        self._passes = 0
         self.selected: int | None = 0 if view.state == "now" else None
 
     def select(self, index: int | None) -> None:
@@ -580,7 +626,6 @@ class Session:
             self.workspace, workspace_failed = self.desktop.enter_empty_workspace(), False
         except RuntimeError:
             self.workspace, workspace_failed = None, True
-        self._kit_apps = self._apps_of(kit)
         return StartResult(True, self.run_steps(kit.steps), workspace_failed)
 
     def retry(self, index: int, steps: tuple[Step, ...], workspace: str | None) -> StartResult:
@@ -589,31 +634,62 @@ class Session:
         if kit is None or self.desktop is None:
             raise ValueError("no start kit")
         self.workspace = workspace
-        self._kit_apps = self._apps_of(kit)
         return StartResult(True, self.run_steps(steps))
 
-    def _apps_of(self, kit: Kit) -> tuple[str, ...]:
-        handler = self.desktop.handler_for("obsidian") if any(s.kind == "note" for s in kit.steps) else None
-        apps = [s.target if s.kind == "app" else s.via if s.kind == "link" else handler for s in kit.steps]
-        return tuple(dict.fromkeys(app for app in apps if app))
+    def _gather(self, app_id: str, *, whole: bool = False) -> str:
+        """ "here": the application is on the task's workspace now; "closed": it has no window; "busy": it needs a new one."""
+        windows = self.desktop.windows(app_id)
+        self._known.setdefault(app_id, set()).update(w.address for w in windows)
+        if not windows:
+            return "closed"
+        if any(w.workspace == self.workspace for w in windows):
+            return "here"
+        if not whole and len(windows) > 1 and not self.desktop.single_window(app_id):
+            self._busy.add(app_id)
+            return "busy"
+        for window in windows:
+            self.desktop.move(window.address, self.workspace)
+        return "here"
+
+    def _fetch_new(self, app_id: str) -> bool:
+        """Pull windows that appeared since to the task's workspace, each once: later the user may move them."""
+        new = [w for w in self.desktop.windows(app_id) if w.address not in self._known[app_id]]
+        for window in new:
+            if window.workspace != self.workspace:
+                self.desktop.move(window.address, self.workspace)
+            self._known[app_id].add(window.address)
+        if new:
+            self._busy.discard(app_id)
+            self._opening.discard(app_id)
+        return bool(new)
+
+    def _await_window(self, app_id: str) -> None:
+        for _ in range(WINDOW_WAIT_SECONDS * 5):
+            if self._fetch_new(app_id):
+                return
+            self.sleep(0.2)
 
     def settle(self) -> None:
         """After Start, pull late windows of the kit's apps to the task workspace.
 
         Hyprland's initial-workspace tracking puts a newly started app's first window on the
-        workspace the launcher ran from, often seconds after launch; the shell repeats this
+        workspace the launcher ran from, often seconds after launch; the caller repeats this
         briefly. Best effort: a refused move is retried by the next pass.
         """
         if self.desktop is None or not self.workspace:
             return
-        for app_id in self._kit_apps:
+        self._passes += 1
+        for app_id in self._known:
             try:
-                self.desktop.bring(app_id, self.workspace)
-            except RuntimeError:
+                if not self._fetch_new(app_id) and app_id in self._busy and self._passes >= BUSY_PASSES:
+                    self.desktop.move(self.desktop.windows(app_id)[0].address, self.workspace)
+                    self._busy.discard(app_id)
+            except (RuntimeError, IndexError):
                 continue
 
     def run_steps(self, steps: tuple[Step, ...]) -> tuple[Step, ...]:
         """Run steps (hints last); returns the failed ones so only those can be retried."""
+        self._pages = {self._browser(s) for s in steps if s.kind == "link"} - {None}
         failed = []
         for step in sorted(steps, key=lambda s: s.kind == "hint"):
             try:
@@ -621,6 +697,9 @@ class Session:
             except (RuntimeError, ValueError, OSError):
                 failed.append(step)
         return tuple(failed)
+
+    def _browser(self, step: Step) -> str | None:
+        return step.via or self.desktop.handler_for("https")
 
     def _run(self, step: Step) -> None:
         desktop, workspace = self.desktop, self.workspace
@@ -630,15 +709,24 @@ class Session:
                 raise ValueError("note or heading missing")
             handler = desktop.handler_for("obsidian")
             if handler and workspace:
-                desktop.bring(handler, workspace)
+                self._gather(handler, whole=True)
             desktop.open_uri(target_uri(self.vault, Target(step.target, step.heading)), None)
         elif step.kind == "app":
-            if workspace:
-                desktop.bring(step.target, workspace)
+            if step.target in self._pages or (workspace and self._gather(step.target) == "here"):
+                return
             desktop.launch_app(step.target)
         elif step.kind == "link":
-            if step.via and workspace:
-                desktop.bring(step.via, workspace)
+            app_id = self._browser(step)
+            if app_id and workspace:
+                # A page goes to the browser's latest window, so the task's own window has to exist first.
+                if app_id in self._opening:
+                    self._await_window(app_id)
+                found = self._gather(app_id)
+                if found == "busy":
+                    desktop.launch_app(app_id)
+                    self._await_window(app_id)
+                elif found == "closed":
+                    self._opening.add(app_id)
             desktop.open_uri(step.target, step.via)
         else:
             desktop.notify(HINTS[step.target])

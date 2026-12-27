@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from . import catch, home, resume, today
+from . import catch, home, resume, stuck, today
 from .io_utils import atomic_write_json
 from .planning import (_TITLE_BAD, CodexModel, PlanningUnavailable, TaskProposal, create_task, local_zone_name,
                        read_goals_note, render_task, tasks_folder)
@@ -136,11 +136,11 @@ class State:
         days = [d for d in self.days(what) if d != day] + [day] * on
         self._write("days.json", {**self._read("days.json"), what: days[-400:]})
 
-    def count_call(self) -> None:
+    def count_call(self, limit: str = "{} drafts today is the limit. You can plan without them.") -> None:
         value, day = self._read("days.json"), date.today().isoformat()
         calls = value.get("calls", 0) if value.get("calls_day") == day else 0
         if calls >= DAILY_CALLS:
-            raise DayError(f"{DAILY_CALLS} drafts today is the limit. You can plan without them.")
+            raise DayError(limit.format(DAILY_CALLS))
         self._write("days.json", {**value, "calls_day": day, "calls": calls + 1})
 
     def journal(self) -> dict[str, Any]:
@@ -635,13 +635,24 @@ def _plan_from(stream: Any) -> dict[str, Any]:
     return plan
 
 
+def smaller(asked: Any, model: Any, state: State) -> dict[str, Any]:
+    """One smaller step for the started task, only when the user asked (change 0024). Reads no notes."""
+    prompt = stuck.build_prompt(asked)
+    state.count_call(stuck.LIMIT)
+    try:
+        return {"ok": True, "step": stuck.check(model.propose(prompt))}
+    except PlanningUnavailable as error:
+        print(f"perseverance-day: {error.code}", file=sys.stderr)
+        raise DayError(stuck.PROBLEMS.get(error.code, stuck.NO_ANSWER)) from error
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="perseverance-day", description="Plan and close a day in the home panel")
     parser.add_argument("--vault", type=Path, default=DEFAULT_VAULT)
     parser.add_argument("--timezone", default=None, help="IANA zone (default: system)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("view").add_argument("--tomorrow", action="store_true")
-    for name in ("draft", "keep", "evening", "close", "undo"):
+    for name in ("draft", "keep", "evening", "close", "undo", "smaller"):
         commands.add_parser(name)
     link = commands.add_parser("link")
     link.add_argument("goal")
@@ -661,6 +672,10 @@ def main(argv: list[str] | None = None) -> int:
             model = CodexModel.from_path(model=os.environ.get("PERSEVERANCE_DAY_MODEL") or MODEL, schema=SCHEMA,
                                          instructions=INSTRUCTIONS, timeout_seconds=120)
             result = draft(vault, _plan_from(sys.stdin), model, state)
+        elif args.command == "smaller":
+            model = CodexModel.from_path(model=os.environ.get("PERSEVERANCE_DAY_MODEL") or MODEL, schema=stuck.SCHEMA,
+                                         instructions=stuck.INSTRUCTIONS, timeout_seconds=60)
+            result = smaller(json.loads(sys.stdin.read(64 * 1024)), model, state)
         elif args.command == "keep":
             result = keep(vault, _plan_from(sys.stdin), state, now=now)
         elif args.command == "evening":

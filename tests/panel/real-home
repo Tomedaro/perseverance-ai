@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The real home engine on the scratch vault of fake-day (changes 0022 and 0023), at a fixed moment, with a desktop that
-only records what it was asked to do."""
+"""The real home engine on the scratch vault of fake-day (changes 0022 to 0024), at a fixed moment, with a desktop that
+only records what it was asked to do. Anki and the browser are open on the task's workspace."""
 import datetime
 import os
 import pathlib
@@ -9,9 +9,11 @@ import types
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "python"))
-from ai_system import home  # noqa: E402
+from ai_system import home, today  # noqa: E402
 
 NOW = datetime.datetime.fromisoformat(os.environ.get("FAKE_NOW", "2026-12-15T08:30") + "+00:00")
+APPS = {f"{name.lower()}.desktop": today.DesktopApp(f"{name.lower()}.desktop", name) for name in ("Anki", "Zen", "ChatGPT", "Kiwix")}
+ANSWERS = {"enter_empty_workspace": "7", "active_workspace": "7", "classes_on": ["anki", "zen", "nobody"], "windows": [], "handler_for": "zen.desktop"}
 
 
 class HyprDesktop:
@@ -19,10 +21,11 @@ class HyprDesktop:
         def record(*args):
             with open(os.environ["HOME_LOG"], "a", encoding="utf-8") as log:
                 log.write(" ".join((name, *map(str, args))) + "\n")
-            return "7" if name in ("enter_empty_workspace", "active_workspace") else None
+            return ANSWERS.get(name)
         return record
 
 
 desktop = types.SimpleNamespace(HyprDesktop=HyprDesktop, launch_uri=lambda uri: HyprDesktop().open_uri(uri))
-with mock.patch.object(home.time, "time", NOW.timestamp), mock.patch.dict(sys.modules, {"ai_system.desktop": desktop}):
+with mock.patch.object(home.time, "time", NOW.timestamp), mock.patch.dict(sys.modules, {"ai_system.desktop": desktop}), \
+        mock.patch.object(today, "installed_apps", lambda: APPS), mock.patch.object(home, "SETTLE_PASSES", 1):
     sys.exit(home.main(["--vault", os.environ["DAY_VAULT"], "--timezone", "UTC", *sys.argv[1:]]))

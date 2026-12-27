@@ -278,7 +278,8 @@ def test_view_states_map_to_the_now_card():
         view = read(vault, temp).view
         assert view["state"] == "now" and view["now"] == [
             {"id": "task:Tasks/one.md", "title": "one", "when": "12:00–12:30", "project": "French",
-             "estimate": 30, "action": "start", "opens": None, "line": "", "finished": False}], view["now"]
+             "estimate": 30, "action": "start", "opens": None, "kit": None, "scope": "French", "line": "",
+             "finished": False}], view["now"]
         assert view["date"] == "SAT 28 NOV" and view["clock"] == "12:15" and "message" not in view
         t(vault, "two", scheduled="2026-11-28T12:00:00Z", estimate=30)
         view = read(vault, temp).view
@@ -355,7 +356,8 @@ def test_a_task_without_a_kit_starts_on_a_fresh_workspace_and_opens_nothing():
             assert lines == [{"ok": True, "ran": True, "failed": [], "workspace_failed": False}], lines
             on = read(vault, temp).view["resume"]["on"]
             assert on == {"id": "task:Tasks/letter.md", "title": "letter", "project": None, "repeats": False,
-                          "opens": None, "since": "12:15", "line": "", "back": True}, on
+                          "opens": None, "kit": None, "scope": None, "since": "12:15", "line": "", "back": True,
+                          "workspace": "7"}, on
             went = mock.Mock()
             home.back(state, now=MOMENT, desktop=went)
             went.go_to.assert_called_once_with("7")
@@ -444,6 +446,85 @@ def test_finished_waits_for_the_evening_and_only_that_evening():
         assert resume.undo(state) and resume.finish(state, MOMENT, repeats=False)
         resume.begin(state, letter, MOMENT)  # started again: not finished after all
         assert ids(read(vault, temp).view["loose"]["rows"]) == ["letter"]
+
+
+# --- what Start opens (change 0024) ---------------------------------------------------
+
+def test_the_apps_of_the_task_are_named_only_while_it_runs_and_never_stop_a_stop():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, state = vault_in(temp), Path(temp) / "home"
+        t(vault, "letter")
+        looked = []
+
+        class Desktop:
+            def classes_on(self, workspace):
+                looked.append(workspace)
+                return ["anki", "unknown", "chatgpt"]
+
+        look = lambda desktop=Desktop(): home.open_apps(state, now=MOMENT, desktop=desktop, apps=APPS)  # noqa: E731
+        with mock.patch.dict(os.environ, HYPRLAND_INSTANCE_SIGNATURE="one"):
+            assert look() == [] and looked == []  # nothing was started, so nothing is looked at
+            home.start(read(vault, temp), "task:Tasks/letter.md", desktop=FakeDesktop(), state_dir=state, now=MOMENT,
+                       emit=lambda _: None)
+            assert look() == [{"id": "anki.desktop", "name": "Anki"}, {"id": "chatgpt.desktop", "name": "ChatGPT"}]
+            assert looked == ["7"] and look(mock.Mock(classes_on=mock.Mock(side_effect=RuntimeError))) == []
+        with mock.patch.dict(os.environ, HYPRLAND_INSTANCE_SIGNATURE="after a restart"):
+            assert look() == [] and looked == ["7"]
+
+
+def test_what_start_opens_is_remembered_for_a_project_or_one_task():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, kits = vault_in(temp), Path(temp) / "kits"
+        t(vault, "speak", projects=("French", "Work"))
+        t(vault, "read", projects=("French",))
+        t(vault, "alone")
+        before = digest(vault)
+
+        def remember(name, keep, for_all):
+            return home.remember(read(vault, temp), f"task:Tasks/{name}.md", keep, for_all, kit_dir=kits, apps=APPS, now=MOMENT)
+
+        def opens(name):
+            h = read(vault, temp)
+            kit = today.kit_for(h.tasks[f"task:Tasks/{name}.md"], h.kits)
+            return kit and (kit.opens, not kit.note)
+
+        assert remember("speak", ["app:anki.desktop", "page:https://www.lemonde.fr/x", "app:anki.desktop"], True) == ["Anki", "lemonde.fr"]
+        assert opens("speak") == opens("read") == ("Anki · lemonde.fr", True) and opens("alone") is None
+        # Only this task: its own answer wins, and the project keeps its own. "Nothing" is an answer too.
+        assert remember("read", ["step:1", "app:chatgpt.desktop"], False) == ["lemonde.fr", "ChatGPT"]
+        assert remember("alone", [], False) == []
+        assert (opens("speak"), opens("read"), opens("alone")) == (
+            ("Anki · lemonde.fr", True), ("lemonde.fr · ChatGPT", False), ("", False))
+        resume.begin(Path(temp) / "home", "task:Tasks/read.md", MOMENT)
+        on = read(vault, temp).view["resume"]["on"]
+        assert (on["kit"], on["scope"]) == ({"labels": ["lemonde.fr", "ChatGPT"], "all": False}, "French"), on
+        # For every task again: the task's own answer goes.
+        assert remember("read", ["step:1"], True) == ["ChatGPT"] and opens("speak") == opens("read") == ("ChatGPT", True)
+        assert stat.S_IMODE((kits / "kits.json").stat().st_mode) == 0o600
+        saved = (kits / "kits.json").read_bytes()
+        for name, keep, for_all in (("read", ["app:gone.desktop"], True), ("read", ["page:http://a.example"], True),
+                                    ("read", ["page:javascript:alert(1)"], True), ("read", ["step:4"], True),
+                                    ("read", ["file:/etc/passwd"], True), ("alone", ["app:anki.desktop"], True),
+                                    ("missing", [], False), ("read", [f"page:https://{n}.example" for n in range(6)], False)):
+            try:
+                remember(name, keep, for_all)
+            except home.ActionError:
+                continue
+            raise AssertionError(f"remembered {keep} for {name}")
+        assert (kits / "kits.json").read_bytes() == saved and digest(vault) == before
+
+
+def test_the_started_task_can_be_given_a_line_and_keeps_it_when_left():
+    with tempfile.TemporaryDirectory() as temp:
+        state, letter = Path(temp) / "home", "task:Tasks/letter.md"
+        assert not resume.change_line(state, letter, "x", MOMENT)
+        resume.begin(state, letter, MOMENT)
+        assert resume.change_line(state, letter, "One sentence.", MOMENT)
+        now = resume.load(state, MOMENT)
+        assert now["on"]["id"] == letter and now["places"][letter]["line"] == "One sentence."
+        later = resume.load(state, MOMENT + timedelta(days=1))
+        assert later["on"] is None and later["places"][letter] == {"line": "One sentence.", "at": MOMENT.timestamp(), "started": True}
+        assert resume.undo(state) and resume.load(state, MOMENT)["places"] == {}
 
 
 def test_open_rows_and_goal_headings():

@@ -21,6 +21,9 @@ class Model:
         time.sleep(1)
         if os.environ.get("FAKE_OFFLINE"):
             raise planning.PlanningUnavailable("model_network_error")
+        if prompt.startswith("The task:"):
+            return {"step": "Say it in English first, then only the first sentence in French." if "already offered" in prompt else
+                    "Say one sentence: where were you on Saturday at ten?"}
         evening = "only the evening" in prompt
         label = "S1" if "S1 |" in prompt else "L1"
         return {"say": "After 18:30 then. The church stays: that one is yours." if evening else
@@ -31,11 +34,11 @@ class Model:
 
 verb, args = sys.argv[1], sys.argv[1:]
 if verb not in ("view", "evening"):
-    text = sys.stdin.read() if verb in ("draft", "keep", "close") else ""
+    text = sys.stdin.read() if verb in ("draft", "keep", "close", "smaller") else ""
     sys.stdin = io.StringIO(text)
     told = [f"{i['at'] or '-'} {i['title']}" for i in json.loads(text)["items"]] if verb == "keep" else \
         [f"{i['choice']}: {i['title']}" for i in json.loads(text)["items"]] if verb == "close" else \
-        [json.loads(text)["words"]] if verb == "draft" else []
+        [json.loads(text)["words"]] if verb == "draft" else [json.loads(text)] if verb == "smaller" else []
     with open(os.environ["DAY_LOG"], "a", encoding="utf-8") as log:
         log.write(json.dumps([*args, *told], ensure_ascii=False) + "\n")
 with mock.patch.object(day.time, "time", lambda: MOMENT), mock.patch.object(day.CodexModel, "from_path", lambda **_: Model()):

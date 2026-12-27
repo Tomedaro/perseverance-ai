@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-14, by the user, with decision A1 (move already-open kit apps to the task workspace). Implemented in [change 0013](../../changes/0013-start-kits/EVIDENCE.md).
+Accepted, 2026-12-14, by the user, with decision A1 (move already-open kit apps to the task workspace). [ADR 0018](0018-coach-card.md) replaces A1 for applications with several windows, and adds a way to make kits. Implemented in [change 0013](../../changes/0013-start-kits/EVIDENCE.md).
 
 ## Context
 

@@ -78,6 +78,7 @@
           # from the environment (PERSEVERANCE_PLAN_CMD). `perseverance-panel-toggle [MONITOR WORKSPACE [plan|close|resume]]`
           # shows or hides it; with a workspace it opens on that monitor and hides when that workspace is left;
           # the third argument always opens it: at the Plan view, at closing the day, or at the task the user was on.
+          # `perseverance-panel-toggle card` shows the started task's card on the present workspace, and fails without one.
           panel = pkgs.stdenvNoCC.mkDerivation {
             pname = "perseverance-panel";
             version = "0";
@@ -97,6 +98,10 @@
               EOF
               cat > $out/bin/perseverance-panel-toggle <<EOF
               #!${pkgs.runtimeShell}
+              if [ "\$1" = card ]; then
+                [ "\$(${pkgs.quickshell}/bin/quickshell ipc -p $config call perseverance card 2>/dev/null)" = true ]
+                exit
+              fi
               if [ "\$#" -eq 3 ] && { [ "\$3" = plan ] || [ "\$3" = close ] || [ "\$3" = resume ]; }; then
                 exec ${pkgs.quickshell}/bin/quickshell ipc -p $config call perseverance "\$3On" "\$1" "\$2"
               fi
