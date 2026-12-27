@@ -36,7 +36,11 @@ exec bwrap \
     set -euo pipefail
     mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
     chmod 700 "$XDG_RUNTIME_DIR"
-    bash dev/run-smoke.sh
-    bash dev/run-task-initiation-tests.sh --full
+    # Beside each other: the first is mostly waiting for the reader, the second mostly computing. The full
+    # task-initiation suite includes the fast one.
+    bash dev/run-task-initiation-tests.sh --full >"$TMPDIR/full.log" 2>&1 & full=$!
+    bash dev/run-smoke.sh || { wait "$full" || cat "$TMPDIR/full.log"; exit 1; }
+    wait "$full" || { cat "$TMPDIR/full.log"; exit 1; }
+    tail -4 "$TMPDIR/full.log"
     echo "Standalone offline verification: PASS"
   '

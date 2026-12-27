@@ -111,6 +111,7 @@ ShellRoot {
     property string step: ""          // the smaller step ChatGPT offered
     property string stepSay: ""       // why there is none
     property var steps: []            // offered since "I'm stuck" was pressed
+    property int working: 0           // engine calls under way
     property int minute: 0            // makes the clock move while the panel stays open
     Timer { interval: 60000; repeat: true; running: root.shown; onTriggered: root.minute++ }
     function clockAfter(start, since) { minute; return Math.min(1439, start + Math.floor((Date.now() - since) / 60000)) }
@@ -556,6 +557,8 @@ ShellRoot {
             property string input
             property var done
             property var result: null
+            Component.onCompleted: root.working++
+            Component.onDestruction: root.working--
             stdinEnabled: true
             stdout: SplitParser { onRead: data => { try { dayProcess.result = JSON.parse(data) } catch (e) {} } }
             onStarted: { if (input !== "") write(input); stdinEnabled = false }
@@ -643,6 +646,8 @@ ShellRoot {
             property string text
             property bool adding
             property var result: null
+            Component.onCompleted: root.working++
+            Component.onDestruction: root.working--
             stdinEnabled: true
             stdout: SplitParser { onRead: data => { try { catchProcess.result = JSON.parse(data) } catch (e) {} } }
             onStarted: { if (adding) write(text); stdinEnabled = false }
@@ -670,6 +675,30 @@ ShellRoot {
         // The same shortcut from any workspace, while a task is started: its card, then where to stop. False: show home.
         function card(): bool { return root.cardKey() }
         function hide(): void { root.hidePanel() }
+    }
+    // For dev/panel-check.sh only (change 0025): whether anything is still under way, and where something is on the screen.
+    IpcHandler {
+        target: "perseverance-check"
+        enabled: Quickshell.env("PERSEVERANCE_CHECK") === "1"
+        function idle(): bool {
+            return !root.reading && !root.refreshPending && root.working === 0 && Object.keys(root.inflight).length === 0 && !caughtProcess.running && !root.catchUnread && !momentsProcess.running;
+        }
+        // The centre of the NTH (from 1) button with this label, else of the NTH text that starts with it; "" = not there.
+        function find(label: string, nth: int): string {
+            let keys = [], texts = [], screen = window.screen || quietWindow.screen || askingWindow.screen;
+            for (let w of [window, quietWindow, askingWindow]) {
+                if (!w.visible) continue;
+                let left = w === window ? 0 : screen.width - w.margins.right - w.width, top = w === window ? 0 : screen.height - w.margins.bottom - w.height;
+                let visit = item => {
+                    if (!item.visible) return;
+                    let list = item.label === label && item.pressed ? keys : typeof item.text === "string" && item.text !== "" && item.text.startsWith(label) ? texts : null;
+                    if (list) { let p = item.mapToItem(null, item.width / 2, item.height / 2); list.push(Math.round(left + p.x) + " " + Math.round(top + p.y)) }
+                    for (let child of item.children) visit(child);
+                };
+                visit(w.contentItem);
+            }
+            return (keys.length ? keys : texts)[nth - 1] || "";
+        }
     }
     Connections {
         target: root.onHyprland ? Hyprland : null
@@ -1067,6 +1096,7 @@ ShellRoot {
     // Two windows, because a window is given the keyboard when it appears: this one never is, so it cannot
     // interrupt what the user is typing elsewhere.
     CoachWindow {
+        id: quietWindow
         visible: root.coachOn && !root.coachAsks
         implicitWidth: root.coach === "small" ? pill.implicitWidth : quietCard.implicitWidth; implicitHeight: root.coach === "small" ? pill.implicitHeight : quietCard.implicitHeight
         WlrLayershell.layer: root.coach === "small" ? WlrLayer.Top : WlrLayer.Overlay  // the small fire stays under a full-screen window
@@ -1084,6 +1114,7 @@ ShellRoot {
         }
     }
     CoachWindow {
+        id: askingWindow
         visible: root.coachOn && root.coachAsks
         implicitWidth: askingCard.implicitWidth; implicitHeight: askingCard.implicitHeight
         WlrLayershell.layer: WlrLayer.Overlay

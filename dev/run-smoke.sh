@@ -77,13 +77,4 @@ tests=(
 
 echo
 echo "===== smoke tests ====="
-for test_file in "${tests[@]}"; do
-  echo
-  echo "===== $test_file ====="
-  test -f "$test_file"
-  python3 "$test_file"
-done
-
-echo
-echo "===== task-initiation fast suite ====="
-bash dev/run-task-initiation-tests.sh --fast
+python3 dev/run_tests.py "${tests[@]}"

@@ -1,4 +1,5 @@
-"""Virtual pointer for the headless panel check: "X Y" on stdin is a left click there, "X Y X2 Y2" a drag.
+"""Virtual pointer for the headless panel check: "X Y" on stdin is a left click there, "X Y X2 Y2" a drag, and
+"X Y move" only moves there. Each line is answered with "done".
 
 It stays connected between clicks. wlrctl removes its pointer after every command, before Qt has
 bound it, so its clicks are lost.
@@ -40,7 +41,7 @@ def receive(count: int) -> bytes:
     return data
 
 
-def press(x: int, y: int, *to: int) -> None:
+def press(x: int, y: int, *to: int, click: bool = True) -> None:
     now = lambda: int(time.monotonic() * 1000) & 0xFFFFFFFF
 
     def go(x: int, y: int) -> None:
@@ -48,7 +49,9 @@ def press(x: int, y: int, *to: int) -> None:
         send(POINTER, FRAME)
 
     go(x, y)
-    time.sleep(0.3)
+    time.sleep(0.15)
+    if not click:
+        return
     for state in (1, 0):
         send(POINTER, BUTTON, now(), LEFT, state)
         send(POINTER, FRAME)
@@ -76,4 +79,6 @@ if manager is None:
 send(REGISTRY, 0, manager, MANAGER, 1, MANAGER_ID)
 send(MANAGER_ID, 0, 0, POINTER)
 for line in sys.stdin:
-    press(*map(int, line.split()))
+    words = line.split()
+    press(*map(int, (w for w in words if w != "move")), click=words[-1] != "move")
+    print("done", flush=True)

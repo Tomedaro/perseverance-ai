@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from ai_system import catch, day, home, resume
 from ai_system.planning import PlanningUnavailable
 from home_smoke import t
+from same_vault import reuse_reads
 from tasknotes_reader_smoke import NOW, digest, empty_vault
 
 UTC = ZoneInfo("UTC")
@@ -506,4 +507,5 @@ class Day(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    with reuse_reads():
+        unittest.main()
