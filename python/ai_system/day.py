@@ -7,6 +7,8 @@
     close    writes what the user chose for each task: done, tomorrow or let go
     undo     puts back what the last `keep` or `close` changed
     link     remembers which projects a goal has, or that a heading is not a goal
+    smaller  one smaller step from ChatGPT for the started task
+    prepare  something to say from ChatGPT for a speaking task; saved in private state, not in the vault
 
 Only `keep`, `close` and `undo` change tasks. `draft`, `keep` and `close` read JSON on standard input. Every command
 prints one JSON line.
@@ -26,7 +28,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from . import catch, home, resume, stuck, today
+from . import catch, home, prepare, resume, stuck, today
 from .io_utils import atomic_write_json
 from .planning import (_TITLE_BAD, CodexModel, PlanningUnavailable, TaskProposal, create_task, local_zone_name,
                        read_goals_note, render_task, tasks_folder)
@@ -455,7 +457,7 @@ def _write(vault: Path, changes: list[dict[str, Any]], failed: list[str], create
 
 # --- Keeping ---------------------------------------------------------------------
 
-def keep(vault: Path, plan: dict[str, Any], state: State, *, now: datetime) -> dict[str, Any]:
+def keep(vault: Path, plan: dict[str, Any], state: State, *, now: datetime, home_dir: Path) -> dict[str, Any]:
     day = date.fromisoformat(plan["day"])
     if day < now.date():
         raise DayError("That day is over. Open Plan again.")
@@ -503,7 +505,19 @@ def keep(vault: Path, plan: dict[str, Any], state: State, *, now: datetime) -> d
     made = _write(vault, changes, failed, lambda path: create_task(vault, new[path], created=now))
     done = len(made) + _keep_caught(vault, asked, state, journal, failed, names)
     state.mark("kept", plan["day"])
-    return {"ok": True, "changed": done, "failed": failed}
+    return {"ok": True, "changed": done, "failed": failed, "prepare": _to_prepare(plan["items"], made, home_dir)}
+
+
+def _to_prepare(items: list[dict[str, Any]], made: list[dict[str, Any]], home_dir: Path) -> list[str]:
+    """The row IDs of this day's tasks for which something should be ready and is not."""
+    ready, created, found = prepare.load(home_dir), {c["title"]: c["path"] for c in made if c["before"] is None}, []
+    for item in items:
+        kind, _, rest = item["id"].partition(":")
+        id = item["id"] if kind == "task" else f"task:{created[rest]}" if kind == "new" and rest in created else None
+        name = prepare.language(item.get("projects") or [item.get("project") or ""])
+        if id and ready["allowed"].get(name) is True and id not in ready["sets"]:
+            found.append(id)
+    return found
 
 
 def _keep_caught(vault: Path, asked: list[tuple[dict[str, Any], str]], state: State, journal: dict[str, Any],
@@ -646,6 +660,31 @@ def smaller(asked: Any, model: Any, state: State) -> dict[str, Any]:
         raise DayError(stuck.PROBLEMS.get(error.code, stuck.NO_ANSWER)) from error
 
 
+def prepare_task(vault: Path, row_id: str, model: Any, state: State, *, now: datetime, home_dir: Path,
+                 once: bool = False, another: bool = False) -> dict[str, Any]:
+    """Something to say for one task. Only for a language the user said yes to, or `once`, when he asked to see one."""
+    _, tasks, _ = _read(vault, now)
+    task = next((t for t in tasks if home.task_row_id(t) == row_id and home._open(t)), None)
+    projects = home._projects(task) if task else []
+    name, ready = prepare.language(projects), prepare.load(home_dir)
+    if name is None or not (once or ready["allowed"].get(name) is True):
+        raise DayError(home.STALE)
+    if row_id in ready["sets"] and not another:
+        return {"ok": True, "fits": ready["sets"][row_id]["fits"]}
+    note, links = read_goals_note(vault)[0] or "", home.load_links(home_dir)
+    mine = {p.casefold() for p in projects}
+    goal = prepare.goal_text(note, [g.name for g in home.own_goals(note, links) if mine & home.goal_projects(g.name, links)])
+    prompt = prepare.build_prompt(task["title"], name, goal, ready)
+    state.count_call(prepare.LIMIT)
+    try:
+        found = prepare.check(model.propose(prompt))
+    except PlanningUnavailable as error:
+        print(f"perseverance-day: {error.code}", file=sys.stderr)
+        raise DayError(prepare.PROBLEMS.get(error.code, prepare.NO_ANSWER)) from error
+    prepare.store(home_dir, row_id, name, found, ready["missing"].get(name, []))
+    return {"ok": True, "fits": found["fits"]}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="perseverance-day", description="Plan and close a day in the home panel")
     parser.add_argument("--vault", type=Path, default=DEFAULT_VAULT)
@@ -654,6 +693,10 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("view").add_argument("--tomorrow", action="store_true")
     for name in ("draft", "keep", "evening", "close", "undo", "smaller"):
         commands.add_parser(name)
+    ahead = commands.add_parser("prepare")
+    ahead.add_argument("row_id")
+    ahead.add_argument("--once", action="store_true", help="the user asked to see one before deciding")
+    ahead.add_argument("--another", action="store_true", help="replace what is ready")
     link = commands.add_parser("link")
     link.add_argument("goal")
     link.add_argument("projects", nargs="*", help="left out: this goal has no project")
@@ -676,8 +719,12 @@ def main(argv: list[str] | None = None) -> int:
             model = CodexModel.from_path(model=os.environ.get("PERSEVERANCE_DAY_MODEL") or MODEL, schema=stuck.SCHEMA,
                                          instructions=stuck.INSTRUCTIONS, timeout_seconds=60)
             result = smaller(json.loads(sys.stdin.read(64 * 1024)), model, state)
+        elif args.command == "prepare":
+            model = CodexModel.from_path(model=os.environ.get("PERSEVERANCE_DAY_MODEL") or MODEL, schema=prepare.SCHEMA,
+                                         instructions=prepare.INSTRUCTIONS, timeout_seconds=90)
+            result = prepare_task(vault, args.row_id, model, state, now=now, home_dir=base, once=args.once, another=args.another)
         elif args.command == "keep":
-            result = keep(vault, _plan_from(sys.stdin), state, now=now)
+            result = keep(vault, _plan_from(sys.stdin), state, now=now, home_dir=base)
         elif args.command == "evening":
             result = evening(vault, now=now, state=state, home_dir=base)
         elif args.command == "close":

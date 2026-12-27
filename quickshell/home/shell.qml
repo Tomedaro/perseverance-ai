@@ -90,7 +90,8 @@ ShellRoot {
     property string learnSay: ""
     property bool learnBusy: false
     property var appList: []          // installed applications, read when one is being added
-    // The Coach card: "" = none, "small", "full", "stop", "stuck", "tired", "thinking", "reply", "learn" or "done"
+    // The Coach card: "" = none, "small", "full", "stop", "stuck", "tired", "thinking", "reply", "learn", "done",
+    // or, with something prepared, "speak", "said", "after" and "preparing" (another one is on its way)
     property string coach: ""
     property string coachMonitor: ""  // where the card was asked for; "" = where the task's workspace is
     property bool coachHovered: false
@@ -101,6 +102,14 @@ ShellRoot {
     property string step: ""          // the smaller step ChatGPT offered
     property string stepSay: ""       // why there is none
     property var steps: []            // offered since "I'm stuck" was pressed
+    // Something to say, prepared in advance (change 0027). The engine keeps it; `speaking` is what the card shows of it.
+    property var speaking: null       // {id, question, words, begin, example, shown, begun}
+    property string preparing: ""     // the task something is being prepared for
+    property var toPrepare: []
+    property string prepareSay: ""
+    property string putAwayId: ""     // NOT THIS was pressed for this task
+    property bool offerStop: false
+    property string coachTold: ""
     property int working: 0           // engine calls under way
     property int minute: 0            // makes the clock move while the panel stays open
     Timer { interval: 60000; repeat: true; running: root.shown; onTriggered: root.minute++ }
@@ -140,7 +149,7 @@ ShellRoot {
     }
     function showPanel(monitor, workspace) {
         screenTarget = screenForFocus(monitor); homeWorkspace = workspace || ""; shown = true; selection = 0; choosePicked = false; problems = null;
-        planning = false; closing = false; kept = ""; keptLine = ""; placeSay = ""; asking = ""; askOnRead = false; minute++;
+        planning = false; closing = false; kept = ""; keptLine = ""; placeSay = ""; prepareSay = ""; asking = ""; askOnRead = false; minute++;
         if (coach !== "learn") learning = null;
         showCoach(onTask ? "small" : "");
         if (listener !== "" && !momentsProcess.running) momentsProcess.running = true;
@@ -252,7 +261,7 @@ ShellRoot {
     function editOpens(row) {
         let options = (row.kit ? row.kit.labels : []).map((l, i) => ({key:"step:" + i, label:l}));
         placeSay = ""; learnSay = "";
-        learning = {id:row.id, title:row.title, scope:row.scope || null, edit:true, options:options, keep:options.map(o => o.key), all:row.kit ? row.kit.all : !!row.scope, workspace:row.kit ? row.kit.workspace || 0 : 0, adding:false};
+        learning = {id:row.id, title:row.title, scope:row.scope || null, edit:true, options:options, keep:options.map(o => o.key), all:row.kit ? row.kit.all : !!row.scope, workspace:row.kit ? row.kit.workspace || 0 : 0, adding:false, prepare:row.prepare || null};
         if (!options.length) addOpen();
     }
     function patchLearning(patch) { if (learning) learning = Object.assign({}, learning, patch); learnSay = "" }
@@ -310,28 +319,42 @@ ShellRoot {
     }
     readonly property string coachWhere: coachMonitor || taskMonitor
     readonly property var coachScreen: { let name = coachWhere, screens = Quickshell.screens; for (let i = 0; i < screens.length; ++i) if (screens[i].name === name) return screens[i]; return null }
-    readonly property bool coachAsks: ["stop", "stuck", "learn"].includes(coach)
+    readonly property bool coachAsks: ["stop", "stuck", "learn", "said"].includes(coach)
     readonly property bool coachOn: !shown && coach !== "" && coachScreen !== null && (onTask !== null || ["learn", "done"].includes(coach))
     function showCoach(state) {
         // Anything but the small fire stays where it was opened, until it is done.
-        coachMonitor = ["", "small"].includes(state) ? "" : state === "full" ? coachMonitor : coachWhere || (screenForFocus("") || {name:""}).name;
-        if (["stop", "full"].includes(state)) placeSay = "";
-        if (state === "small") coachNote = "";
+        if (state === "full" && speakable() && coachNote === "") {
+            state = "speak";
+            if (!speaking || speaking.id !== onTask.id || speaking.question !== onTask.prepare.set.question)
+                speaking = Object.assign({id:onTask.id, shown:[], begun:false}, onTask.prepare.set);
+        }
+        coachMonitor = ["", "small"].includes(state) ? "" : ["full", "speak"].includes(state) ? coachMonitor : coachWhere || (screenForFocus("") || {name:""}).name;
+        if (["stop", "full", "speak"].includes(state)) placeSay = "";
+        if (state === "small") { coachNote = ""; offerStop = false }
         coach = state;
     }
     function cardKey() {
         if (!shown && coach === "learn") return true;
         if (!onTask) return false;
         if (shown) { planning = false; closing = false; stopHere(); return true }
-        if (coach === "full") showCoach("stop");
-        else if (!["stop", "stuck", "thinking"].includes(coach)) { coachMonitor = (screenForFocus("") || {name:""}).name; showCoach("full") }
+        if (["full", "speak"].includes(coach)) showCoach("stop");
+        else if (!["stop", "stuck", "thinking", "said", "preparing"].includes(coach)) { coachMonitor = (screenForFocus("") || {name:""}).name; showCoach("full") }
         return true;
     }
     onOnTaskChanged: {
-        if (onTask) { if (startedId === onTask.id) { startedId = ""; showCoach("full") } else if (coach === "") showCoach("small") }
+        if (onTask) {
+            if (startedId === onTask.id) {
+                startedId = ""; putAwayId = ""; coachNote = ""; showCoach("full");
+                if (onTask.prepare && onTask.prepare.allowed === true && !onTask.prepare.ready) prepareRows([onTask.id]);
+            } else if (coach === "") showCoach("small");
+            else if (["full", "preparing"].includes(coach) && speakable()) showCoach("full");  // it has just become ready
+        }
         else { fiveTimer.stop(); if (!["", "learn", "done"].includes(coach)) showCoach("") }
     }
-    Timer { id: restTimer; interval: root.coachNote !== "" ? 20000 : 9000; running: root.coachOn && root.coach === "full" && !root.coachHovered; onTriggered: root.showCoach("small") }
+    readonly property alias resting: restTimer.running
+    readonly property alias restTime: restTimer.interval
+    function fiveMore() { fiveTimer.restart(); showCoach("full") }
+    Timer { id: restTimer; interval: root.coachNote !== "" || (root.onTask && root.preparing === root.onTask.id) ? 20000 : 9000; running: root.coachOn && root.coach === "full" && !root.coachHovered; onTriggered: root.showCoach("small") }
     Timer { interval: 6000; running: root.coachOn && root.coach === "done" && !root.coachHovered; onTriggered: root.showCoach(root.onTask ? "small" : "") }
     Timer { id: fiveTimer; interval: 300000; onTriggered: if (["small", "full"].includes(root.coach)) { root.coachNote = "That was five minutes. Stop here, or go on."; root.showCoach("full") } }
     // A start from an earlier day, or a task finished in Obsidian, should not keep its fire.
@@ -346,6 +369,77 @@ ShellRoot {
             else stepSay = r && r.error ? r.error : "No answer came back. You can ask again.";
             showCoach("reply");
         });
+    }
+    // Something to say (change 0027).
+    function speakable() { return !!onTask && !!onTask.prepare && !!onTask.prepare.set && putAwayId !== onTask.id }  // not a property: it would lag behind onTask
+    // The first task on home for which nothing was answered yet; while a task runs nothing is asked.
+    readonly property var askRow: {
+        if (!resumable || onTask || dayer === "") return null;
+        let rows = (placeTask ? [placeTask] : []).concat(viewData.now, viewData.today.rows.filter(r => r.status !== "done"), viewData.loose.rows.slice(0, looseShown));
+        return rows.find(r => r.prepare && r.prepare.allowed === null) || null;
+    }
+    function callHome(args, input, done) { dayComponent.createObject(root, {command:[engine].concat(args), input:input ? JSON.stringify(input) : "", done:done, running:true}) }
+    function readyMark(row) { return !row.prepare ? "" : row.prepare.ready ? "◆ ready" : preparing === row.id ? "◇ preparing…" : "" }
+    function readyLine(row) { return !row.prepare || row.finished ? "" : row.prepare.ready ? "◆ READY  a question, a few words and a way to begin" : preparing === row.id ? "◇ preparing something to say…" : "" }
+    function prepareRows(ids) { toPrepare = toPrepare.concat(ids.filter(id => !toPrepare.includes(id) && id !== preparing)); prepareNext() }
+    // One at a time, in the background. The first failure ends the queue: the next would fail the same way.
+    function prepareNext() {
+        if (preparing !== "" || !toPrepare.length) return;
+        preparing = toPrepare[0]; toPrepare = toPrepare.slice(1);
+        callDay(["prepare", preparing], null, r => {
+            preparing = "";
+            if (!r || !r.ok) { toPrepare = []; prepareSay = r && r.error ? r.error : "Nothing could be prepared. START works as always." }
+            else if (!toPrepare.length) prepareSay = "";
+            refresh(); prepareNext();
+        });
+    }
+    function allowPreparing(language, yes, id) {
+        callHome(["allow", language, yes ? "yes" : "no"], null, r => {
+            if (!r || !r.ok) { prepareSay = "Couldn't save that. Try again."; return }
+            if (learning && learning.prepare) patchLearning({prepare:Object.assign({}, learning.prepare, {allowed:yes})});
+            prepareSay = yes ? "Yes. The first one takes a few seconds." : "Nothing will be prepared for " + language + ".";
+            if (yes && id !== "") prepareRows([id]);
+            refresh();
+        });
+    }
+    function showOne(row) {
+        if (preparing !== "") return;
+        preparing = row.id; prepareSay = "Preparing one. It starts by itself in a few seconds.";
+        callDay(["prepare", row.id, "--once"], null, r => {
+            preparing = ""; prepareSay = r && r.ok ? "" : r && r.error ? r.error : "Nothing came back this time.";
+            if (r && r.ok && !r.fits) prepareSay = "“" + row.title + "” is not something to say aloud, so nothing was prepared.";
+            else if (r && r.ok && shown) action("start", row);
+        });
+    }
+    function toggleWord(index) { speaking = Object.assign({}, speaking, {shown:speaking.shown.includes(index) ? speaking.shown.filter(i => i !== index) : speaking.shown.concat([index])}) }
+    function showBeginning() { speaking = Object.assign({}, speaking, {begun:true}) }
+    function anotherQuestion() {
+        if (!onTask || preparing !== "") return;
+        preparing = onTask.id; putAwayId = ""; coachNote = ""; showCoach("preparing");
+        callDay(["prepare", onTask.id, "--another"].concat(onTask.prepare && onTask.prepare.allowed === true ? [] : ["--once"]), null, r => {
+            preparing = "";
+            if ((!r || !r.ok) && coach === "preparing") { coachNote = r && r.error ? r.error : "Nothing came back this time."; showCoach("full") }
+            refresh();  // the card shows it once home has read it
+        });
+    }
+    function answered(missing) {
+        if (!onTask) return;
+        callHome(["said", onTask.id], {missing:missing}, r => {
+            coachTold = missing.trim() === "" ? "Good. That was one real answer." : r && r.ok ? "The next one will bring back “" + missing.trim() + "”." : "Good. The word couldn't be saved.";
+            speaking = null; showCoach("after"); refresh();
+        });
+    }
+    function putAway() {
+        callHome(["put-away", onTask.id], null, r => {
+            putAwayId = onTask ? onTask.id : ""; offerStop = !!r && r.ok && r.times > 1;
+            coachNote = offerStop ? "Put away " + (r.times === 2 ? "twice" : r.times + " times") + " in a row. Shall I stop preparing for " + onTask.prepare.language + "?" : "Put away. The task is yours as it was.";
+            showCoach("full");
+        });
+    }
+    function bringBack() { putAwayId = ""; coachNote = ""; offerStop = false; showCoach("full") }
+    function stopPreparing() {
+        let language = onTask.prepare.language;
+        callHome(["allow", language, "no"], null, r => { putAwayId = ""; offerStop = false; coachNote = r && r.ok ? "Nothing will be prepared for " + language + ". You can change that on home." : "Couldn't save that. Try again."; showCoach("full"); refresh() });
     }
     // The step becomes the task's line: private, and the first thing to change when the user stops.
     function takeStep() {
@@ -433,8 +527,9 @@ ShellRoot {
             planBusy = "";
             if (!r || !r.ok) { planSay = r && r.error ? r.error : "Couldn't keep this day. Try again."; return }
             day = null; planning = false; selection = 0;
-            kept = [name + " is kept."].concat(r.failed).join(" "); keptLine = ""; keptUndo = true; keptNext = false;
-            refresh(); readCaught();
+            let ahead = r.prepare || [];
+            kept = [name + " is kept."].concat(ahead.length ? ["I'm preparing what you allowed."] : [], r.failed).join(" "); keptLine = ""; keptUndo = true; keptNext = false;
+            refresh(); readCaught(); prepareRows(ahead);
         });
     }
     function undoDay() {
@@ -823,6 +918,7 @@ ShellRoot {
                     Small { text: card.running ? "YOU STARTED THIS AT " + card.row.since : (card.row.started ? "YOU STARTED THIS · " : "YOU STOPPED HERE · ") + card.row.when.toUpperCase() }
                     Glow { Layout.fillWidth: true; text: card.row.title; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 34); color: Theme.p.hi }
                     Line { visible: card.row.line !== ""; text: card.row.line }
+                    Small { visible: text !== ""; color: Theme.p.hi; text: root.readyLine(card.row) }
                     OpensLine { Layout.fillWidth: true; visible: card.row.id !== ""; row: card.row; verb: card.running ? "START" : "CONTINUE" }
                     Small { visible: card.row.old === true; Layout.topMargin: 3; font.pixelSize: 13; color: Theme.p.read; text: "It's been a while. Is this still the right next step?" }
                 }
@@ -1227,6 +1323,7 @@ ShellRoot {
                                             Layout.fillWidth: true
                                             Glow { Layout.fillWidth: true; text: nowRow.modelData.title; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 34); color: Theme.p.hi }
                                             Small { text: [nowRow.modelData.when, nowRow.modelData.project, nowRow.modelData.estimate !== null ? nowRow.modelData.estimate + " MIN" : null, nowRow.modelData.finished ? "FINISHED" : null].filter(x => x).join(" · ") }
+                                            Small { visible: text !== ""; color: Theme.p.hi; text: root.readyLine(nowRow.modelData) }
                                             OpensLine { Layout.fillWidth: true; visible: nowRow.modelData.action === "start" && !nowRow.modelData.finished; row: nowRow.modelData }
                                         }
                                         Key { visible: !nowRow.modelData.finished; big: true; filled: root.isSelected("now", nowRow.modelData.id) && (root.viewData.state !== "choose" || root.choosePicked); label: nowRow.modelData.action === "start" ? "▶ START" : "OPEN"; onPressed: { root.select("now", nowRow.index); root.activate(false) } }
@@ -1249,6 +1346,8 @@ ShellRoot {
                             Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; text: root.placeSay; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 22); color: Theme.p.hi }
                             Key { visible: root.placeUndo; label: "UNDO"; onPressed: root.setPlace(["undo-place"], null, "Undone.", false) }
                         }
+                        Loader { active: root.askRow !== null && root.preparing === "" && root.kept === "" && root.learning === null; visible: active; Layout.fillWidth: true; sourceComponent: Component { PrepareAsk { panel: root; row: root.askRow } } }
+                        Told { visible: root.prepareSay !== ""; text: root.prepareSay }
                         // What START should open: asked once after a stop, or changed by hand (change 0024).
                         Loader {
                             id: choiceBox
@@ -1300,6 +1399,7 @@ ShellRoot {
                                         Glow { Layout.fillWidth: true; text: todayRow.modelData.title; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 23); font.strikeout: todayRow.modelData.status === "done"; color: todayRow.over ? Theme.p.faint : todayRow.modelData.status === "current" ? Theme.p.hi : Theme.p.text; glowing: !todayRow.over }
                                         Key { visible: todayHover.hovered && todayRow.modelData.action === "start"; label: "NOTE"; onPressed: { root.selectToday(todayRow.index); root.activate(true) } }
                                         Key { visible: todayHover.hovered && todayRow.modelData.action === "start"; label: "OPENS…"; onPressed: root.editOpens(todayRow.modelData) }
+                                        Small { visible: text !== "" && todayRow.modelData.status !== "done"; color: Theme.p.hi; text: root.readyMark(todayRow.modelData) }
                                         Small { text: todayRow.modelData.status === "done" ? "done" : todayRow.modelData.finished ? "finished" : todayRow.modelData.estimate ? root.lengthOf(todayRow.modelData.estimate) : "" }
                                     }
                                     Small { visible: todayRow.line !== ""; x: 96; y: 29; width: parent.width - 106; elide: Text.ElideRight; text: "↳ " + todayRow.line; color: Theme.p.read }
@@ -1433,7 +1533,7 @@ ShellRoot {
                                     Rectangle { id: chip; x: 4; anchors.verticalCenter: parent.verticalCenter; width: 40; height: 20; color: "transparent"; border.color: Theme.p.control; Small { anchors.centerIn: parent; text: loose.modelData.estimate === null ? "?" : loose.modelData.estimate + "m" } }
                                     Column { anchors.left: chip.right; anchors.leftMargin: 10; anchors.right: looseActions.left; anchors.verticalCenter: parent.verticalCenter
                                         Glow { width: parent.width; text: loose.modelData.title; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 22) }
-                                        Small { text: [loose.modelData.project, loose.modelData.carried_from ? "from " + loose.modelData.carried_from : null].filter(x => x).join(" · "); visible: text !== ""; color: Theme.p.muted }
+                                        Small { text: [loose.modelData.project, loose.modelData.carried_from ? "from " + loose.modelData.carried_from : null, root.readyMark(loose.modelData)].filter(x => x).join(" · "); visible: text !== ""; color: Theme.p.muted }
                                         Small { visible: loose.line !== ""; width: parent.width; elide: Text.ElideRight; text: "↳ " + loose.line; color: Theme.p.read }
                                     }
                                     Row { id: looseActions; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 5; visible: hover.hovered || root.isSelected("loose", loose.modelData.id)

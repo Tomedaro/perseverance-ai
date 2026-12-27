@@ -20,7 +20,7 @@ A home panel on the user's laptop, with a small phone part: catch a thought, pla
 |---|---|---|---|
 |Home, goals, loose ends|[home](docs/features/home.md)|`home.py`, `today.py`|`states walk goals`|
 |Plan the day, close the day|[day](docs/features/day.md)|`day.py`|`plan close`|
-|START, what it opens, coming back, the Coach card|[start](docs/features/start.md)|`today.py`, `desktop.py`, `resume.py`, `stuck.py`|`resume coach`|
+|START, what it opens, coming back, the Coach card|[start](docs/features/start.md)|`today.py`, `desktop.py`, `resume.py`, `stuck.py`, `prepare.py`|`resume coach prepare`|
 |Thoughts and answers|[catch](docs/features/catch.md)|`catch.py`, `phone-catch/`|`catch`|
 |Recordings|[listen](docs/features/listen.md)|`listen.py`|`listen`|
 |Goals conversation, reminders|[planner](docs/features/planner.md)|`planning.py`, `planning_cli.py`, `reminders.py`|none|
@@ -29,7 +29,7 @@ All of them read tasks through `tasknotes_reader.py`, which runs `integrations/t
 
 ## Rules
 
-- **The user's notes change only on the press that says so:** KEEP THIS DAY, CLOSE THE DAY, ADD TO PLAN, or accepting a goals note. Only the named fields change, every other byte stays, a note that changed meanwhile is left alone, and it can be undone.
+- **The user's notes change only on the press that says so:** KEEP THIS DAY, CLOSE THE DAY, ADD TO PLAN, or accepting something in the planner. Only the named fields change, every other byte stays, a note that changed meanwhile is left alone, and it can be undone.
 - **A model only proposes.** Code checks what comes back and shows it; nothing is written because a model said so.
 - **What goes to a model** is listed on each feature's page. A new kind of data, a new permission or a new moment to call one needs the user's yes and a page in `docs/adr/`.
 - **Nothing starts by itself** except the two reminders at fixed times and the answers to caught thoughts. No other model, account or paid service is used when one fails.
@@ -41,7 +41,7 @@ All of them read tasks through `tasknotes_reader.py`, which runs `integrations/t
 ## Working here
 
 - **New views and bigger ideas go to the user first,** as three versions on a board that differ in idea, not in shade, and that work rather than show. The shape of `board.json` is at the top of `dev/board.html`. Small changes are just made; he sees them in the preview.
-- **`shell.qml` is being taken apart:** when a view changes, move it to its own file first, as a commit of its own.
+- **`shell.qml` is being taken apart:** when a view changes, move it to its own file first, as a commit of its own. The state and the engine calls stay in `shell.qml` and are passed as `panel`; an `id` of another file happens to resolve in QML, so never rely on one.
 - **One page for each feature, always true.** Change it in the same commit. Small fixes need no document.
 - In the panel check, never add a fixed pause for something the panel does, nor a pixel position for a button: use `settled`, `keys` and `click LABEL`.
 - "Change 0021" in a comment means a record in Git: `git show full-system-2026-12:changes/0021-evening-close/SPEC.md`. That tag also holds the earlier system (session coach, recovery, bridges, task-initiation kernel).

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 from zoneinfo import ZoneInfo
 
-from . import resume, today
+from . import prepare, resume, today
 from .current_situation import build_tasknotes_situation
 from .io_utils import atomic_write_json
 from .planning import GOALS_NOTE, MAX_GOALS_BYTES, local_zone_name, read_goals_note
@@ -436,7 +436,7 @@ def _next_step(wanted: set[str], now_rows: list[dict], today_rows: list[dict], t
 def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any], *, as_of_epoch: int,
                timezone_name: str, kits: Mapping[str, today.Kit], let_go: Mapping[str, str],
                goals_text: str | None, links: Mapping[str, list[str] | None] = {},
-               places: Mapping[str, Any] | None = None) -> Home:
+               places: Mapping[str, Any] | None = None, prepared: Mapping[str, Any] | None = None) -> Home:
     """Pure: the home view from one snapshot, its Current Situation, the goals note and local state."""
     zone = ZoneInfo(timezone_name)
     moment = datetime.fromtimestamp(as_of_epoch, zone)
@@ -453,10 +453,12 @@ def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any],
                  if row["id"] not in state["finished"]]
     loose_rows = [row for row, _ in loose_all]
     open_tasks = {task_row_id(t): t for t in tasks if _open(t)}
+    ready = prepared or {"allowed": {}, "sets": {}}
     for row in now_rows + today_all + loose_rows:
         row["line"] = state["places"].get(row["id"], {"line": ""})["line"]
         row["finished"] = row["id"] in state["finished"]
         row.update(_kit_view(open_tasks.get(row["id"]), kits))
+        row["prepare"] = prepare.view(ready, row["id"], _projects(open_tasks.get(row["id"]) or {}))
     cards = {}
     for row_id, task in open_tasks.items():
         if row_id in let_go and let_go[row_id] == (task.get("dateModified") or ""):
@@ -464,7 +466,7 @@ def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any],
         kit = today.kit_for(task, kits)
         cards[row_id] = {"title": str(task["title"]), "project": (_projects(task) or [None])[0],
                          "repeats": bool(task.get("recurrence")), "opens": kit.opens if kit else None,
-                         **_kit_view(task, kits)}
+                         **_kit_view(task, kits), "prepare": prepare.view(ready, row_id, _projects(task), full=True)}
 
     warnings = list(tv.warnings)
     goal_rows: list[dict[str, Any]] = []
@@ -518,7 +520,7 @@ def read_home(vault: Path, *, as_of_epoch: int, timezone_name: str, kit_dir: Pat
     now = datetime.fromtimestamp(as_of_epoch, ZoneInfo(timezone_name))
     found = build_home(vault, snapshot, situation, as_of_epoch=as_of_epoch, timezone_name=timezone_name,
                        kits=today.load_kits(kit_dir), let_go=load_let_go(state_dir), goals_text=goals_text,
-                       links=load_links(state_dir), places=resume.load(state_dir, now))
+                       links=load_links(state_dir), places=resume.load(state_dir, now), prepared=prepare.load(state_dir))
     found.view["closed"] = resume.closing_day(now).isoformat() in marked_days(Path(state_dir).parent, "closed")
     return found
 
@@ -700,6 +702,12 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_parser(name)
     for name in ("stop", "finish"):
         sub.choices[name].add_argument("--look", action="store_true", help="also name the open applications")
+    # What was prepared (change 0027). `said` reads {"missing": …} on standard input.
+    allow = sub.add_parser("allow")
+    allow.add_argument("language")
+    allow.add_argument("answer", choices=("yes", "no"))
+    for name in ("said", "put-away"):
+        sub.add_parser(name).add_argument("row_id")
     again = sub.add_parser("retry")
     again.add_argument("row_id")
     again.add_argument("indexes", type=int, nargs="+")
@@ -720,6 +728,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "apps":
             found = sorted(today.installed_apps().values(), key=lambda app: app.name.casefold())
             _emit({"ok": True, "apps": [{"id": app.app_id, "name": app.name} for app in found]})
+            return 0
+        if args.command in ("allow", "said"):
+            done = prepare.allow(state_dir, args.language, args.answer == "yes") if args.command == "allow" else \
+                prepare.said(state_dir, args.row_id, json.loads(sys.stdin.read(64 * 1024))["missing"])
+            _emit({"ok": True} if done else {"ok": False, "error": STALE})
+            return 0
+        if args.command == "put-away":
+            times = prepare.put_away(state_dir, args.row_id)
+            _emit({"ok": True, "times": times} if times else {"ok": False, "error": STALE})
             return 0
         seen = {}
         if getattr(args, "look", False):

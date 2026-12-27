@@ -15,7 +15,7 @@ if [[ ${1:-} == --all ]]; then
   if wait "$tests"; then tail -1 "$log"; else bad=1; grep -E -A 25 '^FAIL|^Traceback|\[fail\]' "$log" | head -60; fi
 else
   nix develop -c python3 dev/run_tests.py --changed >"$log" 2>&1 & tests=$!
-  [[ -z $(git status --porcelain -uall -- quickshell tests/panel dev/panel-check.sh) ]] || (( $# )) || set -- states walk listen catch plan close goals resume coach
+  [[ -z $(git status --porcelain -uall -- quickshell tests/panel dev/panel-check.sh) ]] || (( $# )) || set -- states walk listen catch plan close goals resume coach prepare
   if (( $# )); then bash dev/panel-check.sh "$out" "$@" 2>&1 | grep -v 'is dirty' || bad=1; fi
   wait "$tests" || bad=1
   grep -v 'is dirty' "$log"

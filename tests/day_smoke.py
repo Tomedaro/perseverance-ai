@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from ai_system import catch, day, home, resume
+from ai_system import catch, day, home, prepare, resume
 from ai_system.planning import PlanningUnavailable
 from home_smoke import t
 from same_vault import reuse_reads
@@ -63,7 +63,7 @@ class Day(unittest.TestCase):
         return day.view(self.vault, now=now, day=now.date() + timedelta(days=tomorrow), state=self.state, home_dir=self.home)
 
     def keep(self, plan, **more):
-        return day.keep(self.vault, {**plan, **more}, self.state, now=self.now)
+        return day.keep(self.vault, {**plan, **more}, self.state, now=self.now, home_dir=self.home)
 
     def text(self, name):
         return (self.vault / f"Tasks/{name}.md").read_text()
@@ -198,6 +198,86 @@ class Day(unittest.TestCase):
         with mock.patch.object(day, "DAILY_CALLS", 9), self.assertRaisesRegex(day.DayError, "9 questions today"):
             day.smaller(asked, Model({"step": "x"}), self.state)
 
+    # Something to say (change 0027)
+
+    SET = {"fits": True, "question": "Racontez un moment drôle au travail.", "begin": "L’autre jour…", "example": "L’autre jour, j’ai ri.",
+           "words": [{"hint": h, "say": s} for h, s in (("the other day", "l’autre jour"), ("to laugh", "rire"), ("suddenly", "tout à coup"))]}
+
+    def prepare(self, name="speak", reply=None, **more):
+        model = Model(self.SET if reply is None else reply)
+        return day.prepare_task(self.vault, f"task:Tasks/{name}.md", model, self.state, now=self.now, home_dir=self.home, **more), model.asked
+
+    def test_nothing_is_prepared_without_a_yes_and_little_is_sent(self):
+        t(self.vault, "speak", projects=("French",), estimate=5)
+        t(self.vault, "PRIVATE other task", projects=("Finish the thesis",))
+        t(self.vault, "letter", projects=("Job search",))
+        (self.vault / "Perseverance/Goals.md").write_text("# Goals\n## French\nAround B1.\n- [ ] Tell a story\n## Thesis\nPRIVATE thesis\n# Around\n## French\nPRIVATE background\n")
+        resume.begin(self.home, "task:Tasks/speak.md", self.now)
+        resume.stop(self.home, "PRIVATE line", self.now)
+        before = digest(self.vault)
+        for name, more in (("speak", {}), ("letter", {"once": True}), ("gone", {"once": True})):
+            with self.assertRaisesRegex(day.DayError, "changed"):
+                self.prepare(name, **more)
+        result, [prompt] = self.prepare(once=True)  # he asked to see one before deciding
+        self.assertEqual(result, {"ok": True, "fits": True})
+        for needed in ("The language: French", "The task: speak", "Around B1.", "Tell a story"):
+            self.assertIn(needed, prompt)
+        self.assertNotIn("PRIVATE", prompt)
+        self.assertEqual(digest(self.vault), before)
+        self.assertEqual((self.home / "prepared.json").stat().st_mode & 0o777, 0o600)
+
+    def test_a_set_waits_until_it_was_used_and_missing_words_come_back_once(self):
+        t(self.vault, "speak", projects=("French",))
+        self.assertTrue(prepare.allow(self.home, "French", True) and not prepare.allow(self.home, "Klingon", True))
+        id = "task:Tasks/speak.md"
+        self.prepare()
+        self.assertEqual(self.prepare()[1], [])  # it is ready already: nothing is asked
+        self.assertIn("Racontez un moment drôle", self.prepare(another=True)[1][0])  # and not repeated
+        self.assertEqual([prepare.put_away(self.home, id), prepare.put_away(self.home, id)], [1, 2])
+        self.assertTrue(prepare.said(self.home, id, " to refuse politely ,\n to insist"))
+        self.assertEqual((prepare.said(self.home, id, ""), prepare.put_away(self.home, id)), (False, None))
+        self.assertIn("## Words they were missing\n- to refuse politely\n- to insist", self.prepare()[1][0])
+        self.assertEqual(prepare.put_away(self.home, id), 1)
+        prepare.said(self.home, id, "to insist")  # still missing
+        self.assertEqual(prepare.load(self.home)["missing"], {"French": ["to insist"]})
+        self.prepare()
+        prepare.allow(self.home, "French", False)
+        self.assertEqual(prepare.load(self.home)["sets"], {})
+        with self.assertRaises(day.DayError):
+            self.prepare()
+
+    def test_an_exercise_that_does_not_fit_or_is_damaged_is_not_shown(self):
+        t(self.vault, "speak", projects=("French speaking",))
+        prepare.allow(self.home, "French", True)
+        self.assertEqual(self.prepare(reply={**self.SET, "fits": False})[0], {"ok": True, "fits": False})
+        self.assertEqual(self.prepare()[1], [])  # not asked again and again
+        view = prepare.view(prepare.load(self.home), "task:Tasks/speak.md", ["French speaking"], full=True)
+        self.assertEqual(view, {"language": "French", "allowed": True, "ready": False, "set": None})
+        saved = (self.home / "prepared.json").read_bytes()
+        for bad in ({}, [], {**self.SET, "words": []}, {**self.SET, "words": [{"hint": "x"}] * 5}, {**self.SET, "question": ""},
+                    {**self.SET, "example": "x" * 701}, {**self.SET, "begin": 4}):
+            with self.assertRaisesRegex(day.DayError, "Nothing came back"):
+                self.prepare(reply=bad, another=True)
+        with self.assertRaisesRegex(day.DayError, "START works as always"):
+            self.prepare(reply=PlanningUnavailable("model_network_error"), another=True)
+        self.assertEqual((self.home / "prepared.json").read_bytes(), saved)
+        (self.home / "prepared.json").write_text('{"sets": 4, "allowed"')
+        self.assertIsNone(prepare.view(prepare.load(self.home), "x", ["French"])["allowed"])
+
+    def test_keeping_a_day_names_what_should_be_prepared(self):
+        t(self.vault, "speak", projects=("French",))
+        t(self.vault, "photos")
+        plan = self.view()
+        items = [{**r, "at": at} for r, at in zip(plan["loose"], ("17:00", "18:00"))]
+        self.assertEqual(self.keep(plan, items=items)["prepare"], [])
+        prepare.allow(self.home, "French", True)
+        new = {"id": "new:Parler du métier", "title": "Parler du métier", "project": "French", "at": "19:00", "dur": 5, "mine": False}
+        plan = self.view()
+        self.assertEqual(self.keep(plan, items=plan["items"] + [new])["prepare"], ["task:Tasks/speak.md", f"task:{day.tasks_folder(self.vault)}/Parler du métier.md"])
+        self.prepare()
+        plan = self.view()
+        self.assertNotIn("task:Tasks/speak.md", self.keep(plan)["prepare"])
+
     # Keeping
 
     def kept(self):
@@ -217,7 +297,7 @@ class Day(unittest.TestCase):
     def test_keeping_changes_only_the_day_the_time_and_the_length(self):
         id, plan = self.kept()
         before = {name: self.text(name) for name in ("church", "same", "off", "speak")}
-        self.assertEqual(self.keep(plan), {"ok": True, "changed": 5, "failed": []})
+        self.assertEqual(self.keep(plan), {"ok": True, "changed": 5, "failed": [], "prepare": []})
         stamp = "modified: '2026-11-28T12:15:00.000+00:00'"
         old = "modified: '2026-11-20T10:00:00Z'"
         self.assertEqual(self.text("church"), before["church"].replace("'2026-11-28T14:00'", "'2026-11-28T16:15'").replace(old, stamp))

@@ -7,7 +7,7 @@
 - **KEEP THIS DAY** is the only thing that writes: day and time, length, and TaskNotes' modification date. Repeating tasks are shown and not moved. [ADR 0015](../adr/0015-keeping-a-day.md)
 - Without ChatGPT, everything except suggestions and sentences works.
 
-**Sent to ChatGPT** when the view opens or a sentence is given: the goals note, open task titles with dates, projects and lengths, the last finished day of each goal, titles of caught plans, and the time. At most 40 calls a day, shared with "I'm stuck".
+**Sent to ChatGPT** when the view opens or a sentence is given: the goals note, open task titles with dates, projects and lengths, the last finished day of each goal, titles of caught plans, and the time. At most 40 calls a day, shared with "I'm stuck" and [something to say](start.md#something-to-say), which is prepared after KEEP THIS DAY.
 
 ## Close (`e`, or the 19:00 reminder)
 

@@ -5,7 +5,7 @@
 # Pictures and logs land in OUTPUT_DIR. Nothing sleeps for a guess: `settled` waits until the panel has nothing under
 # way, and `click` finds a button by its label. Fixed waits are only for what the panel cannot know about.
 set -euo pipefail
-sections=(states walk listen catch plan close goals resume coach)
+sections=(states walk listen catch plan close goals resume coach prepare)
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
   exec nix shell nixpkgs#sway nixpkgs#grim nixpkgs#quickshell nixpkgs#wtype nixpkgs#wlrctl nixpkgs#bubblewrap -c bash "$0" "$@"
@@ -222,7 +222,7 @@ section_goals() {  # choose a project, take a heading out of the goals and bring
   day_vault; real_home '# Goals\n## Speak French at work\n## Constraints\n# Around the goals\n## Open questions\n'
   linked() { python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])) != json.loads(sys.argv[2]))' \
     "$XDG_STATE_HOME/perseverance-ai/home/goal-links.json" "$1" || fail "goal links are not $1"; }
-  open_at goals; shot goals
+  open_at goals; click NO; shot goals                             # the question about French pushes the goals out of sight
   click '▸ choose a project'; click French; shot goals-linked
   linked '{"Speak French at work": ["French"]}'
   click French; linked '{"Speak French at work": []}'
@@ -310,6 +310,41 @@ sys.exit(found != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/tod
   same "$tmp/expected" "$DAY_LOG" "more than the name and the words was sent"
   printf '%s\n' enter_empty_workspace 'classes_on 7' 'go_to 4' 'launch_app anki.desktop' 'launch_app kiwix.desktop' 'open_uri https://www.lemonde.fr/langue None' >"$tmp/expected"
   same "$tmp/expected" <(grep -v '^windows\|^handler_for' "$HOME_LOG") "desktop calls"; unchanged
+}
+
+section_prepare() {  # something to say: asked once, prepared, used on the card, put away, switched off
+  day_vault; real_home '# Goals\n## French\nAround B1.\n'
+  export FAKE_NOW=2026-12-15T10:32 FAKE_HOUR=10 weekend='task:Tasks/Describe your weekend aloud.md'
+  prepared() { python3 -c '
+import json, sys
+state = json.load(open(sys.argv[1]))
+found = [state["allowed"], {k.split("/")[1]: v["question"] for k, v in state["sets"].items()}, state["missing"]]
+sys.exit(found != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/home/prepared.json" "$1" || fail "what is prepared is not $1"; }
+  state="$XDG_STATE_HOME/perseverance-ai/home"
+  open_at prepare; shot prepare-ask
+  click 'SHOW ME ONE FIRST'; where 'Racontez un bon moment' >/dev/null  # it starts by itself, with the question on the card
+  prepared '[{}, {"Describe your weekend aloud.md": "Racontez un bon moment de votre week-end."}, {}]'
+  stop_panel; rm "$state/resume.json" "$state/prepared.json"; : >"$DAY_LOG"
+  open_at prepare
+  click 'YES, FOR FRENCH'; shot prepare-ready
+  prepared '[{"French": true}, {"Describe your weekend aloud.md": "Racontez un bon moment de votre week-end."}, {}]'
+  echo '{"allowed": {"French": true}}' >"$state/prepared.json"      # START before it is ready: it arrives on the card
+  keys -k Down -k Down -k Return; shot prepare-speak
+  click 'to unwind'; click 'HOW COULD IT BEGIN?'; shot prepare-help; where 'décompresser' >/dev/null
+  click "I'VE SAID IT"; keys 'to refuse' -s 100; shot prepare-said
+  click 'KEEP IT FOR NEXT TIME'; shot prepare-after
+  prepared '[{"French": true}, {}, {"French": ["to refuse"]}]'
+  click 'ONE MORE'; where 'Qui avez-vous vu dimanche' >/dev/null
+  click 'NOT THIS'; shot prepare-away
+  click 'BRING IT BACK'; click 'NOT THIS'; click 'STOP PREPARING'; shot prepare-off
+  prepared '[{"French": false}, {}, {"French": ["to refuse"]}]'
+  toggle; click '▸ OPENS NOTHING YET'; shot prepare-opens; click 'SOMETHING TO SAY'; click BACK  # switched on again
+  prepared '[{"French": true}, {"Describe your weekend aloud.md": "Qui avez-vous vu dimanche ?"}, {"French": ["to refuse"]}]'
+  shot prepare-on; stop_panel
+  grep -qF 'Around B1.' "$DAY_LOG.prompts" || fail "the goal was not sent"
+  one="[\"prepare\", \"$weekend\"]"
+  printf '%s\n' "$one" "$one" "[\"prepare\", \"$weekend\", \"--another\"]" "$one" >"$tmp/expected"
+  same "$tmp/expected" "$DAY_LOG" "calls"; unchanged
 }
 
 "section_$PANEL_SECTION"

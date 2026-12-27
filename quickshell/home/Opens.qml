@@ -47,6 +47,13 @@ ColumnLayout {
         Key { label: "A FRESH WORKSPACE"; picked: opens.asked.workspace === 0; onPressed: panel.patchLearning({workspace:0}) }
         Repeater { model: 10; Key { required property int index; label: String(index + 1); picked: opens.asked.workspace === index + 1; onPressed: panel.patchLearning({workspace:index + 1}) } }
     }
+    Flow {
+        visible: !!opens.asked.prepare; Layout.fillWidth: true; spacing: 6
+        Small { height: 26; verticalAlignment: Text.AlignVCenter; text: "PREPARE" }
+        Key { label: "SOMETHING TO SAY"; picked: !!opens.asked.prepare && opens.asked.prepare.allowed === true; onPressed: opens.panel.allowPreparing(opens.asked.prepare.language, true, opens.asked.id) }
+        Key { label: "NOTHING"; picked: !!opens.asked.prepare && opens.asked.prepare.allowed === false; onPressed: opens.panel.allowPreparing(opens.asked.prepare.language, false, "") }
+        Small { height: 26; verticalAlignment: Text.AlignVCenter; text: opens.asked.prepare ? "FOR EVERY " + opens.asked.prepare.language.toUpperCase() + " TASK" : "" }
+    }
     Small { visible: panel.learnSay !== ""; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.p.read; font.pixelSize: 13; text: panel.learnSay }
     Row {
         spacing: 8

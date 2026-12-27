@@ -19,8 +19,16 @@ MOMENT = datetime.datetime(2026, 12, 15, HOUR, 30, tzinfo=datetime.timezone.utc)
 class Model:
     def propose(self, prompt):
         time.sleep(1)
+        with open(os.environ["DAY_LOG"] + ".prompts", "a", encoding="utf-8") as log:
+            log.write(prompt + "\n")
         if os.environ.get("FAKE_OFFLINE"):
             raise planning.PlanningUnavailable("model_network_error")
+        if prompt.startswith("The language:"):
+            again = "already had" in prompt
+            return {"fits": True, "question": "Qui avez-vous vu dimanche ?" if again else "Racontez un bon moment de votre week-end.",
+                    "words": [{"hint": h, "say": s} for h, s in (("to unwind", "décompresser"), ("in the end", "finalement"),
+                              ("to take a walk", "se promener"), ("to run into someone", "tomber sur quelqu’un"), ("all of a sudden", "tout à coup"))],
+                    "begin": "Dimanche, je suis…", "example": "Dimanche, je suis sorti me promener. Finalement, je suis tombé sur un ami."}
         if prompt.startswith("The task:"):
             return {"step": "Say it in English first, then only the first sentence in French." if "already offered" in prompt else
                     "Say one sentence: where were you on Saturday at ten?"}

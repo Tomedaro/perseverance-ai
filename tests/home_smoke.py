@@ -310,7 +310,8 @@ def test_view_states_map_to_the_now_card():
         assert view["state"] == "now" and view["now"] == [
             {"id": "task:Tasks/one.md", "title": "one", "when": "12:00–12:30", "project": "French",
              "estimate": 30, "action": "start", "opens": None, "kit": None, "scope": "French", "line": "",
-             "finished": False}], view["now"]
+             "finished": False,
+             "prepare": {"language": "French", "allowed": None, "ready": False}}], view["now"]
         assert view["date"] == "SAT 28 NOV" and view["clock"] == "12:15" and "message" not in view
         t(vault, "two", scheduled="2026-11-28T12:00:00Z", estimate=30)
         view = read(vault, temp).view
@@ -388,7 +389,7 @@ def test_a_task_without_a_kit_starts_on_a_fresh_workspace_and_opens_nothing():
             assert lines == [{"ok": True, "ran": True, "failed": [], "workspace_failed": False}], lines
             on = read(vault, temp).view["resume"]["on"]
             assert on == {"id": "task:Tasks/letter.md", "title": "letter", "project": None, "repeats": False,
-                          "opens": None, "kit": None, "scope": None, "since": "12:15", "line": "", "back": True,
+                          "opens": None, "kit": None, "scope": None, "prepare": None, "since": "12:15", "line": "", "back": True,
                           "workspace": "7"}, on
             went = mock.Mock()
             home.back(state, now=MOMENT, desktop=went)

@@ -18,8 +18,16 @@
 - In the corner of the task's workspace after START; it shrinks after nine seconds and never takes the keyboard by itself.
 - **I'M STUCK sends ChatGPT** the task's name, what the user says is in the way, and steps already offered. Nothing else.
 
+## Something to say
+
+- For tasks of a project whose name begins with a language ("French", "French speaking"), once he said yes: a question to answer aloud, five words to guess, a way to begin, and an example that appears after he has spoken. [ADR 0019](../adr/0019-preparing-something-to-say.md)
+- Prepared when a day is kept, or at START when nothing is ready; it takes about nine seconds and the card shows it when it arrives. A task that is not done by speaking gets nothing, and is not asked about again.
+- **Sent to ChatGPT:** the task's name, the text under the goals of that project in the goals note, words he said he was missing, and the last six questions. The goal is found through its projects, so an unlinked goal is not sent.
+- A missing word comes back in the next set, and stays missing until that set was used.
+- The languages are a list in `prepare.py`. Switched off or on under ▸ on a task.
+
 ## On trial until 10 January 2027
 
-It has failed if places are saved but not continued, if he still opens the same applications by hand after START, or if he closes the card because it is in the way.
+It has failed if places are saved but not continued, if he still opens the same applications by hand after START, or if he closes the card because it is in the way. Something to say has failed if he puts it away more often than he uses it, two weeks after its install.
 
 Hyprland cannot run inside the panel check, so window moves are tested against a stand-in `hyprctl`. After changing them, try the real one: `~/NixOS/modules/desktop/hyprland/tests/centered-layout.nix` shows how to start his version in a virtual machine.
