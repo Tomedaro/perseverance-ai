@@ -211,6 +211,12 @@ class FakeDesktop:
     def single_window(self, app_id):
         return app_id in self.single
 
+    def go_to(self, workspace):
+        self._do("go", workspace)
+
+    def focus(self, address):
+        self._do("focus", address)
+
     def move(self, address, workspace):
         self._do("move", address, workspace)
         self.open = {app: [today.Window(w.address, workspace if w.address == address else w.workspace) for w in found]
@@ -419,6 +425,33 @@ def test_one_window_is_moved_and_several_stay_where_they_are():
         started(temp, closed, page, second, sleeps=sleeps)  # its window never came: the second page opens anyway
         assert closed.calls == [("enter",), ("open", "https://a.example/x", None), ("open", "https://b.example", None)]
         assert round(sum(sleeps)) == today.WINDOW_WAIT_SECONDS
+
+
+def test_a_chosen_workspace_is_used_as_it_is():
+    zen, page = Step("app", "zen.desktop", "Zen"), Step("link", "https://a.example/x", "a.example")
+
+    def calls(windows, *steps, fail=()):
+        desktop = FakeDesktop(windows=windows, fail=fail)
+        view = today.TodayView("today", (today.Row("x", "Today", Target("x.md"), "", Kit(("French",), steps, workspace=4)),), 0, ())
+        result = Session(Path("/"), view, Launcher(), desktop=desktop, sleep=lambda _: None).start(0)
+        return desktop.calls, result.workspace_failed
+
+    assert calls({}, zen) == ([("go", "4"), ("launch", "zen.desktop")], False)
+    assert calls({"zen.desktop": ["2", "4"]}, zen) == ([("go", "4")], False)  # it is there already: not a second one
+    # The page goes to the window on that workspace, also when another one was used last.
+    assert calls({"zen.desktop": ["2", "4"]}, page) == (
+        [("go", "4"), ("focus", "0xzen.1"), ("open", "https://a.example/x", None)], False)
+    assert calls({"zen.desktop": ["4", "2"]}, page) == ([("go", "4"), ("open", "https://a.example/x", None)], False)
+    assert calls({}, zen, fail={"go"}) == ([("go", "4"), ("launch", "zen.desktop")], True)
+    with tempfile.TemporaryDirectory() as temp:
+        state, kit = Path(temp) / "state", Kit(("French",), (zen,), workspace=4)
+        today.save_kit(state, kit, now=AS_OF)
+        assert today.load_kits(state) == {"french": kit}
+        data = json.loads((state / "kits.json").read_text())
+        for bad in (11, -1, "4", True, None):
+            data["kits"][0]["workspace"] = bad
+            (state / "kits.json").write_text(json.dumps(data))
+            assert today.load_kits(state) == {}, bad
 
 
 def main():

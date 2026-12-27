@@ -13,7 +13,7 @@ import subprocess
 import sys
 import textwrap
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -153,7 +153,8 @@ class PlanningSession:
         if proposal.start_kit is not None:
             project = proposal.start_kit.projects[0]
             if accept_kit and self.kit_dir is not None:
-                save_kit(self.kit_dir, proposal.start_kit, now=created)
+                old = load_kits(self.kit_dir).get(project.casefold())  # its workspace is chosen on home, not here
+                save_kit(self.kit_dir, replace(proposal.start_kit, workspace=old.workspace if old else 0), now=created)
                 outcome.append(f"saved Start kit: {project}")
             else:
                 outcome.append(f"declined Start kit: {project}")

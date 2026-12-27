@@ -61,6 +61,9 @@ class HyprDesktop:
     def go_to(self, workspace: str) -> None:
         self._dispatch(f"hl.dsp.focus({{ workspace = {int(workspace)} }})")
 
+    def focus(self, address: str) -> None:
+        self._dispatch(f'hl.dsp.focus({{ window = "address:{address}" }})')
+
     def handler_for(self, scheme: str) -> str | None:
         info = Gio.AppInfo.get_default_for_uri_scheme(scheme)
         return info.get_id() if info is not None else None

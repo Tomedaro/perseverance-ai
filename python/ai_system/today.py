@@ -34,6 +34,7 @@ KITS_VERSION = 1
 MAX_KITS = 100
 MAX_KITS_BYTES = 256 * 1024
 MAX_KIT_STEPS = 5
+MAX_WORKSPACE = 10
 WINDOW_WAIT_SECONDS = 6  # for a new browser window, before a page is opened in it
 BUSY_PASSES = 5  # settle passes before an application that opened no new window gives its latest one
 MAX_KIT_NAME = 120
@@ -69,6 +70,7 @@ class Kit:
     projects: tuple[str, ...]
     steps: tuple[Step, ...]
     note: str = ""
+    workspace: int = 0  # 0: a fresh one
 
     @property
     def opens(self) -> str:
@@ -381,6 +383,7 @@ def _step_from_json(data: Any) -> Step:
 
 def _kit_to_json(kit: Kit, saved_at: str) -> dict[str, Any]:
     return {"projects": list(kit.projects), "saved_at": saved_at, **({"note": kit.note} if kit.note else {}),
+            **({"workspace": kit.workspace} if kit.workspace else {}),
             "steps": [{"kind": s.kind, "target": s.target, "label": s.label, "heading": s.heading, "via": s.via}
                       for s in kit.steps]}
 
@@ -415,7 +418,10 @@ def load_kits(state_dir: Path) -> dict[str, Kit]:
             names = tuple(_safe_name(p) for p in projects)
             if None in names or bool(names) == bool(note) or (note and not _valid_relative(note)):
                 raise ValueError("kit")
-            kit = Kit(names, tuple(_step_from_json(step) for step in steps), note)
+            workspace = record.get("workspace", 0)
+            if type(workspace) is not int or not 0 <= workspace <= MAX_WORKSPACE:
+                raise ValueError("kit")
+            kit = Kit(names, tuple(_step_from_json(step) for step in steps), note, workspace)
         except ValueError:
             continue
         for key in [_note_key(note)] if note else [name.casefold() for name in names]:
@@ -546,6 +552,10 @@ class Desktop(Protocol):
 
     def enter_empty_workspace(self) -> str: ...
 
+    def go_to(self, workspace: str) -> None: ...
+
+    def focus(self, address: str) -> None: ...
+
     def handler_for(self, scheme: str) -> str | None: ...
 
     def windows(self, app_id: str) -> list[Window]: ...  # the most recently used first
@@ -614,7 +624,7 @@ class Session:
         return uri
 
     def start(self, index: int) -> StartResult:
-        """A fresh workspace, then the kit's steps in order. Navigation only: no outcome is recorded."""
+        """The kit's workspace or a fresh one, then its steps in order. Navigation only: no outcome is recorded."""
         kit = self.view.rows[index].kit
         if kit is None or self.desktop is None:
             raise ValueError("no start kit")
@@ -623,7 +633,12 @@ class Session:
             return StartResult(ran=False)
         self._started[index] = now
         try:
-            self.workspace, workspace_failed = self.desktop.enter_empty_workspace(), False
+            if kit.workspace:
+                self.desktop.go_to(str(kit.workspace))
+                self.workspace = str(kit.workspace)
+            else:
+                self.workspace = self.desktop.enter_empty_workspace()
+            workspace_failed = False
         except RuntimeError:
             self.workspace, workspace_failed = None, True
         return StartResult(True, self.run_steps(kit.steps), workspace_failed)
@@ -701,6 +716,13 @@ class Session:
     def _browser(self, step: Step) -> str | None:
         return step.via or self.desktop.handler_for("https")
 
+    def _use_own_window(self, app_id: str) -> None:
+        """On a workspace the user chose, the browser may have been there already, and used elsewhere since."""
+        windows = self.desktop.windows(app_id)
+        if windows and windows[0].workspace != self.workspace:
+            self.desktop.focus(next(w.address for w in windows if w.workspace == self.workspace))
+            self.sleep(0.2)  # for the browser to notice
+
     def _run(self, step: Step) -> None:
         desktop, workspace = self.desktop, self.workspace
         if step.kind == "note":
@@ -718,7 +740,7 @@ class Session:
         elif step.kind == "link":
             app_id = self._browser(step)
             if app_id and workspace:
-                # A page goes to the browser's latest window, so the task's own window has to exist first.
+                # A page goes to the browser's latest window, so the task's own window has to exist and be the latest.
                 if app_id in self._opening:
                     self._await_window(app_id)
                 found = self._gather(app_id)
@@ -727,6 +749,8 @@ class Session:
                     self._await_window(app_id)
                 elif found == "closed":
                     self._opening.add(app_id)
+                else:
+                    self._use_own_window(app_id)
             desktop.open_uri(step.target, step.via)
         else:
             desktop.notify(HINTS[step.target])

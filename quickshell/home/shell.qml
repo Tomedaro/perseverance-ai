@@ -95,7 +95,7 @@ ShellRoot {
     property string placeSay: ""
     property bool placeUndo: false
     property bool placeBusy: false
-    // What START opens, being asked or changed (change 0024): {id, title, scope, edit, options, keep, all, adding}
+    // What START opens, being asked or changed (change 0024): {id, title, scope, edit, options, keep, all, workspace, adding}
     property var learning: null
     property string learnSay: ""
     property bool learnBusy: false
@@ -257,12 +257,12 @@ ShellRoot {
     readonly property string learnTitle: !learning ? "" : learning.edit ? "What should open for “" + learning.title + "”?" : "Open these next time?"
     function learnFrom(task, apps) {
         let options = apps.map(a => ({key:"app:" + a.id, label:a.name}));
-        return {id:task.id, title:task.title, scope:task.scope || null, edit:false, options:options, keep:options.slice(0, 5).map(o => o.key), all:!!task.scope, adding:false};
+        return {id:task.id, title:task.title, scope:task.scope || null, edit:false, options:options, keep:options.slice(0, 5).map(o => o.key), all:!!task.scope, workspace:0, adding:false};
     }
     function editOpens(row) {
         let options = (row.kit ? row.kit.labels : []).map((l, i) => ({key:"step:" + i, label:l}));
         placeSay = ""; learnSay = "";
-        learning = {id:row.id, title:row.title, scope:row.scope || null, edit:true, options:options, keep:options.map(o => o.key), all:row.kit ? row.kit.all : !!row.scope, adding:false};
+        learning = {id:row.id, title:row.title, scope:row.scope || null, edit:true, options:options, keep:options.map(o => o.key), all:row.kit ? row.kit.all : !!row.scope, workspace:row.kit ? row.kit.workspace || 0 : 0, adding:false};
         if (!options.length) addOpen();
     }
     function patchLearning(patch) { if (learning) learning = Object.assign({}, learning, patch); learnSay = "" }
@@ -294,11 +294,11 @@ ShellRoot {
         let l = learning;
         if (!l || learnBusy) return;
         learnBusy = true;
-        dayComponent.createObject(root, {command:[engine, "remember", l.id], input:JSON.stringify({keep:l.keep, all:l.all}), done:r => {
+        dayComponent.createObject(root, {command:[engine, "remember", l.id], input:JSON.stringify({keep:l.keep, all:l.all, workspace:l.workspace}), done:r => {
             learnBusy = false;
             if (!r || !r.ok) { learnSay = r && r.error ? r.error : "Couldn't save that. Try again."; return }
             learning = null; placeUndo = false;
-            placeSay = "START will open " + (listOf(r.opens) || "nothing") + (l.all ? " for " + l.scope : " for this task") + ".";
+            placeSay = "START will open " + (listOf(r.opens) || "nothing") + (l.all ? " for " + l.scope : " for this task") + (l.workspace ? ", on workspace " + l.workspace : "") + ".";
             if (!shown) showCoach("done");
             refresh();
         }, running:true});
@@ -898,7 +898,7 @@ ShellRoot {
         property var row
         property string verb: "START"
         elide: Text.ElideRight; color: opensMouse.containsMouse ? root.p.hi : root.p.muted
-        text: (root.learning && root.learning.id === row.id ? "▾ " : "▸ ") + (row.opens ? verb + " OPENS  " + row.opens : row.kit ? verb + " OPENS NOTHING" : "OPENS NOTHING YET. IT LEARNS WHAT YOU USE") + (row.kit && !row.kit.all && row.scope ? "  · ONLY FOR THIS TASK" : "")
+        text: (root.learning && root.learning.id === row.id ? "▾ " : "▸ ") + (row.opens ? verb + " OPENS  " + row.opens : row.kit ? verb + " OPENS NOTHING" : "OPENS NOTHING YET. IT LEARNS WHAT YOU USE") + (row.kit && row.kit.workspace ? "  · ON WORKSPACE " + row.kit.workspace : "") + (row.kit && !row.kit.all && row.scope ? "  · ONLY FOR THIS TASK" : "")
         MouseArea { id: opensMouse; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { keys.forceActiveFocus(); if (root.learning && root.learning.id === parent.row.id) root.learning = null; else root.editOpens(parent.row) } }
     }
     // The choice itself, on home and in the card.
@@ -908,7 +908,7 @@ ShellRoot {
         signal leave()  // the text field was left; the keyboard goes back to where the choice is shown
         spacing: 9
         Flow {
-            Layout.fillWidth: true; spacing: 6
+            visible: opens.asked.options.length > 0 || !opens.asked.adding; Layout.fillWidth: true; spacing: 6
             Repeater { model: opens.asked.options; Key { required property var modelData; picked: opens.asked.keep.includes(modelData.key); label: (picked ? "■ " : "□ ") + modelData.label; onPressed: root.toggleOpen(modelData.key) } }
             Key { visible: !opens.asked.adding; label: "+ AN APP OR PAGE"; onPressed: root.addOpen() }
         }
@@ -940,10 +940,16 @@ ShellRoot {
             Key { label: "EVERY " + root.shorter(opens.asked.scope || "", 24).toUpperCase() + " TASK"; picked: opens.asked.all; onPressed: root.patchLearning({all:true}) }
             Key { label: "ONLY THIS ONE"; picked: !opens.asked.all; onPressed: root.patchLearning({all:false}) }
         }
+        Flow {
+            Layout.fillWidth: true; spacing: 6
+            Small { height: 26; verticalAlignment: Text.AlignVCenter; text: "ON" }
+            Key { label: "A FRESH WORKSPACE"; picked: opens.asked.workspace === 0; onPressed: root.patchLearning({workspace:0}) }
+            Repeater { model: 10; Key { required property int index; label: String(index + 1); picked: opens.asked.workspace === index + 1; onPressed: root.patchLearning({workspace:index + 1}) } }
+        }
         Small { visible: root.learnSay !== ""; Layout.fillWidth: true; wrapMode: Text.Wrap; color: root.p.read; font.pixelSize: 13; text: root.learnSay }
         Row {
             spacing: 8
-            Key { filled: true; label: opens.asked.keep.length === 0 ? "OPEN NOTHING" : opens.asked.edit ? "SAVE" : "YES, NEXT TIME"; onPressed: root.saveOpens() }
+            Key { filled: true; label: opens.asked.keep.length === 0 && !opens.asked.workspace ? "OPEN NOTHING" : opens.asked.edit ? "SAVE" : "YES, NEXT TIME"; onPressed: root.saveOpens() }
             Key { label: opens.asked.edit ? "BACK" : "NOT NOW"; onPressed: root.dismissLearning() }
         }
     }
@@ -1375,7 +1381,7 @@ ShellRoot {
                                     visible: root.problems !== null; Layout.fillWidth: true
                                     Glow { text: "STARTED, WITH PROBLEMS"; font.family: root.face(text); font.pixelSize: root.px(text, 28); color: root.p.hi }
                                     Repeater { model: root.problems ? root.problems.failed : []; Small { required property var modelData; text: "Couldn't open " + modelData.label } }
-                                    Small { visible: root.problems && root.problems.workspace_failed; text: "Couldn't switch to a fresh workspace; opened here instead." }
+                                    Small { visible: root.problems && root.problems.workspace_failed; text: "Couldn't switch the workspace; opened here instead." }
                                     RowLayout { Key { visible: root.problems && root.problems.failed.length > 0; label: "RETRY"; onPressed: root.action("retry", {id:root.problemId}, root.problems.failed.map(x => x.index)) } Key { label: "CLOSE"; onPressed: root.hidePanel() } }
                                 }
                                 Glow { visible: !root.crashed && !root.problems && root.viewData && root.viewData.state === "choose"; text: "Two things are scheduled now"; font.family: root.face(text); font.pixelSize: root.px(text, 25); color: root.p.hi }
@@ -1411,7 +1417,9 @@ ShellRoot {
                         }
                         // What START should open: asked once after a stop, or changed by hand (change 0024).
                         Loader {
+                            id: choiceBox
                             active: root.shown && root.learning !== null; visible: active; Layout.fillWidth: true
+                            onLoaded: root.reveal(choiceBox)  // it may have been asked for from a row further down
                             sourceComponent: Component {
                                 Rectangle {
                                     implicitHeight: asked.implicitHeight + 28; radius: 2; color: "transparent"; border.color: root.p.line
@@ -1457,6 +1465,7 @@ ShellRoot {
                                         Flag { n: todayRow.index + 1; mine: true; opacity: todayRow.over ? 0.4 : 1 }
                                         Glow { Layout.fillWidth: true; text: todayRow.modelData.title; elide: Text.ElideRight; font.family: root.face(text); font.pixelSize: root.px(text, 23); font.strikeout: todayRow.modelData.status === "done"; color: todayRow.over ? root.p.faint : todayRow.modelData.status === "current" ? root.p.hi : root.p.text; glowing: !todayRow.over }
                                         Key { visible: todayHover.hovered && todayRow.modelData.action === "start"; label: "NOTE"; onPressed: { root.selectToday(todayRow.index); root.activate(true) } }
+                                        Key { visible: todayHover.hovered && todayRow.modelData.action === "start"; label: "OPENS…"; onPressed: root.editOpens(todayRow.modelData) }
                                         Small { text: todayRow.modelData.status === "done" ? "done" : todayRow.modelData.finished ? "finished" : todayRow.modelData.estimate ? root.lengthOf(todayRow.modelData.estimate) : "" }
                                     }
                                     Small { visible: todayRow.line !== ""; x: 96; y: 29; width: parent.width - 106; elide: Text.ElideRight; text: "↳ " + todayRow.line; color: root.p.read }
@@ -1596,6 +1605,7 @@ ShellRoot {
                                     Row { id: looseActions; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 5; visible: hover.hovered || root.isSelected("loose", loose.modelData.id)
                                         Key { label: "START"; onPressed: { root.select("loose", loose.index); root.activate(false) } }
                                         Key { label: "NOTE"; onPressed: { root.select("loose", loose.index); root.activate(true) } }
+                                        Key { label: "OPENS…"; onPressed: root.editOpens(loose.modelData) }
                                         Key { label: "LET GO"; onPressed: { root.select("loose", loose.index); root.action("let-go", loose.modelData) } }
                                     }
                                 }

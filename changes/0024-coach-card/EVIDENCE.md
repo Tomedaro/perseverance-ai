@@ -14,13 +14,18 @@ The user's Hyprland build ran in a disposable machine with stand-in applications
 - Anki, with one window, moved to the new task. The browser had two windows elsewhere: they stayed, and a third opened on the task's workspace.
 - Two pages opened after the task's own browser window existed, both when the browser had windows elsewhere and when it was closed.
 - Text typed while the card was shown reached the terminal below it. The card took the keyboard for its questions and gave it back.
+- With workspace 4 chosen, Anki came there, and a page opened in the browser window on that workspace although another one had been used last.
 - With two monitors the small fire was only on the one that showed the task.
 
 ## Real answers, 2026-12-27
 
 Five made-up tasks were sent through the user's ChatGPT subscription, in English and Russian. Each answer came in 5 to 7 seconds, in the language of the question, as one small step that left the work to the user.
 
+## Live, 2026-12-27
+
+The user taught it French in the preview (kitty and Anki) and asked for a workspace of his choosing, which was then added.
+
 ## Not yet observed
 
-- The card on the user's own desktop, with his applications and his bar.
+- A chosen workspace on the user's own desktop.
 - Whether Zen, ChatGPT and Anki behave as their stand-ins did.

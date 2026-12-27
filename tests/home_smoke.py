@@ -480,8 +480,9 @@ def test_what_start_opens_is_remembered_for_a_project_or_one_task():
         t(vault, "alone")
         before = digest(vault)
 
-        def remember(name, keep, for_all):
-            return home.remember(read(vault, temp), f"task:Tasks/{name}.md", keep, for_all, kit_dir=kits, apps=APPS, now=MOMENT)
+        def remember(name, keep, for_all, workspace=0):
+            return home.remember(read(vault, temp), f"task:Tasks/{name}.md", keep, for_all, workspace=workspace, kit_dir=kits,
+                                 apps=APPS, now=MOMENT)
 
         def opens(name):
             h = read(vault, temp)
@@ -497,17 +498,22 @@ def test_what_start_opens_is_remembered_for_a_project_or_one_task():
             ("Anki · lemonde.fr", True), ("lemonde.fr · ChatGPT", False), ("", False))
         resume.begin(Path(temp) / "home", "task:Tasks/read.md", MOMENT)
         on = read(vault, temp).view["resume"]["on"]
-        assert (on["kit"], on["scope"]) == ({"labels": ["lemonde.fr", "ChatGPT"], "all": False}, "French"), on
-        # For every task again: the task's own answer goes.
-        assert remember("read", ["step:1"], True) == ["ChatGPT"] and opens("speak") == opens("read") == ("ChatGPT", True)
+        assert (on["kit"], on["scope"]) == ({"labels": ["lemonde.fr", "ChatGPT"], "all": False, "workspace": 0}, "French"), on
+        # For every task again: the task's own answer goes. Tasks in the lists show it too, to be changed there.
+        assert remember("read", ["step:1"], True, 4) == ["ChatGPT"] and opens("speak") == opens("read") == ("ChatGPT", True)
+        rows = {r["title"]: (r["kit"], r["scope"]) for r in read(vault, temp).view["loose"]["rows"]}
+        assert rows["speak"] == rows["read"] == ({"labels": ["ChatGPT"], "all": True, "workspace": 4}, "French"), rows
+        assert rows["alone"] == ({"labels": [], "all": False, "workspace": 0}, None), rows
         assert stat.S_IMODE((kits / "kits.json").stat().st_mode) == 0o600
         saved = (kits / "kits.json").read_bytes()
-        for name, keep, for_all in (("read", ["app:gone.desktop"], True), ("read", ["page:http://a.example"], True),
-                                    ("read", ["page:javascript:alert(1)"], True), ("read", ["step:4"], True),
-                                    ("read", ["file:/etc/passwd"], True), ("alone", ["app:anki.desktop"], True),
-                                    ("missing", [], False), ("read", [f"page:https://{n}.example" for n in range(6)], False)):
+        for name, keep, for_all, workspace in (
+                ("read", ["app:gone.desktop"], True, 0), ("read", ["page:http://a.example"], True, 0),
+                ("read", ["page:javascript:alert(1)"], True, 0), ("read", ["step:4"], True, 0),
+                ("read", ["file:/etc/passwd"], True, 0), ("alone", ["app:anki.desktop"], True, 0), ("missing", [], False, 0),
+                ("read", [f"page:https://{n}.example" for n in range(6)], False, 0),
+                ("read", [], True, 11), ("read", [], True, "4"), ("read", [], True, None)):
             try:
-                remember(name, keep, for_all)
+                remember(name, keep, for_all, workspace)
             except home.ActionError:
                 continue
             raise AssertionError(f"remembered {keep} for {name}")

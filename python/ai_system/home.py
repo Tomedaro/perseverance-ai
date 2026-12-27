@@ -370,12 +370,11 @@ def _scope(task: Mapping[str, Any], kits: Mapping[str, today.Kit]) -> tuple[str,
 def _kit_view(task: Mapping[str, Any] | None, kits: Mapping[str, today.Kit]) -> dict[str, Any]:
     """What the panel needs to show and change what Start opens; `kit` is None until something was remembered."""
     kit = today.kit_for(task, kits)
-    return {"kit": kit and {"labels": [step.label for step in kit.steps], "all": not kit.note},
+    return {"kit": kit and {"labels": [step.label for step in kit.steps], "all": not kit.note, "workspace": kit.workspace},
             "scope": next(iter(_scope(task, kits)), None) if task else None}
 
 
-def _now_rows(view: today.TodayView, tasks_by_path: Mapping[str, dict],
-              kits: Mapping[str, today.Kit]) -> list[dict[str, Any]]:
+def _now_rows(view: today.TodayView, tasks_by_path: Mapping[str, dict]) -> list[dict[str, Any]]:
     rows = list(view.rows)
     if view.state == "today":
         timed = [row for row in rows if row.when != "Today"]
@@ -391,7 +390,7 @@ def _now_rows(view: today.TodayView, tasks_by_path: Mapping[str, dict],
         result.append({"id": _row_id(row), "title": row.label, "when": when,
                        "project": (_projects(task) or [None])[0] if task else None,
                        "estimate": _estimate(task), "action": "start" if task else "open",
-                       "opens": row.kit.opens if row.kit else None, **_kit_view(task, kits)})
+                       "opens": row.kit.opens if row.kit else None})
     return result
 
 
@@ -436,17 +435,18 @@ def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any],
     tasks_by_path = {t["path"]: t for t in tasks}
     tv = today.choose_view(snapshot, situation, as_of_epoch=as_of_epoch, timezone_name=timezone_name, kits=kits)
 
-    now_rows = _now_rows(tv, tasks_by_path, kits)
+    now_rows = _now_rows(tv, tasks_by_path)
     state = places or {"on": None, "places": {}, "finished": {}}
     today_all = _today_rows(tasks, snapshot, zone, today_date, {r["id"] for r in now_rows})
     # What was called finished waits for the evening close, not among the loose ends.
     loose_all = [(row, modified) for row, modified in _loose_rows(tasks, zone, today_date, let_go)
                  if row["id"] not in state["finished"]]
     loose_rows = [row for row, _ in loose_all]
+    open_tasks = {task_row_id(t): t for t in tasks if _open(t)}
     for row in now_rows + today_all + loose_rows:
         row["line"] = state["places"].get(row["id"], {"line": ""})["line"]
         row["finished"] = row["id"] in state["finished"]
-    open_tasks = {task_row_id(t): t for t in tasks if _open(t)}
+        row.update(_kit_view(open_tasks.get(row["id"]), kits))
     cards = {}
     for row_id, task in open_tasks.items():
         if row_id in let_go and let_go[row_id] == (task.get("dateModified") or ""):
@@ -589,9 +589,12 @@ def open_apps(state_dir: Path, *, now: datetime, desktop: Any, apps: Mapping[str
     return [{"id": app.app_id, "name": app.name} for app in today.apps_of_classes(classes, apps)]
 
 
-def remember(home: Home, row_id: str, keep: list[Any], for_all: bool, *, kit_dir: Path,
+def remember(home: Home, row_id: str, keep: list[Any], for_all: bool, *, workspace: int = 0, kit_dir: Path,
              apps: Mapping[str, today.DesktopApp], now: datetime) -> list[str]:
-    """Store what Start opens. `keep`: "step:N" of the present kit, "app:ID" or "page:URL"; nothing means open nothing."""
+    """Store what Start opens. `keep`: "step:N" of the present kit, "app:ID" or "page:URL"; nothing means open nothing.
+
+    `workspace`: the user's own number, or 0 for a fresh one.
+    """
     task = home.tasks.get(row_id)
     if task is None:
         raise ActionError(STALE)
@@ -613,7 +616,9 @@ def remember(home: Home, row_id: str, keep: list[Any], for_all: bool, *, kit_dir
     projects = _scope(task, home.kits) if for_all else ()
     if for_all and (not projects or None in map(today._safe_name, projects)):
         raise ActionError("This task has no project I can use. Choose only this one.")
-    kit = today.Kit(projects, tuple(steps.values()), "" if for_all else task["path"])
+    if type(workspace) is not int or not 0 <= workspace <= today.MAX_WORKSPACE:
+        raise ActionError(STALE)
+    kit = today.Kit(projects, tuple(steps.values()), "" if for_all else task["path"], workspace)
     today.save_kit(kit_dir, kit, now=now, forget_note=task["path"])
     return [step.label for step in kit.steps if step.kind != "hint"]
 
@@ -739,7 +744,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "remember":
             chosen = json.loads(sys.stdin.read(64 * 1024))
             _emit({"ok": True, "opens": remember(home, args.row_id, chosen["keep"], chosen["all"] is True, now=now,
-                                                 kit_dir=today.default_state_dir(), apps=today.installed_apps())})
+                                                 workspace=chosen["workspace"], kit_dir=today.default_state_dir(),
+                                                 apps=today.installed_apps())})
         else:
             from .desktop import HyprDesktop
             if args.command == "start":

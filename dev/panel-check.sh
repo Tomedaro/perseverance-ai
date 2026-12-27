@@ -319,7 +319,7 @@ grim "$out/resume-asked.png"
 wtype -k F13 -s 300 'snc: ask about the choir' -s 200 -k Return -s 2500   # letters that are shortcuts stay text
 grim "$out/resume-saved.png"
 left "[null, {\"$church\": \"snc: ask about the choir\"}]"
-echo "1369 508" >&"$clicks"; sleep 2.5                               # UNDO
+echo "1369 491" >&"$clicks"; sleep 2.5                               # UNDO
 left "[\"$church\", {}]"
 wtype -k F13 -s 300 -k n -s 2500                                     # back to it
 quickshell ipc -p "$root/quickshell/home" call perseverance toggle; sleep 3
@@ -354,7 +354,7 @@ place="$XDG_STATE_HOME/perseverance-ai/home/resume.json" weekend='Describe your 
 card() { [[ $(quickshell ipc -p "$root/quickshell/home" call perseverance card) == "$1" ]] || { echo "FAIL: the card is not $1"; exit 1; }; sleep 1.5; }
 opens() { python3 -c '
 import json, sys
-found = [[k["projects"], [s["target"] for s in k["steps"]]] for k in json.load(open(sys.argv[1]))["kits"]]
+found = [[k["projects"], [s["target"] for s in k["steps"]], k.get("workspace", 0)] for k in json.load(open(sys.argv[1]))["kits"]]
 sys.exit(found != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/today/kits.json" "$1" || { echo "FAIL: START does not open $1"; exit 1; }; }
 fresh_view coach toggleOn
 card false                                                           # nothing was started: the shortcut shows home
@@ -368,7 +368,7 @@ grim "$out/coach-learn.png"
 left "[null, {\"$weekend\": \"Start with Saturday\"}]"
 wtype -k F13 -s 300 -k Return -s 2500                                # YES, NEXT TIME
 grim "$out/coach-done.png"
-opens '[[["French"], ["anki.desktop", "zen.desktop"]]]'
+opens '[[["French"], ["anki.desktop", "zen.desktop"], 0]]'
 quickshell ipc -p "$root/quickshell/home" call perseverance toggle; sleep 3
 grim "$out/coach-home.png"
 echo "643 571" >&"$clicks"; sleep 1.5  # what CONTINUE opens
@@ -378,9 +378,10 @@ grim "$out/coach-adding.png"
 wtype -k F13 -s 300 -k Return -s 500
 echo "827 623" >&"$clicks"; sleep 1.5
 wtype -k F13 -s 300 'www.lemonde.fr/langue' -s 200 -k Return -s 500
+echo "842 693" >&"$clicks"; sleep 1                                     # on workspace 4
 grim "$out/coach-edited.png"
 wtype -k F13 -s 300 -k Return -s 2500                                # SAVE
-opens '[[["French"], ["anki.desktop", "zen.desktop", "kiwix.desktop", "https://www.lemonde.fr/langue"]]]'
+opens '[[["French"], ["anki.desktop", "zen.desktop", "kiwix.desktop", "https://www.lemonde.fr/langue"], 4]]'
 wtype -k F13 -s 300 -k n -s 3500                                     # CONTINUE; the page opens the browser by itself
 grim "$out/coach-again.png"
 echo "1752 1023" >&"$clicks"; sleep 1.5                              # I'M STUCK
@@ -390,9 +391,17 @@ echo "1575 1035" >&"$clicks"; sleep 3                                # I'LL DO T
 left "[\"$weekend\", {\"$weekend\": \"Say one sentence: where were you on Saturday at ten?\"}]"
 echo "1654 1023" >&"$clicks"; sleep 3                                # FINISHED, and nothing is asked: the answer is known
 grim "$out/coach-finished.png"
-left '[null, {}]'; over
+left '[null, {}]'
+quickshell ipc -p "$root/quickshell/home" call perseverance toggle; sleep 3
+wtype -k F13 -s 300 -k Down -s 200 -k Down -s 500                    # a loose end can be set up before it is ever started
+grim "$out/coach-row.png"
+echo "1292 695" >&"$clicks"; sleep 1.5                                  # OPENS…
+grim "$out/coach-row-open.png"
+echo "764 589" >&"$clicks"; sleep 1                                  # on workspace 2
+echo "573 624" >&"$clicks"; sleep 2.5; over                          # SAVE
+opens '[[["French"], ["anki.desktop", "zen.desktop", "kiwix.desktop", "https://www.lemonde.fr/langue"], 4], [[], [], 2]]'
 printf '["smaller", {"title": "Describe your weekend aloud", "words": "I forgot the words", "before": []}]\n' | diff -u - "$DAY_LOG" || { echo 'FAIL: more than the name and the words was sent'; exit 1; }
-printf '%s\n' enter_empty_workspace 'classes_on 7' enter_empty_workspace 'launch_app anki.desktop' 'launch_app kiwix.desktop' 'open_uri https://www.lemonde.fr/langue None' \
+printf '%s\n' enter_empty_workspace 'classes_on 7' 'go_to 4' 'launch_app anki.desktop' 'launch_app kiwix.desktop' 'open_uri https://www.lemonde.fr/langue None' \
   | diff -u - <(grep -v '^windows\|^handler_for' "$HOME_LOG") || { echo 'FAIL: desktop calls mismatch'; exit 1; }
 notes | cmp - "$tmp/notes-before"
 if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk,listen,catch,day,day-offline,evening,evening-late,goals,resume-*,coach}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
