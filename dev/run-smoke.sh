@@ -57,6 +57,7 @@ tests=(
   tests/obsidian_interaction_smoke.py
   tests/obsidian_contracts_smoke.py
   tests/obsidian_context_smoke.py
+  tests/desktop_smoke.py
   tests/obsidian_ingress_smoke.py
   tests/obsidian_intent_planner_smoke.py
   tests/llm_proposal_contract_smoke.py

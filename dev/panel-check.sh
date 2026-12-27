@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Walks the home panel on private headless displays (changes 0014 to 0025).
+# Walks the home panel on private headless displays (changes 0014 to 0026).
 #   panel-check.sh OUTPUT_DIR            every section, side by side
 #   panel-check.sh OUTPUT_DIR SECTION…   only these
 # Pictures and logs land in OUTPUT_DIR. Nothing sleeps for a guess: `settled` waits until the panel has nothing under
@@ -42,7 +42,12 @@ trap 'echo "failed at line $LINENO: $BASH_COMMAND" >&2; grim "$out/$PANEL_SECTIO
 export XDG_RUNTIME_DIR="$tmp" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman QT_QPA_PLATFORM=wayland
 export XDG_STATE_HOME="$tmp/state" PERSEVERANCE_REDUCED_MOTION=1 PERSEVERANCE_CHECK=1 PERSEVERANCE_PLAN_CMD=/bin/true
 export PERSEVERANCE_HOME_CMD="$root/tests/panel/fake-home" FAKE_STATE=today FAKE_STATE_FILE="$tmp/fake-state" FAKE_LOG="$out/$PANEL_SECTION-argv.log"
-unset HYPRLAND_INSTANCE_SIGNATURE PERSEVERANCE_CATCH_CMD PERSEVERANCE_LISTEN_CMD PERSEVERANCE_DAY_CMD
+# As installed: all three helpers are there. Nothing is caught yet; the sections put in what they need.
+export PERSEVERANCE_LISTEN_CMD="$root/tests/panel/fake-listen" LISTEN_LOG="$out/$PANEL_SECTION-listen.log"
+export PERSEVERANCE_CATCH_CMD="$root/tests/panel/fake-catch" CATCH_LOG="$out/$PANEL_SECTION-catch.log" CATCH_VAULT="$tmp/vault"
+export PERSEVERANCE_DAY_CMD="$root/tests/panel/fake-day" DAY_LOG="$out/$PANEL_SECTION-day.log" DAY_VAULT="$tmp/day-vault" FAKE_HOUR=8
+unset HYPRLAND_INSTANCE_SIGNATURE
+mkdir "$CATCH_VAULT"; : >"$LISTEN_LOG"; : >"$CATCH_LOG"; : >"$DAY_LOG"
 : >"$FAKE_LOG"
 printf 'output HEADLESS-1 resolution 1920x1080 scale 1\nseat * hide_cursor 0\n' >"$tmp/sway.conf"
 sway -c "$tmp/sway.conf" >"$tmp/sway.log" 2>&1 & sway_pid=$!
@@ -84,8 +89,6 @@ same() { diff -u "$1" "$2" || fail "$3"; }
 
 # The scratch vault of the day engine, with a scripted model.
 day_vault() {
-  export PERSEVERANCE_DAY_CMD="$root/tests/panel/fake-day" DAY_LOG="$out/$PANEL_SECTION-day.log" DAY_VAULT="$tmp/day-vault" FAKE_HOUR=8
-  : >"$DAY_LOG"
   python3 "$root/tests/panel/day-vault.py" "$DAY_VAULT"
   notes >"$tmp/notes-before"
 }
@@ -106,15 +109,23 @@ found = [state["on"] and state["on"]["id"].split("/")[1], {k.split("/")[1]: v["l
 sys.exit(found != json.loads(sys.argv[2]))' "$place" "$1" || fail "the place is not $1"; }
 
 section_states() {
+  declare -A says=([now]='Describe your current job aloud' [choose]='Two things are scheduled now' [today]='Describe your current job aloud'
+    [empty]='Nothing scheduled today' [incomplete]="Couldn't read the full plan." [crash]="Perseverance couldn't start its engine.")
   for state in now choose today empty incomplete crash; do
     export FAKE_STATE=$state
     open_at "$state" toggleOn; toggle  # `toggleOn` hides what the first toggle showed
-    shot "$state"; stop_panel
+    shot "$state"; where "${says[$state]}" >/dev/null
+    if [[ $state == choose ]]; then keys -k Return; ! grep -v '"view"' "$FAKE_LOG" || fail "Enter chose one of two tasks by itself"; fi
+    stop_panel
   done
+  export FAKE_STATE=now FAKE_FAIL=1; : >"$FAKE_LOG"
+  open_at problems; keys -k Return; shot problems                 # one application did not open: only that one is tried again
+  click RETRY
+  grep -qxF '["retry","task:kit","1"]' "$FAKE_LOG" || fail "the failed application was not tried again"
 }
 
 section_walk() {
-  export PERSEVERANCE_PLAN_CMD="$root/tests/panel/fake-plan"
+  day_vault
   open_at walk; shot hover-full
   # Rest the pointer on the first loose end: its buttons appear and nothing flickers.
   read -r x y <<<"$(where 'Unfinished and unscheduled')"; y=$((y + 45))
@@ -128,20 +139,16 @@ section_walk() {
   keys -k Down -k Down -k Return; toggle
   keys -k o; toggle
   keys -k Down -k Down -k Down -k l; keys -k u
-  keys -k 1 -k 2 -k 3 -k 0 -k p; toggle
+  keys -k 1 -k 2 -k 3 -k 0 -k p; where 'KEEP THIS DAY' >/dev/null; keys -k Escape
   keys -k g; toggle
   keys -k Escape
   printf '%s\n' '["view"]' '["view"]' '["start","task:kit"]' '["view"]' '["view"]' '["start","task:plain"]' '["view"]' '["view"]' \
-    '["open","task:kit"]' '["view"]' '["let-go","task:loose1"]' '["view"]' '["undo-let-go","task:loose1"]' '["view"]' '["plan"]' \
-    '["view"]' '["open-goals"]' '["view"]' >"$tmp/expected"
+    '["open","task:kit"]' '["view"]' '["let-go","task:loose1"]' '["view"]' '["undo-let-go","task:loose1"]' '["view"]' \
+    '["open-goals"]' '["view"]' >"$tmp/expected"
   same "$tmp/expected" "$FAKE_LOG" "keyboard calls"
-  stale=$(FAKE_LOG="$tmp/stale.log" "$root/tests/panel/fake-home" open task:stale)
-  [[ $stale == '{"ok":false,"error":"Unknown or stale row"}' ]] || fail "stale row accepted"
 }
 
 section_listen() {
-  export PERSEVERANCE_LISTEN_CMD="$root/tests/panel/fake-listen" LISTEN_LOG="$out/listen-calls.log"
-  : >"$LISTEN_LOG"
   heard() { local i; for ((i=0;i<60;i++)); do [[ $(tail -1 "$LISTEN_LOG") == "$1" ]] && return; sleep .05; done; fail "not “$1” but “$(tail -1 "$LISTEN_LOG")”"; }
   open_at listen; shot listen
   click STARTING; heard 'play starting --after 0'; sleep .2; shot listen-playing
@@ -156,15 +163,14 @@ section_listen() {
 }
 
 section_catch() {  # the real engine on a scratch vault; then the plan card
-  export PERSEVERANCE_CATCH_CMD="$root/tests/panel/fake-catch" CATCH_LOG="$out/catch-calls.log" CATCH_VAULT="$tmp/vault" FAKE_STATE=empty
-  : >"$CATCH_LOG"
+  export FAKE_STATE=empty
   python3 "$root/tests/panel/catch-vault.py" "$CATCH_VAULT"
   open_at catch; shot catch
-  keys -k Down -k Down -k Down -s 100 -k Return; shot catch-open  # after today's two: the first thought with an answer
+  keys -k Down -s 100 -k Return; shot catch-open                  # the first thought with an answer
   keys -k Return                                                  # and fold it away
   keys -k Down -k c -s 100 'Why is glass clear? cgl' -s 100 -k Escape -s 100 -k c -s 100 -k Return; shot catch-added
   toggle; toggle
-  keys -k Down -k Down -k Down -k Down -k Down -s 100 -k Return; shot plan-open
+  keys -k Down -k Down -k Down -s 100 -k Return; shot plan-open
   keys -k Right -k t; shot plan-picked
   click '10:30…'; keys '10:45' -k Return; shot plan-typed
   keys -k a; shot plan-added

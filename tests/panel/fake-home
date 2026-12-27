@@ -25,7 +25,8 @@ if args[0] == 'view':
     fixture['loose']['rows'] = [row for row in fixture['loose']['rows'] if row['id'] not in hidden]
     print(json.dumps(fixture, ensure_ascii=False), flush=True)
 elif args[0] in ('start', 'retry'):
-    print(json.dumps({'ok': True, 'ran': True, 'failed': [], 'workspace_failed': False}), flush=True)
+    print(json.dumps({'ok': True, 'ran': True, 'failed': [{'index': 1, 'label': 'ChatGPT'}] if os.environ.get('FAKE_FAIL') and args[0] == 'start' else [],
+                      'workspace_failed': False}), flush=True)
     time.sleep(12)
 elif args[0] in ('let-go', 'undo-let-go'):
     if args[0] == 'let-go':

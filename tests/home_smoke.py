@@ -328,6 +328,7 @@ def test_start_runs_the_kit_once_then_settles_and_retry_runs_only_named_steps():
         retried = FakeDesktop()
         home.retry(h, "task:Tasks/speak.md", [3], desktop=retried, emit=lines.append, sleep=lambda _: None)
         assert lines[-1]["failed"] == [] and ("launch", "learnharness.desktop") in retried.calls
+        assert ("move", "0xnewlear0", "7") in retried.calls, retried.calls  # its window comes to the workspace the user is on
         assert not any(c[0] == "enter" for c in retried.calls)
         assert ("launch", "anki.desktop") not in retried.calls
         for refused in (lambda: home.start(h, "task:Tasks/nope.md", desktop=desktop, state_dir=state,

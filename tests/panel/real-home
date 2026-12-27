@@ -18,6 +18,9 @@ ANSWERS = {"enter_empty_workspace": "7", "active_workspace": "7", "classes_on": 
 
 class HyprDesktop:
     def __getattr__(self, name):
+        if name not in vars(today.Desktop):  # a call the real desktop does not have
+            raise AttributeError(name)
+
         def record(*args):
             with open(os.environ["HOME_LOG"], "a", encoding="utf-8") as log:
                 log.write(" ".join((name, *map(str, args))) + "\n")

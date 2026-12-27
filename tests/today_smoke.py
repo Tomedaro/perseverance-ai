@@ -198,6 +198,9 @@ class FakeDesktop:
         if call[0] in self.fail or (len(call) > 1 and call[1] in self.fail):
             raise RuntimeError(call[0])
 
+    def active_workspace(self):
+        return "7"
+
     def enter_empty_workspace(self):
         self._do("enter")
         return "7"

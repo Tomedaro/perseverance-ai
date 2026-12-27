@@ -559,7 +559,7 @@ def retry(home: Home, row_id: str, indexes: list[int], *, desktop: today.Desktop
         raise ActionError("Nothing to retry.")
     try:
         workspace = desktop.active_workspace()
-    except (RuntimeError, AttributeError):
+    except RuntimeError:
         workspace = None
     session = today.Session(home.vault, view, _launch, desktop=desktop)
     steps = tuple(kit.steps[i] for i in sorted(set(indexes)))

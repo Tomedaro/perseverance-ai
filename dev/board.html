@@ -1,0 +1,138 @@
+<!doctype html>
+<!-- The board (change 0026). board.json: {title, intro, questions: [{id, title, why, kind, options: [...]}]}
+  kind "variants": options {id, title, text, page | image, good, bad, size: [w, h],
+                   crop: [x, y, w, h] of the preview}; one is chosen, each can be tried and drawn on.
+  kind "choice":   options {id, title, text, good, bad, best}; one is chosen.
+  kind "ideas":    options {id, title, text}; each gets yes, later or no.
+A drawing freezes the screen as it is at that moment, so the marks always belong to what the user saw. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Board</title>
+<style>
+:root{--bg:#0f0e0b;--up:#181611;--line:#38301f;--text:#e9dfcb;--dim:#a99a7c;--hi:#ffb000;--on:#2b2210;--like:#5fd38d;--change:#ffb000;--drop:#ff6b5e;--ask:#6fb7ff}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 Inter,"Noto Sans",system-ui,sans-serif;display:grid;grid-template:auto 1fr/250px 1fr;overflow:hidden}
+button,textarea,input{font:inherit;color:inherit}button{cursor:pointer;background:none;border:1px solid var(--line);border-radius:6px;padding:6px 13px}
+button:hover{border-color:var(--hi)}button.on{background:var(--on);border-color:var(--hi);color:var(--hi)}button.go{background:var(--hi);color:#171206;border-color:var(--hi);font-weight:600}button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+header{grid-column:1/3;display:flex;gap:16px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line)}header h1{font-size:17px;margin:0}header p{margin:0;color:var(--dim);flex:1}
+nav{border-right:1px solid var(--line);padding:12px 10px;overflow:auto}nav button{display:flex;gap:9px;width:100%;text-align:left;border-color:transparent;margin-bottom:3px;padding:8px 10px}nav button i{width:10px;height:10px;border-radius:50%;border:1px solid var(--dim);margin-top:7px;flex:none}nav button.done i{background:var(--like);border-color:var(--like)}
+nav small{display:block;color:var(--dim)}nav hr{border:0;border-top:1px solid var(--line);margin:12px 4px}
+main{overflow:auto;padding:20px 24px 40px;position:relative}h2{margin:0 0 4px;font-size:22px}.why{color:var(--dim);max-width:80ch;margin:0 0 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}.card{background:var(--up);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:9px}.card.on{border-color:var(--hi);box-shadow:0 0 0 1px var(--hi)}.card h3{margin:0;font-size:16px}.card p{margin:0}.card .row{margin-top:auto}
+.shot{position:relative;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:#000;cursor:zoom-in}.shot iframe,.shot img{border:0;transform-origin:0 0;pointer-events:none;display:block}
+.good,.bad{font-size:14px;padding-left:20px;position:relative}.good::before,.bad::before{position:absolute;left:2px;content:"+";color:var(--like)}.bad::before{content:"−";color:var(--drop)}.best{color:var(--hi);font-size:13px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.grow{flex:1}
+textarea{width:100%;background:var(--up);border:1px solid var(--line);border-radius:7px;padding:9px 11px;min-height:64px;resize:vertical}.words{margin-top:20px;max-width:900px}.words label{color:var(--dim);display:block;margin-bottom:6px}
+/* the stage: one variant, large */
+#stage{position:fixed;inset:0;background:var(--bg);display:grid;grid-template:auto 1fr/1fr 300px;z-index:5}#stage>.bar{grid-column:1/3;display:flex;gap:8px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#fit{position:relative;overflow:hidden;display:grid;place-items:center}#sheet{position:relative;transform-origin:center;flex:none}#sheet iframe,#sheet img{border:0;display:block;background:#000}#ink{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+aside{border-left:1px solid var(--line);padding:14px;overflow:auto}aside h4{margin:0 0 8px}aside .hint{color:var(--dim);font-size:14px}.mark{display:grid;grid-template-columns:26px 1fr 26px;gap:7px;align-items:start;margin-bottom:10px}.mark b{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#111;font-size:13px}.mark textarea{min-height:40px;padding:6px 8px;font-size:14px}.mark small{color:var(--dim);display:block;margin-top:2px}.mark button{padding:0;border:0;color:var(--dim);font-size:18px}
+.tools{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:16px}
+.tool.like.on{color:var(--like);border-color:var(--like)}.tool.drop.on{color:var(--drop);border-color:var(--drop)}.tool.ask.on{color:var(--ask);border-color:var(--ask)}
+.sent{max-width:60ch;margin:12vh auto;text-align:center}.sep{width:1px;height:22px;background:var(--line);margin:0 4px}
+</style></head><body><script>
+'use strict';
+const E=(tag,props={},...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(props))k==='class'?e.className=v:k in e?e[k]=v:e.setAttribute(k,v);e.append(...kids.filter(k=>k!=null&&k!==false));return e};
+const SVG=(tag,a={})=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const[k,v]of Object.entries(a))e.setAttribute(k,v);return e};
+const COLORS={like:'#5fd38d',change:'#ffb000',drop:'#ff6b5e',ask:'#6fb7ff'},MEANS={like:'Keep this',change:'Change this',drop:'Remove this',ask:'I have a question'};
+let board,at=0,key,a={choices:{},words:{},sheets:[],pasted:[]};
+const save=()=>{try{localStorage.setItem(key,JSON.stringify(a))}catch{/* too large for the browser: it still sends */}};
+const B=(label,onclick,cls='')=>E('button',{class:cls,onclick,type:'button'},label);
+const size=o=>o.size||[1280,800];
+
+/* --- pages --- */
+function answered(q){return q.kind==='ideas'?q.options.every(o=>a.choices[q.id]?.[o.id]):!!a.choices[q.id]||!!a.words[q.id]}
+function draw(){
+ document.body.replaceChildren();
+ const all=[...board.questions,...(a.pasted.length?[pasted()]:[])],left=board.questions.filter(q=>!answered(q)).length;
+ document.body.append(E('header',{},E('h1',{},board.title),E('p',{},board.intro||''),E('small',{style:'color:var(--dim)'},left?left+' not answered yet, and that’s fine':'All answered'),B('Send',send,'go')));
+ const nav=E('nav');all.forEach((q,i)=>{const n=a.sheets.filter(s=>s.question===q.id).reduce((n,s)=>n+s.marks.length,0);nav.append(E('button',{class:(i===at?'on ':'')+(answered(q)?'done':''),onclick:()=>{at=i;draw()}},E('i'),E('span',{},q.short||q.title,E('small',{},n?n+(n===1?' mark':' marks'):''))))});
+ nav.append(E('hr'),E('small',{style:'color:var(--dim);padding:0 10px'},'Ctrl+V adds a screenshot of your own, to draw on.'));
+ const main=E('main'),q=all[at];main.append(E('h2',{},q.title),E('p',{class:'why'},q.why||''));
+ const g=E('div',{class:'grid'});for(const o of q.options)g.append(card(q,o));main.append(g);
+ if(q.kind!=='pasted'){const t=E('textarea',{id:'words',value:a.words[q.id]||'',placeholder:q.ask||'Anything else? Mix parts of several, say what is missing, or describe something quite different.',oninput:()=>{a.words[q.id]=t.value.trim()||undefined;save()},onchange:draw});main.append(E('div',{class:'words'},E('label',{for:'words'},'In your words'),t))}
+ document.body.append(nav,main);fitShots();
+}
+function card(q,o){
+ const mine=a.choices[q.id],on=q.kind!=='ideas'&&mine===o.id,c=E('div',{class:'card'+(on?' on':'')});
+ if(o.page||o.image){const s=E('div',{class:'shot',title:'Open it large','data-crop':(o.crop||'').toString(),onclick:()=>stage(q,o)},view(o));c.append(s)}
+ c.append(E('h3',{},o.title,o.best?E('span',{class:'best'},'  · I’d pick this'):''));if(o.text)c.append(E('p',{},o.text));
+ for(const x of o.good||[])c.append(E('p',{class:'good'},x));for(const x of o.bad||[])c.append(E('p',{class:'bad'},x));
+ const r=E('div',{class:'row'});
+ if(q.kind==='ideas'){const v=(mine||{})[o.id];for(const[k,l]of[['yes','Yes'],['later','Later'],['no','No']])r.append(B(l,()=>{a.choices[q.id]={...a.choices[q.id],[o.id]:v===k?undefined:k};save();draw()},v===k?'on':''))}
+ else if(q.kind!=='pasted')r.append(B(on?'✓ This one':'This one',()=>{a.choices[q.id]=on?undefined:o.id;save();draw()},on?'on':''));
+ if(o.page||o.image)r.append(B(o.page?'Try and draw':'Draw on it',()=>stage(q,o)));
+ if(q.kind==='pasted')r.append(B('Remove',()=>{a.pasted=a.pasted.filter(p=>p.id!==o.id);a.sheets=a.sheets.filter(s=>s.option!==o.id);at=Math.min(at,board.questions.length-(a.pasted.length?0:1));save();draw()}));
+ c.append(r);return c}
+const pasted=()=>({id:'pasted',title:'Your screenshots',kind:'pasted',why:'Draw on them to show what you mean.',options:a.pasted});
+const view=o=>o.page?E('iframe',{src:o.page,tabIndex:-1,style:`width:${size(o)[0]}px;height:${size(o)[1]}px`}):E('img',{src:o.image,alt:o.title,onload:fitShots});
+function fitShots(){for(const s of document.querySelectorAll('.shot')){const v=s.firstChild,w=v.tagName==='IMG'?v.naturalWidth:v.offsetWidth,h=v.tagName==='IMG'?v.naturalHeight:v.offsetHeight;if(!w)continue;const c=(s.dataset.crop||`0,0,${w},${h}`).split(',').map(Number),k=s.clientWidth/c[2];v.style.transform=`scale(${k}) translate(${-c[0]}px,${-c[1]}px)`;s.style.height=c[3]*k+'px'}}
+
+/* --- the stage --- */
+function stage(q,o,open){
+ let mode=open||o.image?'draw':'try',tool='pen',means='change',sheet=open||null,drag=null;
+ const root=E('div',{id:'stage'}),bar=E('div',{class:'bar'}),fit=E('div',{id:'fit'}),side=E('aside');root.append(bar,fit,side);document.body.append(root);
+ const live=o.page?E('iframe',{src:o.page,style:`width:${size(o)[0]}px;height:${size(o)[1]}px`}):null,holder=E('div',{id:'sheet'},live);fit.append(holder);let shown=null,frozen=null,ink=null;
+ const others=q.options.filter(x=>x.page||x.image),close=()=>{if(sheet&&!sheet.marks.length)a.sheets=a.sheets.filter(s=>s!==sheet);removeEventListener('keydown',keys,true);removeEventListener('resize',scale);save();root.remove();draw()};
+ const keys=e=>{const typing=/TEXTAREA|INPUT/.test(document.activeElement.tagName);if(e.key==='Escape'){if(typing)document.activeElement.blur();else close();e.stopPropagation()}else if(!typing&&e.ctrlKey&&e.key==='z'){sheet?.marks.pop();show()}};
+ addEventListener('keydown',keys,true);addEventListener('resize',scale);
+ function scale(){const w=holder.offsetWidth,h=holder.offsetHeight;holder.style.transform=`scale(${Math.min((fit.clientWidth-24)/w,(fit.clientHeight-24)/h,1.6)})`}
+ /* The page as it is now, without its scripts: pictures instead of canvases, and what was typed. */
+ function freeze(){
+  const d=live.contentDocument,c=d.documentElement.cloneNode(true),from=d.querySelectorAll('canvas'),to=c.querySelectorAll('canvas');
+  to.forEach((x,i)=>{const im=d.createElement('img');im.src=from[i].toDataURL();im.className=x.className;im.style.cssText=x.style.cssText+';image-rendering:pixelated'+(x.className?'':';display:block;width:100%');x.replaceWith(im)});
+  const f=d.querySelectorAll('input,textarea'),t=c.querySelectorAll('input,textarea');t.forEach((x,i)=>{x.setAttribute('value',f[i].value);x.textContent=f[i].value});
+  c.querySelectorAll('script').forEach(x=>x.remove());return'<!doctype html>'+c.outerHTML}
+ function setMode(m){
+  if(m==='draw'&&!sheet){sheet={question:q.id,option:o.id,of:q.id+' '+o.title,size:size(o),frozen:o.page?freeze():null,image:o.image||null,marks:[]};a.sheets.push(sheet)}
+  if(m==='try'){if(sheet&&!sheet.marks.length)a.sheets=a.sheets.filter(s=>s!==sheet);sheet=null}
+  mode=m;show()}
+ function show(){
+  bar.replaceChildren(B('← Back',close),E('b',{},q.short||q.title),E('span',{class:'sep'}));
+  if(others.length>1)for(const x of others)bar.append(B(x.title,()=>{close();stage(q,x)},x===o?'on':''));
+  bar.append(E('span',{class:'grow'}));
+  if(live)bar.append(B('Try it',()=>setMode('try'),mode==='try'?'on':''),B(mode==='draw'?'Drawing':'Freeze and draw',()=>setMode('draw'),mode==='draw'?'on':''));
+  if(q.kind==='variants')bar.append(E('span',{class:'sep'}),B(a.choices[q.id]===o.id?'✓ This one':'This one',()=>{a.choices[q.id]=a.choices[q.id]===o.id?undefined:o.id;save();show()},a.choices[q.id]===o.id?'on':'go'));
+  if(live)live.style.display=mode==='try'?'':'none'; // hidden, never moved: a moved page would start again
+  if(shown!==sheet){shown=sheet;frozen?.remove();ink?.remove();frozen=ink=null;
+   if(sheet){frozen=sheet.frozen?E('iframe',{srcdoc:sheet.frozen,style:`width:${sheet.size[0]}px;height:${sheet.size[1]}px`}):E('img',{src:sheet.image,onload:e=>{sheet.size=[e.target.naturalWidth,e.target.naturalHeight];ink.setAttribute('viewBox','0 0 '+sheet.size.join(' '));scale()}});
+    ink=SVG('svg',{id:'ink',viewBox:'0 0 '+sheet.size.join(' ')});ink.onpointerdown=down;ink.onpointermove=move;ink.onpointerup=up;holder.append(frozen,ink)}}
+  scale();if(mode==='draw')paint(ink,sheet.marks);aside()}
+ const spot=e=>{const r=ink.getBoundingClientRect();return[Math.round((e.clientX-r.left)/r.width*sheet.size[0]),Math.round((e.clientY-r.top)/r.height*sheet.size[1])]};
+ function down(e){ink.setPointerCapture(e.pointerId);const p=spot(e);drag={tool,means,points:[p,p]};if(tool==='pin')up(e)}
+ function move(e){if(!drag)return;const p=spot(e);if(drag.tool==='pen'){const l=drag.points.at(-1);if(Math.hypot(p[0]-l[0],p[1]-l[1])>3)drag.points.push(p)}else drag.points[1]=p;paint(ink,[...sheet.marks,drag])}
+ function up(){if(!drag)return;const m=drag;drag=null;const xs=m.points.map(p=>p[0]),ys=m.points.map(p=>p[1]);if(m.tool!=='pin'&&Math.max(...xs)-Math.min(...xs)+Math.max(...ys)-Math.min(...ys)<8)m.tool='pin';m.under=under(m);m.text='';sheet.marks.push(m);save();show();side.querySelector('.mark:last-of-type textarea')?.focus()}
+ /* What the mark is on, in the page's own words. */
+ function under(m){if(!sheet.frozen)return[];const d=frozen.contentDocument,xs=m.points.map(p=>p[0]),ys=m.points.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),end=m.points.at(-1),probe=m.tool==='arrow'||m.tool==='pin'?[end]:[[(x0+x1)/2,(y0+y1)/2],...[.2,.5,.8].flatMap(i=>[.25,.5,.75].map(j=>[x0+(x1-x0)*i,y0+(y1-y0)*j]))];
+  const names=new Set();for(const[x,y]of probe){const e=d.elementFromPoint(x,y);if(!e)continue;const n=e.closest('button,a,input,h1,h2,h3,p')||e,t=(n.placeholder||n.innerText||n.className||n.tagName).trim().replace(/\s+/g,' ').slice(0,70);if(t)names.add(t)}return[...names].slice(0,6)}
+ function aside(){
+  side.replaceChildren();
+  if(mode==='try'){side.append(E('h4',{},'It works like the real one'),E('p',{class:'hint'},'Click and type. When something should be different, press “Freeze and draw”: the screen stays as it is at that moment, and you draw on it.'));if(o.text)side.append(E('p',{},o.text));for(const x of o.good||[])side.append(E('p',{class:'good'},x));for(const x of o.bad||[])side.append(E('p',{class:'bad'},x))}
+  else{const means4=E('div',{class:'tools'}),tools=E('div',{class:'tools'});
+   for(const[k,l]of[['like','Keep'],['change','Change'],['drop','Remove'],['ask','Ask']])means4.append(B(l,()=>{means=k;show()},'tool '+k+(means===k?' on':'')));
+   for(const[k,l]of[['pen','Pen'],['box','Box'],['arrow','Arrow'],['pin','Point']])tools.append(B(l,()=>{tool=k;show()},tool===k?'on':''));
+   side.append(E('h4',{},'I want to'),means4,E('h4',{},'With'),tools,E('div',{class:'row',style:'margin-bottom:10px'},E('h4',{class:'grow',style:'margin:0'},'Your marks'),B('Undo',()=>{sheet.marks.pop();show()})));if(!sheet.marks.length)side.append(E('p',{class:'hint'},'Choose what you mean, then draw: circle something, point an arrow, or mark a spot. Words are optional.'));
+   sheet.marks.forEach((m,i)=>{const t=E('textarea',{value:m.text,placeholder:MEANS[m.means],oninput:()=>{m.text=t.value;save()},onkeydown:e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();t.blur()}}}),n=E('b',{},String(i+1));n.style.background=COLORS[m.means];side.append(E('div',{class:'mark'},n,E('div',{},t,m.under.length?E('small',{},'on: '+m.under[0]):''),B('×',()=>{sheet.marks.splice(i,1);show()})))})}
+  const more=a.sheets.filter(s=>s!==sheet&&s.question===q.id&&s.marks.length);if(more.length){side.append(E('hr',{style:'border:0;border-top:1px solid var(--line);margin:16px 0'}),E('h4',{},'Other drawings'));for(const s of more)side.append(E('p',{},B((q.options.find(x=>x.id===s.option)||{title:'?'}).title+' · '+s.marks.length,()=>{const x=q.options.find(x=>x.id===s.option);close();stage(q,x,s)})))}}
+ if(open||o.image)setMode('draw');else show();
+}
+function paint(svg,marks){svg.replaceChildren();marks.forEach((m,i)=>{const c=COLORS[m.means],p=m.points,s={stroke:c,'stroke-width':4,fill:'none','stroke-linecap':'round','stroke-linejoin':'round'};
+ if(m.tool==='pen')svg.append(SVG('polyline',{...s,points:p.map(q=>q.join()).join(' ')}));
+ if(m.tool==='box')svg.append(SVG('rect',{...s,x:Math.min(p[0][0],p[1][0]),y:Math.min(p[0][1],p[1][1]),width:Math.abs(p[0][0]-p[1][0]),height:Math.abs(p[0][1]-p[1][1]),rx:6}));
+ if(m.tool==='arrow'){const[x0,y0]=p[0],[x1,y1]=p[1],w=Math.atan2(y1-y0,x1-x0);svg.append(SVG('path',{...s,d:`M${x0} ${y0}L${x1} ${y1}M${x1-20*Math.cos(w-.5)} ${y1-20*Math.sin(w-.5)}L${x1} ${y1}L${x1-20*Math.cos(w+.5)} ${y1-20*Math.sin(w+.5)}`}))}
+ const top=p.reduce((t,q)=>q[1]<t[1]?q:t),x=Math.max(15,(m.tool==='box'?Math.min(p[0][0],p[1][0]):m.tool==='pen'?top[0]:p[0][0])-(m.tool==='pin'?0:6)),y=Math.max(15,(m.tool==='box'?Math.min(p[0][1],p[1][1]):m.tool==='pen'?top[1]:p[0][1])-(m.tool==='pin'?0:14));svg.append(SVG('circle',{cx:x,cy:y,r:14,fill:c}));const t=SVG('text',{x,y:y+5,'text-anchor':'middle','font-size':15,'font-weight':700,'font-family':'sans-serif',fill:'#111'});t.textContent=i+1;svg.append(t)})}
+
+/* --- sending --- */
+addEventListener('paste',e=>{const f=[...e.clipboardData.files].find(f=>f.type.startsWith('image/'));if(!f)return;const r=new FileReader();r.onload=()=>{a.pasted.push({id:'pasted-'+Date.now(),title:'Screenshot '+(a.pasted.length+1),image:r.result});at=board.questions.length;document.getElementById('stage')?.remove();save();draw()};r.readAsDataURL(f)});
+async function send(){
+ const absolute=u=>u&&!u.startsWith('data:')?new URL(u,location).href:u;
+ const sheets=await Promise.all(a.sheets.filter(s=>s.marks.length).map(async s=>{
+  const svg=SVG('svg',{viewBox:'0 0 '+s.size.join(' '),xmlns:'http://www.w3.org/2000/svg',style:`position:absolute;left:0;top:0;width:${s.size[0]}px;height:${s.size[1]}px;z-index:99999;pointer-events:none`});paint(svg,s.marks);
+  let html;if(s.frozen)html=s.frozen.replace(/<\/body>/i,()=>svg.outerHTML+'</body>');
+  else{let src=s.image;if(!src.startsWith('data:')){const b=await(await fetch(absolute(src))).blob();src=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)})}html=`<!doctype html><body style="margin:0;position:relative"><img src="${src}" style="display:block">${svg.outerHTML}</body>`}
+  return{question:s.question,option:s.option,of:s.of,size:s.size,html,marks:s.marks.map((m,i)=>({n:i+1,means:MEANS[m.means],text:m.text,on:m.under,tool:m.tool,at:m.points[0],to:m.points.at(-1)}))}}));
+ const r=await fetch('/answer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({board:board.title,choices:a.choices,words:a.words,sheets})}).catch(()=>null);
+ if(!r||!r.ok){alert('It could not be sent: the board is no longer running. Your answers are kept in this browser. Ask omp to open the board again.');return}
+ document.body.replaceChildren(E('div',{class:'sent',style:'grid-column:1/3'},E('h2',{},'Sent'),E('p',{},'omp has your choices and drawings and goes on from here. You can close this tab, or change something and send again.'),B('Back to the board',draw)));
+}
+fetch('board.json').then(r=>r.json()).then(b=>{board=b;document.title=b.title;key='board:'+(b.id||b.title);try{a={...a,...JSON.parse(localStorage.getItem(key)||'{}')}}catch{/* start fresh */}draw();addEventListener('resize',()=>{if(!document.getElementById('stage'))fitShots()})});
+</script></body></html>

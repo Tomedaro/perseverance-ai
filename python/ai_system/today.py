@@ -550,6 +550,8 @@ class Window:
 class Desktop(Protocol):
     """What Start may do on the desktop; implementations raise RuntimeError on failure."""
 
+    def active_workspace(self) -> str: ...
+
     def enter_empty_workspace(self) -> str: ...
 
     def go_to(self, workspace: str) -> None: ...
@@ -559,6 +561,8 @@ class Desktop(Protocol):
     def handler_for(self, scheme: str) -> str | None: ...
 
     def windows(self, app_id: str) -> list[Window]: ...  # the most recently used first
+
+    def classes_on(self, workspace: str) -> list[str]: ...
 
     def single_window(self, app_id: str) -> bool: ...  # the application says it has one main window
 

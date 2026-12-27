@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The check between edits, and the one before a commit (change 0025).
-#   quick.sh [SECTION…]   tests that use a changed Python file, and these sections of the panel check
+#   quick.sh [SECTION…]   tests that use a changed file, and these sections of the panel check;
+#                         without a section, all of them if the panel changed
 #   quick.sh --all        the whole gate and the whole panel check
 # Pictures land in /tmp/perseverance-panel.
 set -uo pipefail
@@ -14,9 +15,11 @@ if [[ ${1:-} == --all ]]; then
   if wait "$tests"; then tail -1 "$log"; else bad=1; grep -E -A 25 '^FAIL|^Traceback|\[fail\]' "$log" | head -60; fi
 else
   nix develop -c python3 dev/run_tests.py --changed >"$log" 2>&1 & tests=$!
+  [[ -z $(git status --porcelain -uall -- quickshell tests/panel dev/panel-check.sh) ]] || (( $# )) || set -- states walk listen catch plan close goals resume coach
   if (( $# )); then bash dev/panel-check.sh "$out" "$@" 2>&1 | grep -v 'is dirty' || bad=1; fi
   wait "$tests" || bad=1
   grep -v 'is dirty' "$log"
 fi
-echo "$( ((bad)) && echo FAILED || echo "all good" ) in $((SECONDS - began))s"
+if ((bad)); then said=FAILED; elif grep -q '^NOTHING CHECKS' "$log"; then said="passed, but see NOTHING CHECKS above"; else said="all good"; fi
+echo "$said in $((SECONDS - began))s"
 exit "$bad"
