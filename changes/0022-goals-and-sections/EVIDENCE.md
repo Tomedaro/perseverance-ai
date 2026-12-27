@@ -12,7 +12,11 @@
 
 The copy was deleted; the note itself was not touched.
 
+## The user's note, 2026-12-27
+
+After seeing the text, the user answered "Replace and install." The note was replaced with the prepared version. The old one was first checked to be unchanged, then backed up in the private state folder. The engine now reads the three goals from the real vault.
+
 ## Not yet observed
 
-- The user trying it in the preview, and approving the new note.
+- The installed panel with the new note, and a goal lighting up through a project chosen this way.
 - The planner writing a note with the second `#` heading.

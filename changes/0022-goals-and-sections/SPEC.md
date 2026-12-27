@@ -1,6 +1,6 @@
 # Change 0022 — Goals, and what is not one
 
-Status: approved by the user on 2026-12-27 ("Both"). Not yet accepted live; see [evidence](EVIDENCE.md).
+Status: approved by the user on 2026-12-27 ("Both"), who asked for the install the same day; see [evidence](EVIDENCE.md).
 
 ## Why
 
