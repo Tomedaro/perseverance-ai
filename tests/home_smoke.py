@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from ai_system import home, resume, today
-from ai_system.declared_intent_cli import build_tasknotes_situation
+from ai_system.current_situation import build_tasknotes_situation
 from same_vault import reuse_reads
 from tasknotes_reader_smoke import NOW, digest, empty_vault, use_contract
 from today_smoke import APPS, ASKED, FRENCH, PRACTICE, FakeDesktop, Launcher, note

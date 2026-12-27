@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-27, by the user, with [change 0021](../../changes/0021-evening-close/SPEC.md).
+Accepted, 2026-12-27, by the user, with change 0021.
 
 ## Context
 

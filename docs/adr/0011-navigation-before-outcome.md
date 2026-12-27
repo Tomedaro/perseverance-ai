@@ -6,9 +6,9 @@ Accepted, 2026-12-14, by the user.
 
 ## Context
 
-Planning v0 ([ADR 0010](0010-planning-assistance-before-outcome.md)) produced four sessions on 2026-11-29 and none afterwards. Between 2026-12-05 and 2026-12-14, the fixed-time reminders ([change 0008](../../changes/0008-planning-reminders/SPEC.md)) were dismissed 8 times and opened twice, with no resulting conversation, and 8 reminder runs failed before showing anything ([change 0009](../../changes/0009-pinned-launcher/SPEC.md) fixes that launcher). The user reported organisation and interaction cost as the main problem.
+Planning v0 ([ADR 0010](0010-planning-assistance-before-outcome.md)) produced four sessions on 2026-11-29 and none afterwards. Between 2026-12-05 and 2026-12-14, the fixed-time reminders (change 0008) were dismissed 8 times and opened twice, with no resulting conversation, and 8 reminder runs failed before showing anything (change 0009 fixes that launcher). The user reported organisation and interaction cost as the main problem.
 
-The [12 December design package](../design/2026-12-12/Perseverance-Engineering.md) recommends a summoned, local window that shows what is planned and opens the place to do it, built in small units (§9.1–9.11). Its first unit is navigation, which the foundation roadmap would otherwise defer to Phase 4 (resource preparation) behind Phase 3 (Outcome).
+The 12 December design package recommends a summoned, local window that shows what is planned and opens the place to do it, built in small units (§9.1–9.11). Its first unit is navigation, which the foundation roadmap would otherwise defer to Phase 4 (resource preparation) behind Phase 3 (Outcome).
 
 ## Decision
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-27, by the user, with [change 0024](../../changes/0024-coach-card/SPEC.md).
+Accepted, 2026-12-27, by the user, with change 0024.
 
 ## Context
 

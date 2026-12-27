@@ -1,39 +1,59 @@
-# AGENTS.md
+# Perseverance
 
-Perseverance AI is a local-first assistive execution system: help turn user-chosen intentions into real action with minimum intervention burden.
+A home panel on the user's laptop, with a small phone part: catch a thought, plan the day, start the right things, come back to them, close the day. Python engines print JSON, a Quickshell panel shows it, and TaskNotes in the user's Obsidian vault holds the tasks. `~/NixOS` installs the packages of `flake.nix`.
 
-## Read first
+## Commands
 
-1. [Product charter](docs/foundation/00_PRODUCT_CHARTER.md)
-2. [Target architecture](docs/foundation/02_TARGET_ARCHITECTURE.md)
-3. [Current state](CURRENT_STATE.md) and [roadmap](ROADMAP.md)
-4. [Foundation adoption ADR](docs/adr/0009-standalone-foundation.md)
-5. The approved `changes/<id>/SPEC.md` and relevant source/tests
+|Purpose|Command|
+|---|---|
+|Between edits|`bash dev/quick.sh [SECTION…]`: tests that use a changed file, and these sections of the panel check (all, if the panel changed and none is named)|
+|Before a commit|`bash dev/quick.sh --all`: every test, the document links and the whole panel check, in about a minute|
+|One test file|`nix develop -c python3 dev/run_tests.py tests/day_smoke.py`|
+|Try the panel|`bash dev/preview.sh`: beside the installed one, on the user's real plan. Its actions are real|
+|Ask the user|`python3 dev/board.py FOLDER`|
 
-## Ownership and authority
+`NOTHING CHECKS` in the output names a changed file without a test. Pictures and logs of the panel check are in `/tmp/perseverance-panel`; look at them after a visible change.
 
-- This standalone repository owns product development; NixOS is a future pinned deployment consumer.
-- Task/planning state: TaskNotes/mdbase; ambient activity: ActivityWatch; explicit phone interaction: Tasker; transport: Syncthing.
-- Perseverance owns short-timescale session state and deterministic reconciliation, lifecycle, persistence, and capability enforcement.
-- Models propose; they do not own goals, state transitions, or mutation authority.
-- Foundation decisions supersede conflicting inherited design/workflow instructions. See ADR 0009 for historical-document status.
+## Where things are
 
-## Invariants
+|Feature|Page|Engine (`python/ai_system/`)|Panel section|
+|---|---|---|---|
+|Home, goals, loose ends|[home](docs/features/home.md)|`home.py`, `today.py`|`states walk goals`|
+|Plan the day, close the day|[day](docs/features/day.md)|`day.py`|`plan close`|
+|START, what it opens, coming back, the Coach card|[start](docs/features/start.md)|`today.py`, `desktop.py`, `resume.py`, `stuck.py`|`resume coach`|
+|Thoughts and answers|[catch](docs/features/catch.md)|`catch.py`, `phone-catch/`|`catch`|
+|Recordings|[listen](docs/features/listen.md)|`listen.py`|`listen`|
+|Goals conversation, reminders|[planner](docs/features/planner.md)|`planning.py`, `planning_cli.py`, `reminders.py`|none|
 
-- Observation is not interpretation; due/date-only scheduling is not current-now intent.
-- Preserve uncertainty and ambiguity; mismatch does not grant permission to interrupt.
-- Aligned work defaults to silence; explicit Stuck is a request for help.
-- A Start click is not a successful outcome.
-- No silent task/goal/schedule mutation or automatic raw-telemetry disclosure to models.
-- Outcome evidence and a deterministic real-use trial precede model shadow mode and conditional visible assistance.
+All of them read tasks through `tasknotes_reader.py`, which runs `integrations/tasknotes/read.ts` without network or write access. The panel is `quickshell/home/`.
 
-## Work discipline
+## Rules
 
-- Orient read-only, then work only within one approved change spec.
-- Preserve unexpected user changes. Keep diffs behavior-sized; no drive-by frameworks or refactors.
-- Verify the actual changed surface with scoped checks and record exact results/limitations in `changes/<id>/EVIDENCE.md`.
-- Run `nix develop -c bash dev/check.sh` for the complete isolated offline gate; see [development](DEVELOPMENT.md) for targeted tiers and namespace/tool requirements. Never weaken coverage or silently bypass isolation.
-- Use the selective commit tool when available; never include unrelated work.
-- Stop after the approved unit. Do not start the next roadmap phase automatically.
+- **The user's notes change only on the press that says so:** KEEP THIS DAY, CLOSE THE DAY, ADD TO PLAN, or accepting a goals note. Only the named fields change, every other byte stays, a note that changed meanwhile is left alone, and it can be undone.
+- **A model only proposes.** Code checks what comes back and shows it; nothing is written because a model said so.
+- **What goes to a model** is listed on each feature's page. A new kind of data, a new permission or a new moment to call one needs the user's yes and a page in `docs/adr/`.
+- **Nothing starts by itself** except the two reminders at fixed times and the answers to caught thoughts. No other model, account or paid service is used when one fails.
+- **A start is a press, not work done.** Goals light up only from tasks marked done. No streaks, scores or blame.
+- **Two tasks at the same time stay a question.** Code never picks one.
+- QML decides nothing about tasks. It shows what the engine sent and calls it back.
+- The vault, `~/.local/state/perseverance-ai` and the recordings are private: never in a test, a commit or a log. `chatgpt-bundles/` is ignored by Git and may hold them.
 
-If reality contradicts the spec, report the mismatch; do not repair a different phase opportunistically.
+## Working here
+
+- **New views and bigger ideas go to the user first,** as three versions on a board that differ in idea, not in shade, and that work rather than show. The shape of `board.json` is at the top of `dev/board.html`. Small changes are just made; he sees them in the preview.
+- **`shell.qml` is being taken apart:** when a view changes, move it to its own file first, as a commit of its own.
+- **One page for each feature, always true.** Change it in the same commit. Small fixes need no document.
+- In the panel check, never add a fixed pause for something the panel does, nor a pixel position for a button: use `settled`, `keys` and `click LABEL`.
+- "Change 0021" in a comment means a record in Git: `git show full-system-2026-12:changes/0021-evening-close/SPEC.md`. That tag also holds the earlier system (session coach, recovery, bridges, task-initiation kernel).
+
+## Ask first
+
+Pushing, anything in `~/NixOS` beyond the pinned version, and any write to the real vault or the phone.
+
+## Read when
+
+|Task|Read|
+|---|---|
+|Judging whether an idea fits|[charter](docs/charter.md)|
+|Asking for a new permission|[decisions](docs/adr)|
+|Changing the phone part|[phone-catch](phone-catch/README.md)|

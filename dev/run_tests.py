@@ -18,9 +18,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# Slowest first, so that none of them starts last. The bridge test measures time and needs a calm machine.
+# Slowest first, so that none of them starts last.
 FIRST = ["tests/home_smoke.py", "tests/day_smoke.py", "tests/tasknotes_reader_smoke.py", "tests/planning_smoke.py"]
-ALONE = ["tests/task_initiation_bridge_smoke.py"]
 # What a test uses without importing it: it starts a program, or runs a script of another language.
 STARTS = {
     "tests/listen_smoke.py": ["python/ai_system/listen.py"],
@@ -91,8 +90,7 @@ def main() -> int:
         print("No test uses what changed.")
         return 0
     began, failed = time.monotonic(), []
-    alone = [t for t in tests if t in ALONE]
-    rest = sorted((t for t in tests if t not in ALONE), key=lambda t: FIRST.index(t) if t in FIRST else len(FIRST))
+    tests.sort(key=lambda t: FIRST.index(t) if t in FIRST else len(FIRST))
 
     def report(result: tuple[str, float, subprocess.CompletedProcess]) -> None:
         test, seconds, done = result
@@ -101,10 +99,8 @@ def main() -> int:
             failed.append(test)
             print(done.stdout, flush=True)
 
-    for test in alone:
-        report(run(test))
     with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
-        for result in pool.map(run, rest):
+        for result in pool.map(run, tests):
             report(result)
     print(f"{len(tests) - len(failed)} of {len(tests)} test files passed in {time.monotonic() - began:.0f}s")
     return 1 if failed else 0

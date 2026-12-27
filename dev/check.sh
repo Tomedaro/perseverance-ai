@@ -36,11 +36,12 @@ exec bwrap \
     set -euo pipefail
     mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
     chmod 700 "$XDG_RUNTIME_DIR"
-    # Beside each other: the first is mostly waiting for the reader, the second mostly computing. The full
-    # task-initiation suite includes the fast one.
-    bash dev/run-task-initiation-tests.sh --full >"$TMPDIR/full.log" 2>&1 & full=$!
-    bash dev/run-smoke.sh || { wait "$full" || cat "$TMPDIR/full.log"; exit 1; }
-    wait "$full" || { cat "$TMPDIR/full.log"; exit 1; }
-    tail -4 "$TMPDIR/full.log"
+    python3 dev/run_tests.py tests/*_smoke.py
+    git diff --check
+    bash dev/check-links.sh
+    # Scripts are often run without being read first, so new ones may not hold these.
+    if git diff HEAD -- . ":!dev/check.sh" | grep -nE "^\+.*(rm -rf|(curl|wget) .*\| *(ba)?sh|chmod -R 777|sudo |mkfs)"; then
+      echo "[fail] a new line holds a dangerous command"; exit 1
+    fi
     echo "Standalone offline verification: PASS"
   '

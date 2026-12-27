@@ -1,6 +1,6 @@
 # Catch on the phone
 
-A Tasker project with two screens. One saves a thought to `Perseverance/Catch/` in the synced vault, also offline. The other lists thoughts with the answers the laptop wrote, and asks the laptop to turn a plan into a task. See changes [0018](../changes/0018-catch/SPEC.md) and [0019](../changes/0019-catch-plans/SPEC.md).
+A Tasker project with two screens. One saves a thought to `Perseverance/Catch/` in the synced vault, also offline. The other lists thoughts with the answers the laptop wrote, and asks the laptop to turn a plan into a task. What it does and may do: [catch](../docs/features/catch.md).
 
 ## Install
 

@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ai_system import today
-from ai_system.declared_intent_cli import build_tasknotes_situation
+from ai_system.current_situation import build_tasknotes_situation
 from ai_system.tasknotes_reader import read_tasknotes_snapshot
 from ai_system.today import DesktopApp, Kit, Session, Step, Target
 from tasknotes_reader_smoke import NOW, digest, empty_vault, task

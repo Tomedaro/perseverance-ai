@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-26, by the user, with [change 0020](../../changes/0020-plan-view/SPEC.md).
+Accepted, 2026-12-26, by the user, with change 0020.
 
 ## Context
 

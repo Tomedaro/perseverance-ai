@@ -2,11 +2,11 @@
 
 ## Status
 
-Accepted, 2026-12-27, by the user, with [change 0023](../../changes/0023-resume/SPEC.md).
+Accepted, 2026-12-27, by the user, with change 0023.
 
 ## Context
 
-[ADR 0012](0012-start-kits.md) kept return points behind the Outcome gate. The foundation calls them a resume capsule ([architecture, section 10](../foundation/02_TARGET_ARCHITECTURE.md)), meant to make coming back cheaper, and asks for a deterministic first version. The user's product decisions of 2026-12-26 ask for the same scene, and he approved its screens the next day.
+[ADR 0012](0012-start-kits.md) kept return points behind the Outcome gate. The foundation calls them a resume capsule (architecture, section 10), meant to make coming back cheaper, and asks for a deterministic first version. The user's product decisions of 2026-12-26 ask for the same scene, and he approved its screens the next day.
 
 Start existed only for tasks whose project had a Start kit. The user has none, so every task could only be opened as a note in Obsidian, which most of his tasks do not need.
 

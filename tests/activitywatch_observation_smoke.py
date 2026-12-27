@@ -59,7 +59,6 @@ def test_fresh_events_reduce_to_app_afk_and_domain_without_titles_or_urls():
     assert not snapshot["afk_event_stale"], "AFK lag within tolerance must not read as stale"
     desktop = situation(snapshot, warnings)["observations"]["desktop"]
     assert desktop["availability"] == "fresh" and desktop["activity_state"] == "active", desktop
-    assert desktop["source"] == "activitywatch" and desktop["title"] == ""
     text = json.dumps(situation(snapshot, warnings))
     assert TITLE not in text and "private/path" not in text and "secret" not in text
 

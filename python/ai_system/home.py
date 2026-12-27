@@ -20,7 +20,7 @@ from typing import Any, Callable, Mapping
 from zoneinfo import ZoneInfo
 
 from . import resume, today
-from .declared_intent_cli import build_tasknotes_situation
+from .current_situation import build_tasknotes_situation
 from .io_utils import atomic_write_json
 from .planning import GOALS_NOTE, MAX_GOALS_BYTES, local_zone_name, read_goals_note
 from .reminders import marked_days

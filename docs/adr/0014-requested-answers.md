@@ -2,13 +2,13 @@
 
 ## Status
 
-Accepted, 2026-12-26, by the user, with [change 0018](../../changes/0018-catch/SPEC.md).
+Accepted, 2026-12-26, by the user, with change 0018.
 
 ## Context
 
 The user finds it hard to capture thoughts and questions, and wants to see something useful about them soon after, on the phone and the laptop. Two earlier decisions stood in the way:
 
-- A8 (foundation 09) and [ADR 0009](0009-standalone-foundation.md) keep model output away from the user until outcomes can be tracked.
+- A8 (foundation 09) and ADR 0009 keep model output away from the user until outcomes can be tracked.
 - ADR 0013 requires a separate decision before Perseverance writes to the vault.
 
 ## Decision

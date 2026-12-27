@@ -12,7 +12,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ai_system.declared_intent_cli import build_tasknotes_situation
+from ai_system.current_situation import build_tasknotes_situation
 from ai_system.tasknotes_reader import TaskNotesReadPolicy, read_tasknotes_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -233,23 +233,6 @@ def test_output_and_timeout_limits_do_not_escape_partial_results():
         result = read(vault, policy=TaskNotesReadPolicy(timeout_seconds=0.000001))
         assert result["complete"] is False
         assert "tasknotes_reader_timeout" in result["warnings"]
-
-
-def test_summary_cli_has_no_task_labels_and_exit_code_tracks_source_availability():
-    with tempfile.TemporaryDirectory() as temp:
-        vault = empty_vault(Path(temp) / "vault")
-        task(vault, "private-label-do-not-print")
-        argv = [sys.executable, "-m", "ai_system.declared_intent_cli", "--vault", str(vault),
-                "--timezone", "UTC", "--as-of", str(NOW), "--summary"]
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=30)
-        assert result.returncode == 0, result.stderr
-        output = json.loads(result.stdout)
-        assert output["resolution_status"] == "resolved", output
-        assert "private-label-do-not-print" not in result.stdout
-        argv[argv.index(str(vault))] = str(Path(temp) / "missing")
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=30)
-        assert result.returncode == 2
-        assert json.loads(result.stdout)["planning_source"]["complete"] is False
 
 
 def test_real_native_linked_and_unlinked_timeblocks_reach_intent():

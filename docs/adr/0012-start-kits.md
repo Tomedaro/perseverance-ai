@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-14, by the user, with decision A1 (move already-open kit apps to the task workspace). [ADR 0018](0018-coach-card.md) replaces A1 for applications with several windows, and adds a way to make kits. Implemented in [change 0013](../../changes/0013-start-kits/EVIDENCE.md).
+Accepted, 2026-12-14, by the user, with decision A1 (move already-open kit apps to the task workspace). [ADR 0018](0018-coach-card.md) replaces A1 for applications with several windows, and adds a way to make kits. Implemented in change 0013.
 
 ## Context
 
@@ -16,7 +16,7 @@ For French, that is:
 - a reminder to use dictation (Super+C);
 - a fresh workspace, so the material is not mixed with other work.
 
-The [design package](../design/2026-12-12/Perseverance-Engineering.md) treats opening several resources together as conditional backlog ("Exact pair"), and workspace arrangement as deferred (Direction C). Both wait for evidence of repeated need. That need is now stated by the user directly. The design's two named risks still apply:
+The design package treats opening several resources together as conditional backlog ("Exact pair"), and workspace arrangement as deferred (Direction C). Both wait for evidence of repeated need. That need is now stated by the user directly. The design's two named risks still apply:
 - setup can cost more than it saves;
 - a fast route to a writing or chat tool can become an efficient way to avoid speaking.
 

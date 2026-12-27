@@ -20,7 +20,7 @@ from typing import Any, Callable, Mapping
 from zoneinfo import ZoneInfo
 
 from .activitywatch_observation import ActivityWatchPolicy
-from .declared_intent_cli import build_tasknotes_situation
+from .current_situation import build_tasknotes_situation
 from .planning import (
     CLAUDE_MODELS,
     GOALS_NOTE,

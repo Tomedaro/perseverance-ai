@@ -1,0 +1,18 @@
+# Home
+
+What the panel shows on Super+I. Reading only, except LET GO, which is remembered on the laptop and not in the vault.
+
+- **Now** holds what is planned with a time around now, else the next thing today. With two tasks at once it asks.
+- **Loose ends** are unfinished tasks from earlier days and tasks without a day. LET GO hides one until its note changes.
+- **Skipped in TaskNotes** means gone from today, for one occurrence or the whole task.
+- Up to 5000 task notes are read, finished ones included. Above that the panel says so instead of showing half a plan.
+
+## Goals
+
+- In `Perseverance/Goals.md`, every `##` heading is a goal until a second `#` heading; what follows is background. `- [ ]` lines under a goal are its milestones, written only by the user.
+- A goal's projects are the user's choice; until then, the project with its name. The choice is kept by heading, so a renamed goal is a new one.
+- A goal glows from completions in TaskNotes: today, yesterday, then fading over about a week. Decided in [ADR 0013](../adr/0013-quickshell-home.md).
+
+## Local state
+
+`~/.local/state/perseverance-ai/home/`: `let-go.json`, `goal-links.json` (heading → projects, `null` = not a goal), `resume.json` ([start](start.md)).
