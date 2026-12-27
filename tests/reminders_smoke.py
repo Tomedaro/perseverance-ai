@@ -53,6 +53,16 @@ def test_evening_due_from_18_unless_already_checked_in_this_evening():
         assert not is_due("evening", at(20), logs)
 
 
+def test_a_closed_day_needs_no_evening_reminder():
+    with tempfile.TemporaryDirectory() as tmp:
+        logs, days = Path(tmp) / "planning", Path(tmp) / "day/days.json"
+        logs.mkdir()
+        days.parent.mkdir()
+        for closed, evening in ((["2026-12-02"], False), (["2026-12-01"], True)):
+            days.write_text(json.dumps({"closed": closed}), encoding="utf-8")
+            assert is_due("morning", at(9), logs) and is_due("evening", at(19), logs) == evening, closed
+
+
 def test_a_kept_day_needs_no_reminder():
     with tempfile.TemporaryDirectory() as tmp:
         logs, days = Path(tmp) / "planning", Path(tmp) / "day/days.json"

@@ -4,7 +4,7 @@ import QtQuick
 // flag at its time. The picture is drawn once a minute as a small image and enlarged without smoothing.
 Item {
     id: scape
-    property int now: 420            // minutes since midnight
+    property int now: 420            // minutes since midnight; 1440 = the day is over
     property bool ahead: false       // a day that has not begun: dawn, and no clock
     property var flags: []           // {at, dur, n, mine, past, picked}; at in minutes
     property bool editable: false
@@ -73,7 +73,7 @@ Item {
         model: [8, 10, 12, 14, 16, 18, 20, 22]
         Tick { required property int modelData; visible: scape.ahead || Math.abs(modelData * 60 - scape.now) > 55; x: scape.place(modelData * 60) - width / 2; y: picture.height + 14; text: String(modelData).padStart(2, "0") }
     }
-    Tick { visible: !scape.ahead; color: "#ffb000"; x: Math.max(0, Math.min(scape.width - width, scape.place(scape.now) - width / 2)); y: picture.height + 14; text: String(Math.floor(scape.now / 60)).padStart(2, "0") + ":" + String(scape.now % 60).padStart(2, "0") }
+    Tick { visible: !scape.ahead && scape.now < 1440; color: "#ffb000"; x: Math.max(0, Math.min(scape.width - width, scape.place(scape.now) - width / 2)); y: picture.height + 14; text: String(Math.floor(scape.now / 60)).padStart(2, "0") + ":" + String(scape.now % 60).padStart(2, "0") }
     Repeater {
         model: scape.flags
         Item {

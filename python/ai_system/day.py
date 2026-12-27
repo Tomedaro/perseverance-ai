@@ -1,12 +1,15 @@
-"""Plan the day inside the home panel (change 0020, ADR 0015).
+"""Plan and close the day inside the home panel (changes 0020 and 0021, ADR 0015 and 0016).
 
     view     what is already in the day, the loose ends, and goals that need a project
     draft    up to three suggestions from ChatGPT; nothing is saved
-    keep     the only command that writes tasks: their day, time and length, or a new task
-    undo     puts back what the last `keep` changed
+    keep     writes the planned day: the day, time and length of tasks, or a new task
+    evening  what today held, to close it
+    close    writes what the user chose for each task: done, tomorrow or let go
+    undo     puts back what the last `keep` or `close` changed
     link     remembers which project a goal belongs to
 
-`draft` and `keep` read JSON on standard input. Every command prints one JSON line.
+Only `keep`, `close` and `undo` change tasks. `draft`, `keep` and `close` read JSON on standard input. Every command
+prints one JSON line.
 """
 from __future__ import annotations
 
@@ -38,7 +41,8 @@ DAILY_CALLS = 40
 MODEL = catch.MODEL
 UNKNOWN_LENGTH = 30  # what an item without a length takes up when looking for free time
 MAX_NOTE = 1024 * 1024
-FIELDS = {"scheduled": "scheduled", "timeEstimate": "timeEstimate", "dateModified": "dateModified"}
+FIELDS = {"scheduled": "scheduled", "timeEstimate": "timeEstimate", "dateModified": "dateModified", "status": "status",
+          "completedDate": "completedDate"}
 
 INSTRUCTIONS = """\
 You are the Council: a small circle of scientists and engineers who want one person to become capable and to live \
@@ -104,7 +108,7 @@ def _length(value: Any) -> int | None:
 # --- Private state ---------------------------------------------------------------
 
 class State:
-    """Local to the laptop: calls today, the days that were kept, and what `undo` needs."""
+    """Local to the laptop: calls today, the days that were kept or closed, and what `undo` needs."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
@@ -124,11 +128,13 @@ class State:
             path.touch(mode=0o600)
         atomic_write_json(path, value)
 
-    def kept(self) -> list[str]:
-        return [d for d in self._read("days.json").get("kept", []) if isinstance(d, str)]
+    def days(self, what: str) -> list[str]:
+        """The days that were "kept" or "closed"."""
+        return [d for d in self._read("days.json").get(what, []) if isinstance(d, str)]
 
-    def set_kept(self, days: list[str]) -> None:
-        self._write("days.json", {**self._read("days.json"), "kept": days})
+    def mark(self, what: str, day: str, on: bool = True) -> None:
+        days = [d for d in self.days(what) if d != day] + [day] * on
+        self._write("days.json", {**self._read("days.json"), what: days[-400:]})
 
     def count_call(self) -> None:
         value, day = self._read("days.json"), date.today().isoformat()
@@ -150,9 +156,9 @@ def _revision(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def view(vault: Path, *, now: datetime, day: date, state: State, home_dir: Path) -> dict[str, Any]:
-    zone = now.tzinfo
-    snapshot = read_tasknotes_snapshot(vault, as_of_epoch=int(now.timestamp()), timezone_name=str(zone))
+def _read(vault: Path, now: datetime) -> tuple[dict[str, Any], list[dict[str, Any]], Any]:
+    """The snapshot, its tasks, and a function that makes a row for the panel."""
+    snapshot = read_tasknotes_snapshot(vault, as_of_epoch=int(now.timestamp()), timezone_name=str(now.tzinfo))
     if not snapshot["complete"]:
         raise DayError(home.INCOMPLETE_MESSAGE)
     tasks = [t for t in snapshot["tasks"] if isinstance(t.get("path"), str)]
@@ -163,15 +169,28 @@ def view(vault: Path, *, now: datetime, day: date, state: State, home_dir: Path)
         note = today.resolve_note(vault, id.partition(":")[2])
         fixed = task is None or note is None or bool(task.get("recurrence"))
         return {"id": id, "rev": "" if fixed else _revision(note), "fixed": fixed, "dur": home._estimate(task),
-                "dated": bool(task and task.get("scheduled")), **more}
+                "dated": bool(task and task.get("scheduled")), "projects": home._projects(task) if task else [],
+                "due": str(task.get("due") or "")[:10] if task else "", **more}
+    return snapshot, tasks, row
 
-    items = [row(r["id"], title=r["title"], project=r["project"], at="" if r["time"] == "—" else r["time"],
-                 dur=r["estimate"])
-             for r in home._today_rows(tasks, snapshot, zone, day, set(), set()) if r["status"] != "done"]
-    # Unfinished things from before this day; for tomorrow that includes today's.
-    loose = [row(r["id"], title=r["title"], project=r["project"], since=r["carried_from"] or "",
-                 due=str(by_row[r["id"]].get("due") or "")[:10])
-             for r, _ in home._loose_rows(tasks, zone, day, home.load_let_go(home_dir))]
+
+def _items(tasks: list[dict[str, Any]], snapshot: dict[str, Any], row: Any, zone: ZoneInfo, day: date) -> list[dict[str, Any]]:
+    return [row(r["id"], title=r["title"], project=r["project"], at="" if r["time"] == "—" else r["time"],
+                dur=r["estimate"], done=r["status"] == "done")
+            for r in home._today_rows(tasks, snapshot, zone, day, set(), set())]
+
+
+def _loose(tasks: list[dict[str, Any]], row: Any, zone: ZoneInfo, day: date, home_dir: Path) -> list[dict[str, Any]]:
+    """Unfinished things from before this day, and those without a day."""
+    rows = [row(r["id"], title=r["title"], project=r["project"], since=r["carried_from"] or "")
+            for r, _ in home._loose_rows(tasks, zone, day, home.load_let_go(home_dir))]
+    return [r for r in rows if not r["fixed"]][:MAX_LOOSE]
+
+
+def view(vault: Path, *, now: datetime, day: date, state: State, home_dir: Path) -> dict[str, Any]:
+    zone = now.tzinfo
+    snapshot, tasks, row = _read(vault, now)
+    items = [i for i in _items(tasks, snapshot, row, zone, day) if not i["done"]]
     caught = [{"id": "caught:" + r["id"], "title": r["plan"]["title"], "at": r["plan"]["time"], "wanted": r["plan"]["day"]}
               for r in catch.view(catch.Store(vault), catch.State(state.folder.parent))["rows"]
               if r["state"] == "plan" and not r["clash"] and r["plan"]["day"] in ("", day.isoformat())]
@@ -185,8 +204,8 @@ def view(vault: Path, *, now: datetime, day: date, state: State, home_dir: Path)
                       "days": (now.date() - last).days if last else None,
                       "ask": goal.name not in links and goal.name.casefold() not in known})
     return {"version": 1, "ok": True, "day": day.isoformat(), "tomorrow": day > now.date(),
-            "now": now.hour * 60 + now.minute, "kept": day.isoformat() in state.kept(),
-            "items": items, "loose": [r for r in loose if not r["fixed"]][:MAX_LOOSE], "caught": caught,
+            "now": now.hour * 60 + now.minute, "kept": day.isoformat() in state.days("kept"),
+            "items": items, "loose": _loose(tasks, row, zone, day, home_dir), "caught": caught,
             "goals": goals, "projects": projects}
 
 
@@ -290,19 +309,36 @@ def draft(vault: Path, plan: dict[str, Any], model: Any, state: State) -> dict[s
         raise DayError(PROBLEMS.get(error.code, NO_ANSWER)) from error
 
 
-# --- Keeping ---------------------------------------------------------------------
+# --- Changing notes ---------------------------------------------------------------
+
+def _settings(vault: Path) -> dict[str, Any]:
+    try:
+        value = json.loads((vault / ".obsidian/plugins/tasknotes/data.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
 
 def field_names(vault: Path) -> dict[str, str]:
     """The frontmatter names TaskNotes is set to use."""
-    try:
-        mapping = json.loads((vault / ".obsidian/plugins/tasknotes/data.json").read_text(encoding="utf-8")).get("fieldMapping")
-    except (OSError, ValueError, AttributeError):
-        mapping = None
+    mapping = _settings(vault).get("fieldMapping")
     mapping = mapping if isinstance(mapping, dict) else {}
     names = {role: mapping.get(role, name) for role, name in FIELDS.items()}
     if not all(isinstance(n, str) and re.fullmatch(r"[A-Za-z_][\w-]*", n) for n in names.values()):
         raise DayError("TaskNotes uses field names I don’t understand. Nothing was changed.")
     return names
+
+
+def done_status(vault: Path) -> str:
+    """The first status TaskNotes counts as completed."""
+    statuses = _settings(vault).get("customStatuses")
+    if not isinstance(statuses, list):
+        return "done"
+    found = [s["value"] for s in sorted((s for s in statuses if isinstance(s, dict)), key=lambda s: s.get("order") or 0)
+             if s.get("isCompleted") is True and s.get("isSkipped") is not True and isinstance(s.get("value"), str)]
+    if not found or not re.fullmatch(r"[\w -]+", found[0]):
+        raise DayError("TaskNotes has no “completed” status I understand. Nothing was changed.")
+    return found[0]
 
 
 def edit_note(text: str, changes: dict[str, str | None]) -> str:
@@ -367,11 +403,63 @@ def _same_time(text: str, key: str, scheduled: str | None, zone: ZoneInfo) -> bo
     return current == (home._local(scheduled, zone) if scheduled else None)
 
 
+def _has(text: str, key: str) -> bool:
+    return bool(re.search(rf"(?m)^['\"]?{re.escape(key)}['\"]?\s*:", text.partition("\n---")[0]))
+
+
+def _change(vault: Path, item: dict[str, Any], names: dict[str, str], fields: Any, now: datetime,
+            failed: list[str]) -> dict[str, Any] | None:
+    """What to write in one note. `fields` gets its text and returns the new values. A refusal is told in `failed`."""
+    note = today.resolve_note(vault, item["id"].partition(":")[2])
+    try:
+        before = _read_note(note) if note else ""
+        if not note or hashlib.sha256(before.encode("utf-8")).hexdigest() != item.get("rev"):
+            failed.append(f"“{item['title']}” changed in the meantime, so I left it alone.")
+            return None
+        if item.get("dated") and not _has(before, names["scheduled"]):
+            raise ValueError("the day is kept under another name")
+        wanted = fields(before)
+        if not wanted:
+            return None
+        after = edit_note(before, {**wanted, names["dateModified"]: f'"{now.isoformat(timespec="milliseconds")}"'})
+    except ValueError:  # also text that is not UTF-8
+        failed.append(f"“{item['title']}” is written in a way I can’t change safely. Change it in Obsidian.")
+        return None
+    return {"path": note.relative_to(Path(vault).resolve()).as_posix(), "before": before, "after": after,
+            "title": item["title"]}
+
+
+def _write(vault: Path, changes: list[dict[str, Any]], failed: list[str], create: Any = None) -> list[dict[str, Any]]:
+    """Writes the changes and returns those that were made. The journal must be stored first."""
+    made = []
+    for change in changes:
+        path = vault / change["path"]
+        if change["before"] is None:
+            try:
+                create(change["path"])
+            except PlanningUnavailable:
+                failed.append(f"You already have a task called “{change['title']}”.")
+                continue
+        else:
+            try:
+                current = _read_note(path)
+            except (OSError, ValueError):
+                current = None
+            if current != change["before"]:
+                failed.append(f"“{change['title']}” changed in the meantime, so I left it alone.")
+                continue
+            _replace(path, change["after"])
+        made.append(change)
+    return made
+
+
+# --- Keeping ---------------------------------------------------------------------
+
 def keep(vault: Path, plan: dict[str, Any], state: State, *, now: datetime) -> dict[str, Any]:
     day = date.fromisoformat(plan["day"])
     if day < now.date():
         raise DayError("That day is over. Open Plan again.")
-    names, stamp = field_names(vault), now.isoformat(timespec="milliseconds")
+    names = field_names(vault)
     changes: list[dict[str, Any]] = []
     new: dict[str, TaskProposal] = {}
     failed: list[str] = []
@@ -396,53 +484,25 @@ def keep(vault: Path, plan: dict[str, Any], state: State, *, now: datetime) -> d
             new[path] = task
             changes.append({"path": path, "before": None, "after": render_task(task, created=now), "title": rest})
         elif kind == "task":
-            note = today.resolve_note(vault, rest)
-            try:
-                before = _read_note(note) if note else ""
-                if not note or hashlib.sha256(before.encode("utf-8")).hexdigest() != item.get("rev"):
-                    failed.append(f"“{item['title']}” changed in the meantime, so I left it alone.")
-                    continue
-                if item.get("dated") and not re.search(rf"(?m)^['\"]?{re.escape(names['scheduled'])}['\"]?\s*:",
-                                                       before.partition("\n---")[0]):
-                    raise ValueError("the day is kept under another name")
-                fields: dict[str, str | None] = {}
+            def fields(before: str) -> dict[str, str | None]:
+                found: dict[str, str | None] = {}
                 if not _same_time(before, names["scheduled"], scheduled, now.tzinfo):
-                    fields[names["scheduled"]] = f'"{scheduled}"' if scheduled else None
+                    found[names["scheduled"]] = f'"{scheduled}"' if scheduled else None
                 if length and not re.search(rf"(?m)^{re.escape(names['timeEstimate'])}[ \t]*:[ \t]*{length}[ \t]*\r?$",
                                             before.partition("\n---")[0]):
-                    fields[names["timeEstimate"]] = str(length)
-                if not fields:
-                    continue
-                after = edit_note(before, {**fields, names["dateModified"]: f'"{stamp}"'})
-            except ValueError:  # also text that is not UTF-8
-                failed.append(f"“{item['title']}” is written in a way I can’t change safely. Move it in Obsidian.")
-                continue
-            changes.append({"path": note.relative_to(Path(vault).resolve()).as_posix(), "before": before,
-                            "after": after, "title": item["title"]})
+                    found[names["timeEstimate"]] = str(length)
+                return found
+            change = _change(vault, item, names, fields, now, failed)
+            if change:
+                changes.append(change)
         else:
             raise DayError("I don’t know one of these items. Nothing was changed.")
     # The way back is stored before the first note changes, so a crash can be undone too.
-    was_kept = plan["day"] in state.kept()
-    journal = {"day": plan["day"], "was_kept": was_kept, "changes": changes, "caught": []}
+    journal = {"day": plan["day"], "what": "kept", "before": plan["day"] in state.days("kept"), "changes": changes, "caught": []}
     state.set_journal(journal)
-    done = 0
-    for change in changes:
-        path = vault / change["path"]
-        if change["before"] is None:
-            try:
-                create_task(vault, new[change["path"]], created=now)
-            except PlanningUnavailable:
-                failed.append(f"You already have a task called “{change['title']}”.")
-                continue
-        elif _read_note(path) != change["before"]:
-            failed.append(f"“{change['title']}” changed in the meantime, so I left it alone.")
-            continue
-        else:
-            _replace(path, change["after"])
-        done += 1
-    done += _keep_caught(vault, asked, state, journal, failed, names)
-    if not was_kept:
-        state.set_kept([*state.kept(), plan["day"]][-400:])
+    made = _write(vault, changes, failed, lambda path: create_task(vault, new[path], created=now))
+    done = len(made) + _keep_caught(vault, asked, state, journal, failed, names)
+    state.mark("kept", plan["day"])
     return {"ok": True, "changed": done, "failed": failed}
 
 
@@ -471,6 +531,64 @@ def _keep_caught(vault: Path, asked: list[tuple[dict[str, Any], str]], state: St
     return done
 
 
+# --- Closing ---------------------------------------------------------------------
+
+def evening(vault: Path, *, now: datetime, state: State, home_dir: Path) -> dict[str, Any]:
+    day, zone = home.closing_day(now), now.tzinfo
+    snapshot, tasks, row = _read(vault, now)
+    items = _items(tasks, snapshot, row, zone, day)
+    shown = {i["id"] for i in items}
+    # Finished on this day without having been planned for it.
+    items += [row(id, title=str(task["title"]), project=(home._projects(task) or [None])[0], at="", done=True)
+              for task in tasks if (id := home.task_row_id(task)) not in shown and task.get("completed") is True
+              and task.get("archived") is not True and task.get("completedDate") == day.isoformat()]
+    after_midnight = now.date() != day
+    return {"version": 1, "ok": True, "day": day.isoformat(), "next": (day + timedelta(days=1)).isoformat(),
+            "after_midnight": after_midnight, "now": 1440 if after_midnight else now.hour * 60 + now.minute,
+            "closed": day.isoformat() in state.days("closed"), "items": items,
+            "loose": [r for r in _loose(tasks, row, zone, day, home_dir) if r["id"] not in shown]}
+
+
+def close(vault: Path, plan: dict[str, Any], state: State, *, now: datetime, home_dir: Path) -> dict[str, Any]:
+    """Only what the user chose is written; a task without a choice stays as it is."""
+    day = home.closing_day(now)
+    if plan["day"] != day.isoformat():
+        raise DayError("That day is over. Open this again.")
+    names, done, following = field_names(vault), done_status(vault), (day + timedelta(days=1)).isoformat()
+    changes: list[dict[str, Any]] = []
+    failed: list[str] = []
+    for item in plan["items"]:
+        choice, at = item.get("choice"), item.get("at") or ""
+        if not choice:
+            continue
+        if choice not in ("done", "tomorrow", "let go") or item.get("fixed") or not item["id"].startswith("task:") or \
+                (at and _minutes(at) is None):
+            raise DayError("I don’t know one of these items. Nothing was changed.")
+
+        def fields(before: str) -> dict[str, str | None]:
+            if choice == "done":
+                if not _has(before, names["status"]):
+                    raise ValueError("the status is kept under another name")
+                return {names["status"]: f'"{done}"', names["completedDate"]: f'"{day}"'}
+            return {names["scheduled"]: f'"{following}{"T" + at if at else ""}"' if choice == "tomorrow" else None}
+        change = _change(vault, item, names, fields, now, failed)
+        if change:
+            changes.append({**change, "id": item["id"], "choice": choice, "projects": item.get("projects", [])})
+    state.set_journal({"day": plan["day"], "what": "closed", "before": plan["day"] in state.days("closed"),
+                       "changes": changes, "caught": []})
+    made = _write(vault, changes, failed)
+    # Let go lasts until the note changes, so undo needs nothing more than the note itself.
+    home.remember_let_go(home_dir, {c["id"]: now.isoformat(timespec="milliseconds") for c in made if c["choice"] == "let go"})
+    state.mark("closed", plan["day"])
+    finished = {p.casefold() for c in made if c["choice"] == "done" for p in c["projects"]}
+    links = home.load_links(home_dir)
+    return {"ok": True, "changed": len(made), "failed": failed,
+            "lit": [g.name for g in home.parse_goals(read_goals_note(vault)[0] or "")
+                    if finished & home.goal_projects(g.name, links)]}
+
+
+# --- Undo ------------------------------------------------------------------------
+
 def undo(vault: Path, state: State) -> dict[str, Any]:
     journal, failed, gone = state.journal(), [], set()
     if not journal.get("changes") and not journal.get("day"):
@@ -495,8 +613,8 @@ def undo(vault: Path, state: State) -> dict[str, Any]:
             (vault / catch.FOLDER / "plans" / f"{entry['id']}.json").unlink(missing_ok=True)
             for mark in marks.glob(f"{entry['id']}.*.plan.*"):
                 mark.unlink(missing_ok=True)
-    if not journal["was_kept"]:
-        state.set_kept([d for d in state.kept() if d != journal["day"]])
+    if not journal["before"]:
+        state.mark(journal["what"], journal["day"], False)
     state.set_journal({})
     return {"ok": True, "failed": failed}
 
@@ -511,12 +629,12 @@ def _plan_from(stream: Any) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="perseverance-day", description="Plan a day in the home panel (change 0020)")
+    parser = argparse.ArgumentParser(prog="perseverance-day", description="Plan and close a day in the home panel")
     parser.add_argument("--vault", type=Path, default=DEFAULT_VAULT)
     parser.add_argument("--timezone", default=None, help="IANA zone (default: system)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("view").add_argument("--tomorrow", action="store_true")
-    for name in ("draft", "keep", "undo"):
+    for name in ("draft", "keep", "evening", "close", "undo"):
         commands.add_parser(name)
     link = commands.add_parser("link")
     link.add_argument("goal")
@@ -537,6 +655,10 @@ def main(argv: list[str] | None = None) -> int:
             result = draft(vault, _plan_from(sys.stdin), model, state)
         elif args.command == "keep":
             result = keep(vault, _plan_from(sys.stdin), state, now=now)
+        elif args.command == "evening":
+            result = evening(vault, now=now, state=state, home_dir=base)
+        elif args.command == "close":
+            result = close(vault, _plan_from(sys.stdin), state, now=now, home_dir=base)
         elif args.command == "undo":
             result = undo(vault, state)
         else:

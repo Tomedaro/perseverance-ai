@@ -76,10 +76,26 @@ ShellRoot {
     property string kept: ""          // after keeping: what happened, with UNDO
     property bool keptUndo: false
     property double viewReadAt: 0
+    // Close the day (change 0021). Nothing is written before CLOSE THE DAY.
+    property bool closing: false      // the closing view is shown instead of home
+    property var evening: null        // what the day held, as the engine read it; null = not read yet
+    property double eveningReadAt: 0
+    property var closeItems: []       // the day's things; choice: "" (leave as it is), "done", "tomorrow" or "let go"
+    property string closePicked: ""
+    property string closeSay: ""
+    property string closeBusy: ""     // what is running: "reading", "closing"
+    property bool closeFailed: false
+    property bool closeAdding: false
+    property int closeTurn: 0
+    property bool keptNext: false     // offer to plan the next day
     property int minute: 0            // makes the clock move while the panel stays open
     Timer { interval: 60000; repeat: true; running: root.shown; onTriggered: root.minute++ }
     function clockAfter(start, since) { minute; return Math.min(1439, start + Math.floor((Date.now() - since) / 60000)) }
     readonly property int homeNow: viewData ? clockAfter(minutesOf(viewData.clock), viewReadAt) : 420
+    readonly property int closeNow: evening ? (evening.after_midnight ? 1440 : clockAfter(evening.now, eveningReadAt)) : homeNow
+    readonly property var closeLoose: evening ? evening.loose.filter(r => !closeItems.some(i => i.id === r.id)) : []
+    readonly property bool isEvening: dayer !== "" && !!viewData && viewData.state !== "incomplete" && !viewData.closed && (homeNow >= 1080 || homeNow < 240)
+    readonly property var page: planning ? planBody : closing ? closeBody : body
     readonly property int planNow: day ? clockAfter(day.now, dayReadAt) : 420
     readonly property int planTotal: planItems.reduce((n, i) => n + (i.dur || 0), 0)
     readonly property bool planOver: planHave > 0 && planTotal > planHave
@@ -102,7 +118,7 @@ ShellRoot {
     }
     function showPanel(monitor, workspace) {
         screenTarget = screenForFocus(monitor); homeWorkspace = workspace || ""; shown = true; selection = 0; choosePicked = false; problems = null;
-        planning = false; kept = ""; minute++;
+        planning = false; closing = false; kept = ""; minute++;
         if (listener !== "" && !momentsProcess.running) momentsProcess.running = true;
         caughtOpen = ""; deleting = ""; earlierShown = false; readCaught();
         refresh(); Qt.callLater(() => keys.forceActiveFocus());
@@ -117,7 +133,7 @@ ShellRoot {
             else if (end > scroller.contentY + scroller.height) scroller.contentY = Math.min(room, end - scroller.height + 8);
         });
     }
-    onPlanningChanged: scroller.contentY = 0
+    onPageChanged: scroller.contentY = 0
     function refresh() {
         if (reading) { refreshPending = true; return; }
         reading = true; crashed = false;
@@ -176,7 +192,7 @@ ShellRoot {
     function lengthOf(m) { return m < 60 ? m + "m" : Math.floor(m / 60) + "h" + (m % 60 ? " " + String(m % 60).padStart(2, "0") + "m" : "") }
     function callDay(args, input, done) { dayComponent.createObject(root, {command:[dayer].concat(args), input:input ? JSON.stringify(input) : "", done:done, running:true}) }
     function openPlan(tomorrow) {
-        planning = true; caughtOpen = ""; kept = ""; stopListening();
+        planning = true; closing = false; caughtOpen = ""; kept = ""; stopListening();
         // A draft that was left is still there for half an hour.
         if (day && day.tomorrow === tomorrow && day.day === iso(dayAt(tomorrow ? 1 : 0)) && Date.now() - dayReadAt < 1800000) return;
         day = null; planItems = []; planLeftOut = []; planRemoved = []; planAdding = false; planFailed = false; planSay = ""; planBusy = "reading";
@@ -247,13 +263,78 @@ ShellRoot {
             planBusy = "";
             if (!r || !r.ok) { planSay = r && r.error ? r.error : "Couldn't keep this day. Try again."; return }
             day = null; planning = false; selection = 0;
-            kept = [name + " is kept."].concat(r.failed).join(" "); keptUndo = true;
+            kept = [name + " is kept."].concat(r.failed).join(" "); keptUndo = true; keptNext = false;
             refresh(); readCaught();
         });
     }
     function undoDay() {
-        keptUndo = false;
+        keptUndo = false; keptNext = false;
         callDay(["undo"], null, r => { kept = r && r.ok ? ["Everything is back as it was."].concat(r.failed).join(" ") : r && r.error ? r.error : "Couldn't undo that."; day = null; refresh(); readCaught() });
+    }
+    function dayName(s) { return fromIso(s).toLocaleDateString(Qt.locale("en_GB"), "dddd") }
+    function openClose() {
+        if (dayer === "") { askPlanner(); return }
+        closing = true; planning = false; caughtOpen = ""; kept = ""; stopListening();
+        evening = null; closeItems = []; closePicked = ""; closeAdding = false; closeFailed = false; closeSay = ""; closeBusy = "reading";
+        let turn = ++closeTurn;
+        callDay(["evening"], null, r => {
+            if (turn !== closeTurn) return;
+            closeBusy = "";
+            if (!r || !r.ok) { closeFailed = true; closeSay = r && r.error ? r.error : "Couldn't read your tasks."; return }
+            evening = r; eveningReadAt = Date.now(); closeItems = r.items.map(i => Object.assign({}, i, {choice:""}));
+            let open = closeItems.filter(i => !i.done && !i.fixed);
+            closePicked = open.length ? open[0].id : "";
+            closeAdding = open.length === 0 && r.loose.length > 0;
+            closeSay = open.length ? "What you don't mark stays as it is." : closeItems.some(i => i.done) ? "Everything you planned is finished." : "Nothing was planned. Did you finish something anyway?";
+        });
+    }
+    function choose(id, choice) {
+        let item = closeItems.find(i => i.id === id);
+        if (!item || item.done || item.fixed || closeBusy !== "") return;
+        let next = item.choice === choice ? "" : choice;
+        closePicked = id;
+        // Something added from the loose ends goes back there when nothing is chosen for it.
+        closeItems = next === "" && item.added ? closeItems.filter(i => i.id !== id) : closeItems.map(i => i.id === id ? Object.assign({}, i, {choice:next}) : i);
+        closeSay = next === "let go" ? "Let go. It leaves your days and loose ends, and stays in your vault." : "What you don't mark stays as it is.";
+    }
+    // Keys go on to the next thing without a choice, so a day closes with one key each.
+    function chooseNext(choice) {
+        let k = closeItems.findIndex(i => i.id === closePicked);
+        choose(closePicked, choice);
+        let rest = closeItems.slice(k + 1).concat(closeItems.slice(0, Math.max(0, k))).find(i => !i.done && !i.fixed && i.choice === "");
+        let now = closeItems.find(i => i.id === closePicked);
+        if (rest && (!now || now.choice !== "")) closePicked = rest.id;
+    }
+    function addFinished(row) {
+        if (closeBusy !== "") return;
+        closeItems = closeItems.concat([Object.assign({}, row, {at:"", done:false, added:true, choice:"done"})]); closePicked = row.id;
+        closeAdding = closeLoose.length > 0;
+    }
+    function closeDay() {
+        if (!evening || closeBusy !== "") return;
+        closeBusy = "closing";
+        let turn = ++closeTurn, name = dayName(evening.day);
+        callDay(["close"], {day:evening.day, items:closeItems.filter(i => i.choice !== "")}, r => {
+            if (turn !== closeTurn) return;
+            closeBusy = "";
+            if (!r || !r.ok) { closeSay = r && r.error ? r.error : "Couldn't close this day. Try again."; return }
+            closing = false; selection = 0; day = null;
+            kept = [name + " is closed."].concat(r.lit.length ? ["You moved " + r.lit.join(" and ") + " forward."] : [], r.failed).join(" "); keptUndo = true; keptNext = true;
+            refresh(); readCaught();
+        });
+    }
+    function planNext() { openPlan(evening.next !== iso(dayAt(0))) }
+    function closeViewKey(event) {
+        let open = closeItems.filter(i => !i.done && !i.fixed), k = open.findIndex(i => i.id === closePicked), typed = event.text;
+        if (event.key === Qt.Key_Escape) closing = false;
+        else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) { if (open.length) closePicked = open[Math.max(0, Math.min(open.length - 1, k + (event.key === Qt.Key_Down ? 1 : -1)))].id }
+        else if (typed === "d") chooseNext("done");
+        else if (typed === "t") chooseNext("tomorrow");
+        else if (typed === "l") chooseNext("let go");
+        else if (typed === "+") closeAdding = !closeAdding;
+        else if (typed === "k") closeDay();
+        else return;
+        event.accepted = true;
     }
     function linkGoal(goal, project) {
         callDay(project ? ["link", goal, project] : ["link", goal], null, r => {
@@ -387,8 +468,9 @@ ShellRoot {
         // The launcher has already switched to `workspace`, which lives on `monitor`.
         function toggleOn(monitor: string, workspace: string): void { if (root.shown) root.hidePanel(); else root.showPanel(monitor, workspace) }
         function show(): void { root.showPanel() }
-        // The reminders open the Plan view directly.
+        // The reminders open the Plan view and the closing view directly.
         function planOn(monitor: string, workspace: string): void { root.showPanel(monitor, workspace); root.plan() }
+        function closeOn(monitor: string, workspace: string): void { root.showPanel(monitor, workspace); root.openClose() }
         function hide(): void { root.hidePanel() }
     }
     Connections {
@@ -478,7 +560,8 @@ ShellRoot {
         radius: 2; color: filled ? (mouse.containsMouse ? root.p.glow : root.p.hi) : picked ? root.p.line : (mouse.containsMouse ? root.p.selected : "transparent")
         border.color: filled || picked || mouse.containsMouse ? root.p.hi : root.p.control
         Glow { id: labelText; anchors.centerIn: parent; text: key.label; font.family: key.big ? root.crt : root.mono; font.pixelSize: key.big ? 28 : 11; color: key.filled ? root.p.bg : root.p.hi; glowing: !key.filled }
-        MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { key.pressed(); keys.forceActiveFocus() } }
+        // Focus first: pressing may rebuild the row this key is in.
+        MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { keys.forceActiveFocus(); key.pressed() } }
     }
     component PlanCard: Column {
         id: card
@@ -557,6 +640,7 @@ ShellRoot {
             anchors.fill: parent; focus: true
             Keys.onPressed: event => {
                 if (root.planning) { root.planViewKey(event); return }
+                if (root.closing) { root.closeViewKey(event); return }
                 if (root.planKey(event)) { event.accepted = true; return }
                 if (event.key === Qt.Key_Escape) root.hidePanel();
                 else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) { let n = root.entries().length; if (n) { root.selection = Math.max(0, Math.min(n - 1, root.selection + (event.key === Qt.Key_Down ? 1 : -1))); root.choosePicked = true } }
@@ -565,6 +649,7 @@ ShellRoot {
                 else if (event.text === "l") { let s = root.selected(); if (s && s.kind === "loose") root.action("let-go", s.row) }
                 else if (event.text === "u") { if (root.undoRow) root.action("undo-let-go", root.undoRow) }
                 else if (event.text === "p") root.plan();
+                else if (event.text === "e" && root.dayer !== "") root.openClose();
                 else if (event.text === "g") root.action("open-goals", null);
                 else if (event.text === "c" && root.catcher !== "") field.forceActiveFocus();
                 else if ("1230".includes(event.text) && event.text !== "") root.fit = ({"1":5,"2":15,"3":45,"0":0})[event.text];
@@ -576,7 +661,7 @@ ShellRoot {
                 id: panel
                 anchors.centerIn: parent
                 width: Math.min(960, parent.width - 30)
-                height: Math.min((root.planning ? planBody : body).implicitHeight + 76, parent.height - 30)
+                height: Math.min(root.page.implicitHeight + 76, parent.height - 30)
                 Rectangle {
                     id: frame; anchors.fill: parent; anchors.margins: 10; radius: 4; color: root.p.bg; border.color: root.p.line
                     Repeater { model: Math.max(0, Math.floor(frame.height / 3)); Rectangle { required property int index; x: 1; y: index * 3; width: frame.width - 2; height: 1; color: "#000000"; opacity: 0.16 } }
@@ -585,7 +670,7 @@ ShellRoot {
                 Flickable {
                     id: scroller
                     anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom; leftMargin: 44; rightMargin: 44; topMargin: 42; bottomMargin: 34 }
-                    contentHeight: (root.planning ? planBody : body).implicitHeight; clip: true; boundsBehavior: Flickable.StopAtBounds
+                    contentHeight: root.page.implicitHeight; clip: true; boundsBehavior: Flickable.StopAtBounds
                     ColumnLayout {
                         id: planBody; visible: root.planning; width: parent.width; spacing: 10
                         RowLayout {
@@ -662,7 +747,7 @@ ShellRoot {
                                         Glow { Layout.fillWidth: true; text: addRow.modelData.title; elide: Text.ElideRight; font.family: root.face(text); font.pixelSize: root.px(text, 21) }
                                         Small { text: addRow.modelData.id.startsWith("caught:") ? "caught" : addRow.modelData.since ? "from " + addRow.modelData.since : addRow.modelData.project || "" }
                                     }
-                                    MouseArea { id: addMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.addItem(addRow.modelData); keys.forceActiveFocus() } }
+                                    MouseArea { id: addMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { keys.forceActiveFocus(); root.addItem(addRow.modelData) } }
                                 }
                             }
                             Small { visible: root.planLoose.length === 0; text: "No loose ends." }
@@ -709,7 +794,76 @@ ShellRoot {
                         }
                     }
                     ColumnLayout {
-                        id: body; visible: !root.planning; width: parent.width; spacing: 15
+                        id: closeBody; visible: root.closing; width: parent.width; spacing: 10
+                        Kicker {
+                            readonly property int finished: root.closeItems.filter(i => i.done || i.choice === "done").length
+                            label: root.evening ? "CLOSE " + root.dayName(root.evening.day).toUpperCase() : "READING…"; side: finished ? finished + " done" : ""
+                        }
+                        Landscape {
+                            Layout.fillWidth: true; Layout.topMargin: -4; mono: root.mono; crt: root.crt; rows: 46; now: root.closeNow
+                            // A flag is filled once its task is done.
+                            flags: root.closeItems.map((i, k) => ({at:root.minutesOf(i.at), dur:i.dur, n:k + 1, mine:i.done || i.choice === "done", picked:i.id === root.closePicked, past:["tomorrow", "let go"].includes(i.choice)})).filter(f => f.at >= 0)
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 0
+                            Repeater {
+                                model: root.closeItems
+                                Rectangle {
+                                    id: closeRow; required property var modelData; required property int index
+                                    readonly property bool open: !modelData.done && !modelData.fixed
+                                    readonly property bool finished: modelData.done || modelData.choice === "done"
+                                    readonly property bool leaving: ["tomorrow", "let go"].includes(modelData.choice)
+                                    readonly property bool picked: root.closePicked === modelData.id
+                                    onPickedChanged: if (picked) root.reveal(closeRow)
+                                    Layout.fillWidth: true; implicitHeight: open ? 42 : 34; color: open && (picked || closeHover.hovered) ? root.p.selected : "transparent"
+                                    HoverHandler { id: closeHover }
+                                    MouseArea { anchors.fill: parent; enabled: closeRow.open; onClicked: { root.closePicked = closeRow.modelData.id; keys.forceActiveFocus() } }
+                                    Rectangle { visible: closeRow.index > 0; width: parent.width; height: 1; color: root.p.border }
+                                    RowLayout { anchors { fill: parent; leftMargin: 10; rightMargin: 10 } spacing: 10
+                                        Small { Layout.preferredWidth: 46; text: closeRow.modelData.at || "—"; font.pixelSize: 13; color: closeRow.finished ? root.p.muted : root.p.read }
+                                        Flag { n: closeRow.index + 1; mine: closeRow.finished; opacity: closeRow.leaving || closeRow.modelData.done ? 0.4 : 1 }
+                                        Glow { Layout.fillWidth: true; text: closeRow.modelData.title; elide: Text.ElideRight; font.family: root.face(text); font.pixelSize: root.px(text, 23); font.strikeout: closeRow.modelData.done; color: closeRow.modelData.done || closeRow.leaving ? root.p.faint : closeRow.finished ? root.p.hi : root.p.text; glowing: closeRow.modelData.choice === "done" }
+                                        Small { visible: !closeRow.open; text: closeRow.modelData.done ? "done" : closeRow.modelData.id.startsWith("note:") ? "time block" : "repeats, tick it in TaskNotes" }
+                                        Repeater {
+                                            model: closeRow.open ? [["DONE", "done"], [root.evening && root.evening.after_midnight ? root.dayName(root.evening.next).toUpperCase() : "TOMORROW", "tomorrow"], ["LET GO", "let go"]] : []
+                                            Key { required property var modelData; label: modelData[0]; picked: closeRow.modelData.choice === modelData[1]; onPressed: root.choose(closeRow.modelData.id, modelData[1]) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        ColumnLayout {
+                            visible: root.closeAdding; Layout.fillWidth: true; spacing: 2
+                            Kicker { label: "ALSO DONE?"; side: "your loose ends" }
+                            Repeater {
+                                model: root.closeLoose.slice(0, 10)
+                                Rectangle {
+                                    id: alsoRow; required property var modelData; Layout.fillWidth: true; implicitHeight: 32; color: alsoMouse.containsMouse ? root.p.selected : "transparent"
+                                    RowLayout { anchors { fill: parent; leftMargin: 10; rightMargin: 10 } spacing: 10
+                                        Rectangle { implicitWidth: 13; implicitHeight: 13; color: "transparent"; border.color: alsoMouse.containsMouse ? root.p.hi : root.p.control }
+                                        Glow { Layout.fillWidth: true; text: alsoRow.modelData.title; elide: Text.ElideRight; font.family: root.face(text); font.pixelSize: root.px(text, 21) }
+                                        Small { text: alsoRow.modelData.since ? "from " + alsoRow.modelData.since : alsoRow.modelData.project || "" }
+                                    }
+                                    MouseArea { id: alsoMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { keys.forceActiveFocus(); root.addFinished(alsoRow.modelData) } }
+                                }
+                            }
+                            Small { visible: root.closeLoose.length === 0; text: "No loose ends." }
+                            Small { visible: root.closeLoose.length > 10; Layout.leftMargin: 10; text: (root.closeLoose.length - 10) + " more in TaskNotes" }
+                        }
+                        Text {
+                            Layout.fillWidth: true; Layout.topMargin: 4; wrapMode: Text.Wrap; textFormat: Text.PlainText; font.family: root.mono; font.pixelSize: 13; color: root.p.read
+                            text: ({reading:"Reading your day…", closing:"Closing the day…"})[root.closeBusy] || root.closeSay
+                        }
+                        Key { visible: root.closeFailed; label: "RETRY"; onPressed: root.openClose() }
+                        RowLayout {
+                            visible: !root.closeFailed; Layout.fillWidth: true; Layout.topMargin: 6; spacing: 8
+                            Key { big: true; filled: true; label: "CLOSE THE DAY"; onPressed: root.closeDay() }
+                            Item { Layout.fillWidth: true }
+                            Key { visible: root.closeAdding || root.closeLoose.length > 0; label: root.closeAdding ? "HIDE LOOSE ENDS" : "+ SOMETHING ELSE I DID"; onPressed: root.closeAdding = !root.closeAdding }
+                        }
+                    }
+                    ColumnLayout {
+                        id: body; visible: !root.planning && !root.closing; width: parent.width; spacing: 15
                         Kicker {
                             readonly property int ahead: root.viewData ? root.viewData.today.rows.reduce((n, r) => n + (r.status !== "done" && (r.time === "—" || root.minutesOf(r.time) + (r.estimate || 0) > root.homeNow) ? r.estimate || 0 : 0), 0) : 0
                             label: root.reading ? "READING…" : "TODAY"
@@ -763,7 +917,13 @@ ShellRoot {
                         RowLayout {
                             visible: root.kept !== ""; Layout.fillWidth: true
                             Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; text: root.kept; font.family: root.face(text); font.pixelSize: root.px(text, 22); color: root.p.hi }
+                            Key { visible: root.keptNext; label: root.evening && root.evening.after_midnight ? "PLAN " + root.dayName(root.evening.next).toUpperCase() : "PLAN TOMORROW"; onPressed: root.planNext() }
                             Key { visible: root.keptUndo; label: "UNDO"; onPressed: root.undoDay() }
+                        }
+                        RowLayout {
+                            visible: root.isEvening && root.kept === ""; Layout.fillWidth: true
+                            Glow { Layout.fillWidth: true; text: "How did the day go?"; font.family: root.face(text); font.pixelSize: root.px(text, 22) }
+                            Key { label: "CLOSE THE DAY"; onPressed: root.openClose() }
                         }
                         ColumnLayout {
                             visible: !!root.viewData && root.viewData.today.rows.length > 0
@@ -973,7 +1133,7 @@ ShellRoot {
                 }
                 Rectangle { x: 34; y: -5; width: title.implicitWidth + 16; height: 30; color: root.p.bg; Glow { id: title; anchors.centerIn: parent; text: "PERSEVERANCE"; font.family: root.face(text); font.pixelSize: root.px(text, 28); font.letterSpacing: 3; color: root.p.hi; glow: 0.7 } }
                 Rectangle { anchors.right: parent.right; anchors.rightMargin: 34; y: 0; width: dateText.implicitWidth + 16; height: 20; color: root.p.bg; Small { id: dateText; anchors.centerIn: parent; text: root.viewData ? root.viewData.date + " · " + root.viewData.clock : "" } }
-                Rectangle { x: 34; y: parent.height - 20; width: hints.implicitWidth + 16; height: 20; color: root.p.bg; Small { id: hints; anchors.centerIn: parent; text: root.planning ? "↑↓ select   ← → move   x leave out   + add   w words   k keep this day   esc back" : (root.catcher !== "" ? "c catch   " : "") + "↑↓ select   ⏎ start/open   o open   l let go   u undo   1–3 fit · 0 any   p plan   g goals   esc close" } }
+                Rectangle { x: 34; y: parent.height - 20; width: hints.implicitWidth + 16; height: 20; color: root.p.bg; Small { id: hints; anchors.centerIn: parent; text: root.planning ? "↑↓ select   ← → move   x leave out   + add   w words   k keep this day   esc back" : root.closing ? "↑↓ select   d done   t tomorrow   l let go   + something else   k close the day   esc back" : (root.catcher !== "" ? "c catch   " : "") + "↑↓ select   ⏎ start/open   o open   l let go   u undo   1–3 fit · 0 any   p plan   " + (root.dayer !== "" ? "e evening   " : "") + "g goals   esc close" } }
             }
         }
     }

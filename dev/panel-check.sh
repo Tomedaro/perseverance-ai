@@ -187,7 +187,7 @@ export PATH="$mtn/bin:$PATH" PERSEVERANCE_DAY_CMD="$root/tests/panel/fake-day" D
 python3 "$root/tests/panel/day-vault.py" "$DAY_VAULT"
 notes() { (cd "$DAY_VAULT" && find Tasks Perseverance -type f -exec sha256sum {} + | sort); }
 notes >"$tmp/notes-before"
-plan_view() {  # a fresh panel, with the Plan view open and drafted
+fresh_view() {  # NAME VIEW: a fresh panel, opened at that view the way the reminders do
   quickshell -p "$root/quickshell/home" >"$out/$1.log" 2>&1 & qs_pid=$!
   for ((i=0;i<100;i++)); do
     if quickshell ipc -p "$root/quickshell/home" show >"$tmp/ipc.log" 2>&1 && grep -q 'target perseverance' "$tmp/ipc.log"; then break; fi
@@ -195,10 +195,10 @@ plan_view() {  # a fresh panel, with the Plan view open and drafted
   done
   # The home view comes first: its clock decides between today and tomorrow.
   quickshell ipc -p "$root/quickshell/home" call perseverance toggle; sleep 1.5
-  quickshell ipc -p "$root/quickshell/home" call perseverance planOn HEADLESS-1 5
+  quickshell ipc -p "$root/quickshell/home" call perseverance "$2" HEADLESS-1 5
   sleep 5
 }
-plan_view day
+fresh_view day planOn
 grim "$out/day-draft.png"
 notes | cmp - "$tmp/notes-before"
 wtype -k F13 -s 300 -k Down -s 200 -k Right -s 400
@@ -218,8 +218,43 @@ kill "$qs_pid"; wait "$qs_pid" 2>/dev/null || true; qs_pid=
 "$PERSEVERANCE_DAY_CMD" undo >/dev/null
 notes | cmp - "$tmp/notes-before"
 export FAKE_OFFLINE=1
-plan_view day-offline
+fresh_view day-offline planOn
 grim "$out/day-offline.png"
 kill "$qs_pid"; wait "$qs_pid" 2>/dev/null || true; qs_pid=
-if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk,listen,catch,day,day-offline}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
-echo "PASS: six states, keyboard actions, stable hover, listen row, caught section, plan card and Plan view ($out)"
+unset FAKE_OFFLINE
+
+# Closing the day (change 0021): one task finished, one loose end that was finished too, then undo.
+export FAKE_HOUR=19
+: > "$DAY_LOG"
+fresh_view evening closeOn
+grim "$out/evening.png"
+echo "1270 600" >&"$clicks"; sleep 1                                 # TOMORROW
+grim "$out/evening-tomorrow.png"
+wtype -k F13 -s 300 -k d -s 300 '+' -s 600
+grim "$out/evening-adding.png"
+notes | cmp - "$tmp/notes-before"
+echo "670 623" >&"$clicks"; sleep 1                                  # the first loose end
+grim "$out/evening-added.png"
+notes | cmp - "$tmp/notes-before"
+wtype -k F13 -s 300 -k k -s 2500
+grim "$out/evening-closed.png"
+printf '["close", "done: Go to the Chinese church", "done: Describe your weekend aloud"]\n' >"$tmp/expected-day"
+if ! diff -u "$tmp/expected-day" "$DAY_LOG"; then echo 'FAIL: closing calls mismatch'; exit 1; fi
+if [[ $(grep -lF 'completedDate: "2026-12-15"' "$DAY_VAULT"/Tasks/*.md | wc -l) != 2 ]]; then echo 'FAIL: the tasks were not marked done'; exit 1; fi
+if [[ $(notes | comm -13 "$tmp/notes-before" - | wc -l) != 2 ]]; then echo 'FAIL: other notes changed'; exit 1; fi
+echo "1370 397" >&"$clicks"; sleep 3                                 # UNDO
+grim "$out/evening-undone.png"
+notes | cmp - "$tmp/notes-before"
+wtype -k F13 -s 300 -k e -s 3000 -k k -s 2500                        # closing with nothing marked writes nothing
+notes | cmp - "$tmp/notes-before"
+echo "1282 397" >&"$clicks"; sleep 5                                 # PLAN TOMORROW
+grim "$out/evening-next.png"
+printf '["undo"]\n["close"]\n["draft", ""]\n' >>"$tmp/expected-day"
+if ! diff -u "$tmp/expected-day" "$DAY_LOG"; then echo 'FAIL: calls after closing mismatch'; exit 1; fi
+kill "$qs_pid"; wait "$qs_pid" 2>/dev/null || true; qs_pid=
+export FAKE_HOUR=0
+fresh_view evening-late closeOn
+grim "$out/evening-late.png"
+kill "$qs_pid"; wait "$qs_pid" 2>/dev/null || true; qs_pid=
+if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk,listen,catch,day,day-offline,evening,evening-late}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
+echo "PASS: six states, keyboard actions, stable hover, listen row, caught section, plan card, Plan view and closing the day ($out)"

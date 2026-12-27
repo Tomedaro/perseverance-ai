@@ -14,7 +14,7 @@ import re
 import sys
 import time
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Mapping
 from zoneinfo import ZoneInfo
@@ -23,6 +23,7 @@ from . import today
 from .declared_intent_cli import build_tasknotes_situation
 from .io_utils import atomic_write_json
 from .planning import GOALS_NOTE, MAX_GOALS_BYTES, local_zone_name, read_goals_note
+from .reminders import marked_days
 from .tasknotes_reader import TaskNotesReadPolicy, read_tasknotes_snapshot
 
 VIEW_VERSION = 1
@@ -49,6 +50,11 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 def default_state_dir() -> Path:
     base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
     return base / "perseverance-ai" / "home"
+
+
+def closing_day(now: datetime) -> date:
+    """The day an evening belongs to: until four in the morning it is still the one before."""
+    return (now - timedelta(hours=4)).date()
 
 
 # --- Small helpers ---------------------------------------------------------------
@@ -144,6 +150,12 @@ def _save_let_go(state_dir: Path, items: Mapping[str, str]) -> None:
     records = [{"id": key, "modified": value} for key, value in items.items()][-MAX_LET_GO:]
     atomic_write_json(_let_go_file(folder), {"version": LET_GO_VERSION, "items": records})
     os.chmod(_let_go_file(folder), 0o600)
+
+
+def remember_let_go(state_dir: Path, new: Mapping[str, str]) -> None:
+    """Adds entries as the latest ones."""
+    if new:
+        _save_let_go(state_dir, {**{k: v for k, v in load_let_go(state_dir).items() if k not in new}, **new})
 
 
 # --- Which project a goal belongs to (private local state, change 0020) ----------
@@ -437,9 +449,12 @@ def read_home(vault: Path, *, as_of_epoch: int, timezone_name: str, kit_dir: Pat
     situation = build_tasknotes_situation(vault, as_of_epoch=as_of_epoch, timezone_name=timezone_name,
                                           read_policy=read_policy, snapshot=snapshot)
     goals_text, _ = read_goals_note(vault)
-    return build_home(vault, snapshot, situation, as_of_epoch=as_of_epoch, timezone_name=timezone_name,
-                      kits=today.load_kits(kit_dir), let_go=load_let_go(state_dir), goals_text=goals_text,
-                      links=load_links(state_dir))
+    found = build_home(vault, snapshot, situation, as_of_epoch=as_of_epoch, timezone_name=timezone_name,
+                       kits=today.load_kits(kit_dir), let_go=load_let_go(state_dir), goals_text=goals_text,
+                       links=load_links(state_dir))
+    evening = closing_day(datetime.fromtimestamp(as_of_epoch, ZoneInfo(timezone_name)))
+    found.view["closed"] = evening.isoformat() in marked_days(Path(state_dir).parent, "closed")
+    return found
 
 
 # --- Actions ---------------------------------------------------------------------
@@ -539,10 +554,7 @@ def open_goals(vault: Path, name: str | None, launch: Callable[[str], None]) -> 
 def let_go(home: Home, row_id: str, state_dir: Path) -> None:
     if row_id not in home.loose:
         raise ActionError("That item changed; the panel will refresh.")
-    items = load_let_go(state_dir)
-    items.pop(row_id, None)
-    items[row_id] = home.loose[row_id]
-    _save_let_go(state_dir, items)
+    remember_let_go(state_dir, {row_id: home.loose[row_id]})
 
 
 def undo_let_go(row_id: str, state_dir: Path) -> None:

@@ -20,6 +20,6 @@ The user tried the view in the preview: "It works, looks beautiful!" He asked fo
 
 ## Not yet observed
 
-- The installed view, and the morning reminder opening it.
+- The morning reminder opening the installed view. The view itself is installed and works, as the user reported on 2026-12-27.
 - Time blocks in tomorrow's daily note are not shown: the reader covers today's and yesterday's.
-- The evening reminder still opens the terminal planner, because the evening close is not part of this change.
+- The evening reminder opened the terminal planner; [change 0021](../0021-evening-close/SPEC.md) replaces that.

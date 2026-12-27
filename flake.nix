@@ -64,7 +64,7 @@
             '';
           };
           catch = mkCatch ./python;
-          # Day engine (change 0020): reads, drafts and keeps a day for the panel's Plan view.
+          # Day engine (changes 0020 and 0021): reads, drafts, keeps and closes a day for the panel.
           mkDay = python: pkgs.writeShellApplication {
             name = "perseverance-day";
             runtimeInputs = [ (pkgs.python3.withPackages (ps: [ ps.tzdata ])) mtn pkgs.codex pkgs.bubblewrap ];
@@ -75,9 +75,9 @@
           };
           day = mkDay ./python;
           # Resident Quickshell home panel (change 0014, Amber Cathode). The plan command comes
-          # from the environment (PERSEVERANCE_PLAN_CMD). `perseverance-panel-toggle [MONITOR WORKSPACE [plan]]`
+          # from the environment (PERSEVERANCE_PLAN_CMD). `perseverance-panel-toggle [MONITOR WORKSPACE [plan|close]]`
           # shows or hides it; with a workspace it opens on that monitor and hides when that workspace is left;
-          # `plan` always opens it, at the Plan view.
+          # `plan` and `close` always open it, at the Plan view or at closing the day.
           panel = pkgs.stdenvNoCC.mkDerivation {
             pname = "perseverance-panel";
             version = "0";
@@ -97,8 +97,8 @@
               EOF
               cat > $out/bin/perseverance-panel-toggle <<EOF
               #!${pkgs.runtimeShell}
-              if [ "\$#" -eq 3 ] && [ "\$3" = plan ]; then
-                exec ${pkgs.quickshell}/bin/quickshell ipc -p $config call perseverance planOn "\$1" "\$2"
+              if [ "\$#" -eq 3 ] && { [ "\$3" = plan ] || [ "\$3" = close ]; }; then
+                exec ${pkgs.quickshell}/bin/quickshell ipc -p $config call perseverance "\$3On" "\$1" "\$2"
               fi
               if [ \$# -eq 2 ]; then
                 exec ${pkgs.quickshell}/bin/quickshell ipc -p $config call perseverance toggleOn "\$1" "\$2"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Planning a day (change 0020): the real reader, scratch vaults and a scripted model."""
+"""Planning and closing a day (changes 0020 and 0021): the real reader, scratch vaults and a scripted model."""
 from __future__ import annotations
 
 import contextlib
@@ -208,7 +208,7 @@ class Day(unittest.TestCase):
         self.assertIn('scheduled: "2026-11-28T18:00"\ntimeEstimate: 20\nprojects:\n  - "French"', self.text("Read a page"))
         self.assertIn('scheduled: "2026-11-28T19:00"', self.text("Go to the church"))
         self.assertIn("estimate: 45", self.text("Go to the church"))
-        self.assertEqual(self.state.kept(), ["2026-11-28"])
+        self.assertEqual(self.state.days("kept"), ["2026-11-28"])
         self.assertTrue(self.view()["kept"])
         self.assertEqual(catch.Store(self.vault).record(id)["state"], "added")
 
@@ -219,7 +219,7 @@ class Day(unittest.TestCase):
         self.assertEqual(day.undo(self.vault, self.state), {"ok": True, "failed": []})
         (self.vault / catch.FOLDER / "plans").rmdir()
         self.assertEqual(digest(self.vault), before)
-        self.assertEqual((self.state.kept(), self.view()["caught"][0]["id"]), ([], "caught:" + id))
+        self.assertEqual((self.state.days("kept"), self.view()["caught"][0]["id"]), ([], "caught:" + id))
         with self.assertRaisesRegex(day.DayError, "Nothing to undo"):
             day.undo(self.vault, self.state)
 
@@ -279,6 +279,139 @@ class Day(unittest.TestCase):
         plan["items"][0]["at"] = "15:00"
         self.assertEqual(self.keep(plan)["changed"], 0)
         self.assertEqual(digest(self.vault), before)
+
+    # Closing
+
+    def evening(self, now=None):
+        return day.evening(self.vault, now=now or self.now, state=self.state, home_dir=self.home)
+
+    def close(self, evening, now=None, **choices):
+        """`choices` are by title, with _ for a space."""
+        picked = {name.replace("_", " "): choice.replace("_", " ") for name, choice in choices.items()}
+        rows = [{**r, "choice": picked[r["title"]]} for r in evening["items"] + evening["loose"] if r["title"] in picked]
+        self.assertEqual(len(rows), len(picked))
+        return day.close(self.vault, {"day": evening["day"], "items": rows}, self.state, now=now or self.now, home_dir=self.home)
+
+    def evening_tasks(self):
+        t(self.vault, "church", scheduled="2026-11-28T10:30", extra="# a comment: kept\n")
+        t(self.vault, "speak", scheduled="2026-11-28T11:00", projects=("French",), completed="2026-11-01")
+        t(self.vault, "photos", scheduled="2026-11-28")
+        t(self.vault, "later", scheduled="2026-11-28T22:00")
+        t(self.vault, "letter", projects=("Thesis",))
+
+    def test_the_evening_shows_what_the_day_held(self):
+        self.evening_tasks()
+        t(self.vault, "over", scheduled="2026-11-28T08:00", status="done", completed="2026-11-28")
+        t(self.vault, "extra", status="done", completed="2026-11-28")
+        t(self.vault, "older", status="done", completed="2026-11-27")
+        t(self.vault, "daily", scheduled="2026-11-20", extra="recurrence: 'FREQ=DAILY'\n")
+        evening = self.evening()
+        self.assertEqual([(i["title"], i["at"], i["done"], i["fixed"]) for i in evening["items"]],
+                         [("over", "08:00", True, False), ("church", "10:30", False, False), ("speak", "11:00", False, False),
+                          ("later", "22:00", False, False), ("daily", "", False, True), ("photos", "", False, False), ("extra", "", True, False)])
+        self.assertEqual([r["title"] for r in evening["loose"]], ["letter"])
+        self.assertEqual((evening["day"], evening["next"], evening["closed"], evening["now"]), ("2026-11-28", "2026-11-29", False, 735))
+
+    def test_closing_writes_only_what_was_chosen(self):
+        self.evening_tasks()
+        home.save_link(self.home, "Finish the thesis", "Thesis")
+        before = {name: self.text(name) for name in ("church", "speak", "photos", "later", "letter")}
+        result = self.close(self.evening(), church="tomorrow", speak="done", photos="let_go", letter="done")
+        self.assertEqual(result, {"ok": True, "changed": 4, "failed": [], "lit": ["French", "Finish the thesis"]})
+        old, stamp = "modified: '2026-11-20T10:00:00Z'", "modified: '2026-11-28T12:15:00.000+00:00'"
+        self.assertEqual(self.text("church"), before["church"].replace("'2026-11-28T10:30'", "'2026-11-29T10:30'").replace(old, stamp))
+        self.assertEqual(self.text("speak"), before["speak"].replace("status: open", 'status: "done"').replace(
+            "'2026-11-01'", "'2026-11-28'").replace(old, stamp))
+        self.assertEqual(self.text("photos"), before["photos"].replace("planned: '2026-11-28'\n", "").replace(old, stamp))
+        self.assertEqual(self.text("letter"), before["letter"].replace("status: open", 'status: "done"').replace(old, stamp).replace(
+            "\n---\n", '\ncompletedDate: "2026-11-28"\n---\n'))
+        self.assertEqual(self.text("later"), before["later"])
+        evening = self.evening()
+        self.assertEqual(([(i["title"], i["done"]) for i in evening["items"]], evening["loose"], evening["closed"]),
+                         ([("speak", True), ("later", False), ("letter", True)], [], True))
+        shown = home.read_home(self.vault, as_of_epoch=NOW, timezone_name="UTC", kit_dir=self.tmp / "kits", state_dir=self.home).view
+        self.assertEqual(([g["recency"] for g in shown["goals"]["rows"]], shown["closed"], shown["loose"]["rows"]), (["lit", "lit"], True, []))
+        self.assertEqual([i["title"] for i in self.view(tomorrow=True)["items"]], ["church"])
+
+    def test_undoing_a_closed_day_brings_everything_back(self):
+        self.evening_tasks()
+        before = digest(self.vault)
+        self.close(self.evening(), church="tomorrow", speak="done", photos="let_go", letter="let_go")
+        self.assertEqual(day.undo(self.vault, self.state), {"ok": True, "failed": []})
+        self.assertEqual(digest(self.vault), before)
+        evening = self.evening()
+        self.assertEqual((evening["closed"], len(evening["items"]), [r["title"] for r in evening["loose"]]), (False, 4, ["letter"]))
+
+    def test_a_crash_while_closing_can_be_undone(self):
+        self.evening_tasks()
+        before, real, calls = digest(self.vault), day._replace, []
+
+        def crash(*args):
+            calls.append(args)
+            if len(calls) == 2:
+                raise KeyboardInterrupt
+            real(*args)
+        with mock.patch.object(day, "_replace", crash), self.assertRaises(KeyboardInterrupt):
+            self.close(self.evening(), church="done", speak="done", photos="let_go")
+        self.assertNotEqual(digest(self.vault), before)
+        self.assertEqual((day.undo(self.vault, self.state)["failed"], digest(self.vault)), ([], before))
+
+    def test_closing_again_and_closing_with_nothing_chosen(self):
+        self.evening_tasks()
+        before = digest(self.vault)
+        self.assertEqual(self.close(self.evening()), {"ok": True, "changed": 0, "failed": [], "lit": []})
+        self.assertEqual((digest(self.vault), self.evening()["closed"]), (before, True))
+        self.close(self.evening(), speak="done")
+        day.undo(self.vault, self.state)  # the second time only: the day was closed before it
+        self.assertEqual((digest(self.vault), self.evening()["closed"]), (before, True))
+
+    def test_after_midnight_the_evening_before_is_closed(self):
+        self.evening_tasks()
+        late = datetime(2026, 11, 29, 0, 30, tzinfo=UTC)
+        evening = self.evening(late)
+        self.assertEqual((evening["day"], evening["next"], evening["after_midnight"], evening["now"], len(evening["items"])),
+                         ("2026-11-28", "2026-11-29", True, 1440, 4))
+        self.close(evening, late, speak="done", church="tomorrow")
+        self.assertIn("completedDate: '2026-11-28'", self.text("speak"))
+        self.assertIn("planned: '2026-11-29T10:30'", self.text("church"))
+        with self.assertRaisesRegex(day.DayError, "over"):
+            self.close(evening, datetime(2026, 11, 29, 4, 0, tzinfo=UTC), later="done")
+
+    def test_what_closing_refuses(self):
+        self.evening_tasks()
+        t(self.vault, "daily", scheduled="2026-11-20", extra="recurrence: 'FREQ=DAILY'\n")
+        evening = self.evening()
+        (self.vault / "Tasks/church.md").write_text(self.text("church") + "typed meanwhile")
+        (self.vault / "Tasks/photos.md").unlink()
+        before = digest(self.vault)
+        result = self.close(evening, church="done", photos="done")
+        self.assertEqual((result["changed"], len(result["failed"]), digest(self.vault)), (0, 2, before))
+        for row in ({"choice": "archive"}, {"choice": "done", "at": "9"}, {"choice": "done", "id": "note:Daily/x.md"}):
+            with self.assertRaisesRegex(day.DayError, "Nothing was changed"):
+                day.close(self.vault, {"day": evening["day"], "items": [{**evening["loose"][0], **row}]}, self.state, now=self.now, home_dir=self.home)
+        with self.assertRaisesRegex(day.DayError, "Nothing was changed"):
+            self.close(evening, daily="done")
+        self.assertEqual(digest(self.vault), before)
+
+    def test_done_uses_the_status_tasknotes_counts_as_completed(self):
+        settings = self.vault / ".obsidian/plugins/tasknotes/data.json"
+        value = json.loads(settings.read_text())
+        status = lambda value, order, **more: {"value": value, "order": order, "isCompleted": True, **more}
+        for statuses, expected in (([status("later", 3), status("dropped", 1, isSkipped=True), status("finished", 2), {"value": "open", "order": 0}], "finished"),
+                                   ([], None), ([status('a"b', 1)], None)):
+            settings.write_text(json.dumps({**value, "customStatuses": statuses}))
+            if expected:
+                self.assertEqual(day.done_status(self.vault), expected)
+            else:
+                with self.assertRaisesRegex(day.DayError, "completed"):
+                    day.done_status(self.vault)
+        # A status kept under another name than the settings say is not guessed at.
+        settings.write_text(json.dumps({**value, "fieldMapping": {**FIELDS, "status": "state"}}))
+        with mock.patch.object(day, "_read", side_effect=AssertionError):
+            path = t(self.vault, "church")
+            row = {"id": "task:Tasks/church.md", "title": "church", "choice": "done", "rev": day._revision(path)}
+            result = day.close(self.vault, {"day": "2026-11-28", "items": [row]}, self.state, now=self.now, home_dir=self.home)
+        self.assertEqual((result["changed"], len(result["failed"])), (0, 1))
 
     def test_edits_keep_every_other_byte_or_refuse(self):
         edit = lambda text, value='"2026-12-27T10:30"': day.edit_note(text, {"scheduled": value})
