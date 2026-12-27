@@ -200,7 +200,7 @@ def view(vault: Path, *, now: datetime, day: date, state: State, home_dir: Path)
     for goal in home.own_goals(read_goals_note(vault)[0] or "", links):
         names = home.goal_projects(goal.name, links)
         last = home._last_completion(tasks, names, now.date())
-        goals.append({"name": goal.name, "projects": [p for p in projects if p.casefold() in names],
+        goals.append({"name": goal.name, "projects": home.shown_projects(goal.name, links, projects),
                       "days": (now.date() - last).days if last else None,
                       "ask": goal.name not in links and goal.name.casefold() not in known})
     return {"version": 1, "ok": True, "day": day.isoformat(), "tomorrow": day > now.date(),

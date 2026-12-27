@@ -22,8 +22,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 @dataclass(frozen=True)
 class TaskNotesReadPolicy:
-    max_records: int = 256
-    max_output_bytes: int = 1024 * 1024
+    max_records: int = 5000  # finished and archived tasks count too
+    max_output_bytes: int = 8 * 1024 * 1024
     max_error_bytes: int = 32 * 1024
     timeout_seconds: float = 20.0
 

@@ -100,6 +100,32 @@ def test_archived_and_skipped_tasks_are_not_loose_ends():
         assert [r["title"] for r in h.view["loose"]["rows"]] == ["kept"], h.view["loose"]
 
 
+def test_what_was_skipped_today_is_not_offered():
+    def entry(task, kind, **more):
+        return {"type": kind, "taskId": task, "start": "2026-11-28", "instanceDate": "2026-11-28", "allDay": True,
+                "isCompleted": False, "isSkipped": False, **more}
+    daily = {"status": "open", "archived": False, "recurrence": "FREQ=DAILY", "scheduled": "2026-11-01"}
+    snapshot = {"complete": True, "source_version": "test", "warnings": [], "timeblocks": [], "tasks": [
+        {"id": "s", "path": "Tasks/s.md", "title": "one-off", "status": "skip", "archived": False, "skipped": True, "scheduled": "2026-11-28"},
+        {"id": "r", "path": "Tasks/r.md", "title": "skipped habit", **daily},
+        {"id": "h", "path": "Tasks/h.md", "title": "habit", **daily}],
+        "entries": [entry("s", "scheduled", isSkipped=True), entry("r", "recurring", isSkipped=True), entry("h", "recurring")]}
+    with tempfile.TemporaryDirectory() as temp:
+        situation = build_tasknotes_situation(Path(temp), as_of_epoch=NOW, timezone_name="UTC", snapshot=snapshot)
+        view = home.build_home(Path(temp), snapshot, situation, as_of_epoch=NOW, timezone_name="UTC", kits={},
+                               let_go={}, goals_text=None).view
+        assert [r["title"] for r in view["today"]["rows"]] == [r["title"] for r in view["now"]] == ["habit"], view
+
+
+def test_more_task_notes_than_can_be_read_are_named_as_the_reason():
+    snapshot = {"complete": False, "source_version": "test", "warnings": ["task_limit"], "tasks": [], "entries": [], "timeblocks": []}
+    with tempfile.TemporaryDirectory() as temp:
+        situation = build_tasknotes_situation(Path(temp), as_of_epoch=NOW, timezone_name="UTC", snapshot=snapshot)
+        view = home.build_home(Path(temp), snapshot, situation, as_of_epoch=NOW, timezone_name="UTC", kits={},
+                               let_go={}, goals_text=None).view
+        assert view["message"].startswith("You have more than 5000 task notes"), view
+
+
 def test_let_go_hides_until_the_task_changes_and_undo_restores_it():
     with tempfile.TemporaryDirectory() as temp:
         vault, state = vault_in(temp), Path(temp) / "home"
@@ -185,6 +211,10 @@ def test_the_projects_of_a_goal_are_the_users_choice():
         assert french() == (["French"], 8, True), french()  # by its name, until the user chooses
         home.save_link(state, "French", ["French", "Anki Recovery"])
         assert french() == (["Anki Recovery", "French"], 0, True), french()
+        # A chosen project without an open task stays visible, so that changing the choice does not lose it.
+        t(vault, "cards", status="done", projects=("Anki Recovery",), completed="2026-11-28", extra="tags: [archived]\n")
+        home.save_link(state, "French", ["French", "Anki Recovery", "Someday"])
+        assert french() == (["Anki Recovery", "French", "Someday"], 0, True) and goals()["projects"] == ["Anki Recovery", "French", "Someday"], goals()
         home.save_link(state, "French", [])
         assert french() == ([], None, False), french()
         home.save_link(state, "Constraints", None)

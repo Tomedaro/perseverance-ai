@@ -38,6 +38,7 @@ MAX_LET_GO = 500
 MAX_LET_GO_BYTES = 128 * 1024
 SETTLE_PASSES = 12  # one per second after Start; see today.Session.settle
 INCOMPLETE_MESSAGE = "Couldn't read the full plan."
+TOO_MANY_MESSAGE = f"You have more than {TaskNotesReadPolicy.max_records} task notes. Move some old ones out of the vault."
 UNSUPPORTED_MESSAGE = "TaskNotes changed its format. Perseverance needs an update to read it."
 
 _HEADING = re.compile(r" {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*\Z")
@@ -182,6 +183,15 @@ def save_link(state_dir: Path, goal: str, projects: list[str] | None) -> None:
     os.chmod(folder / "goal-links.json", 0o600)
 
 
+def shown_projects(name: str, links: Mapping[str, list[str] | None], in_use: list[str]) -> list[str]:
+    """The same as names to show and to change, also those without an open task: what is not shown would be lost
+    with the next change."""
+    spelled = {p.casefold(): p for p in in_use}
+    if links.get(name) is None:
+        return [spelled[name.casefold()]] if name.casefold() in spelled else []
+    return sorted({spelled.get(p.casefold(), p) for p in links[name]}, key=str.casefold)
+
+
 def goal_projects(name: str, links: Mapping[str, list[str] | None]) -> set[str]:
     """The projects whose tasks count for a goal: the chosen ones, else the one with its name."""
     return {p.casefold() for p in links.get(name, [name]) or ()}
@@ -291,7 +301,7 @@ def _today_rows(tasks: list[dict], snapshot: dict, zone: ZoneInfo, today_date: d
     rows: list[tuple[str, dict[str, Any]]] = []
     by_id = {str(t.get("id") or t["path"]): t for t in tasks}
     for task in tasks:
-        if task.get("archived") is True or task.get("recurrence"):
+        if task.get("archived") is True or task.get("skipped") is True or task.get("recurrence"):
             continue
         local = _local(task.get("scheduled"), zone)
         if local is None or local[0] != today_date:
@@ -302,7 +312,7 @@ def _today_rows(tasks: list[dict], snapshot: dict, zone: ZoneInfo, today_date: d
             "status": "done" if task.get("completed") is True else "todo"}))
     for entry in snapshot.get("entries", []):
         task = by_id.get(str(entry.get("taskId") or ""))
-        if entry.get("type") != "recurring" or task is None or task.get("archived") is True:
+        if entry.get("type") != "recurring" or entry.get("isSkipped") is True or task is None or task.get("archived") is True:
             continue
         local = _local(entry.get("instanceDate") if entry.get("allDay") else entry.get("start"), zone)
         if local is None or local[0] != today_date:
@@ -467,7 +477,7 @@ def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any],
         level, days, label = recency(_last_completion(tasks, wanted, today_date), today_date)
         goal_rows.append({
             "name": goal.name, "recency": level, "days": days, "label": label,
-            "projects": [p for p in in_use if p.casefold() in wanted],
+            "projects": shown_projects(goal.name, links, in_use),
             "matched": bool(wanted & {p.casefold() for t in tasks for p in _projects(t)}),
             "milestones": [{"text": text, "done": done} for text, done in goal.milestones],
             "next": _next_step(wanted, now_rows, today_all, tasks, loose_rows, zone, today_date)})
@@ -480,13 +490,15 @@ def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any],
         "now": now_rows,
         "today": {"rows": today_all[:MAX_TODAY_ROWS], "more": max(0, len(today_all) - MAX_TODAY_ROWS)},
         "loose": {"rows": loose_rows[:MAX_LOOSE_ROWS], "more": max(0, len(loose_rows) - MAX_LOOSE_ROWS)},
-        "goals": {"note": goals_text is not None, "rows": goal_rows, "projects": in_use,
+        "goals": {"note": goals_text is not None, "rows": goal_rows,
+                  "projects": sorted({*in_use, *(p for g in goal_rows for p in g["projects"])}, key=str.casefold),
                   "not_goals": [g.name for g in parse_goals(goals_text or "") if links.get(g.name, []) is None]},
         "resume": resume.view(state, cards, moment, _session()),
         "warnings": sorted(set(warnings)),
     }
     if tv.state == "incomplete":
-        view["message"] = UNSUPPORTED_MESSAGE if "unsupported_task_type" in warnings else INCOMPLETE_MESSAGE
+        view["message"] = UNSUPPORTED_MESSAGE if "unsupported_task_type" in warnings else \
+            TOO_MANY_MESSAGE if "task_limit" in warnings else INCOMPLETE_MESSAGE
 
     row_ids = [r["id"] for r in now_rows + today_all + loose_rows] + \
         [g["next"]["id"] for g in goal_rows if g["next"] and g["next"]["id"]] + \
