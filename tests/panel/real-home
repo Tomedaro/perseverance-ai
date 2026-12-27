@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""The real home engine on the scratch vault of fake-day, at the same fixed moment (change 0022)."""
+import datetime
+import os
+import pathlib
+import sys
+from unittest import mock
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "python"))
+from ai_system import home  # noqa: E402
+
+MOMENT = datetime.datetime(2026, 12, 15, 8, 30, tzinfo=datetime.timezone.utc).timestamp()
+with mock.patch.object(home.time, "time", lambda: MOMENT):
+    sys.exit(home.main(["--vault", os.environ["DAY_VAULT"], "--timezone", "UTC", *sys.argv[1:]]))

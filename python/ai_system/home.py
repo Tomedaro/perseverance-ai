@@ -158,27 +158,33 @@ def remember_let_go(state_dir: Path, new: Mapping[str, str]) -> None:
         _save_let_go(state_dir, {**{k: v for k, v in load_let_go(state_dir).items() if k not in new}, **new})
 
 
-# --- Which project a goal belongs to (private local state, change 0020) ----------
+# --- Which projects a goal has (private local state, changes 0020 and 0022) ------
 
-def load_links(state_dir: Path) -> dict[str, str]:
-    """Goal heading -> project name; an empty name means the user said there is none."""
+def load_links(state_dir: Path) -> dict[str, list[str] | None]:
+    """Goal heading -> the projects the user chose; None means the user said it is not a goal."""
     try:
         data = json.loads((Path(state_dir) / "goal-links.json").read_text(encoding="utf-8")[:MAX_LET_GO_BYTES])
     except (OSError, ValueError):
         return {}
-    return {k: v for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
+    links: dict[str, list[str] | None] = {}
+    for name, value in data.items() if isinstance(data, dict) else ():
+        if isinstance(value, str):  # written before change 0022: one project, or "" for none
+            links[name] = [value] if value else []
+        elif value is None or (isinstance(value, list) and all(isinstance(p, str) for p in value)):
+            links[name] = value
+    return links
 
 
-def save_link(state_dir: Path, goal: str, project: str) -> None:
+def save_link(state_dir: Path, goal: str, projects: list[str] | None) -> None:
     folder = Path(state_dir)
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    atomic_write_json(folder / "goal-links.json", {**load_links(folder), goal: project})
+    atomic_write_json(folder / "goal-links.json", {**load_links(folder), goal: projects})
     os.chmod(folder / "goal-links.json", 0o600)
 
 
-def goal_projects(name: str, links: Mapping[str, str]) -> set[str]:
-    """The projects whose tasks count for a goal: the one with its name, and the linked one."""
-    return {p.casefold() for p in (name, links.get(name, "")) if p}
+def goal_projects(name: str, links: Mapping[str, list[str] | None]) -> set[str]:
+    """The projects whose tasks count for a goal: the chosen ones, else the one with its name."""
+    return {p.casefold() for p in links.get(name, [name]) or ()}
 
 
 # --- Goals note ------------------------------------------------------------------
@@ -190,10 +196,12 @@ class Goal:
 
 
 def parse_goals(text: str) -> list[Goal]:
-    """`## Name` headings, and the checkbox lines in each section, outside code fences."""
+    """`## Name` headings and the checkbox lines in each section, outside code fences. The first `#` heading is
+    the note's title; everything from a second one on is background, not goals."""
     goals: list[tuple[str, list[tuple[str, bool]]]] = []
     current: list[tuple[str, bool]] | None = None
     fence: str | None = None
+    titled = False
     for line in text.splitlines():
         marker = _FENCE.match(line)
         if marker:
@@ -207,6 +215,10 @@ def parse_goals(text: str) -> list[Goal]:
         heading = _HEADING.fullmatch(line)
         if heading:
             current = None
+            if len(heading.group(1)) == 1:
+                if titled:
+                    break
+                titled = True
             name = _text(heading.group(2), MAX_NAME)
             if len(heading.group(1)) == 2 and name and len(goals) < MAX_GOALS:
                 current = []
@@ -218,6 +230,11 @@ def parse_goals(text: str) -> list[Goal]:
             if milestone:
                 current.append((milestone, item.group(1) != " "))
     return [Goal(name, tuple(items)) for name, items in goals]
+
+
+def own_goals(text: str, links: Mapping[str, list[str] | None]) -> list[Goal]:
+    """The goals of the note, without the headings the user said are not goals."""
+    return [goal for goal in parse_goals(text) if links.get(goal.name, []) is not None]
 
 
 def recency(last: date | None, today_date: date) -> tuple[str, int | None, str]:
@@ -391,7 +408,7 @@ def _next_step(wanted: set[str], now_rows: list[dict], today_rows: list[dict], t
 
 def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any], *, as_of_epoch: int,
                timezone_name: str, kits: Mapping[str, today.Kit], let_go: Mapping[str, str],
-               goals_text: str | None, links: Mapping[str, str] = {}) -> Home:
+               goals_text: str | None, links: Mapping[str, list[str] | None] = {}) -> Home:
     """Pure: the home view from one snapshot, its Current Situation, the goals note and local state."""
     zone = ZoneInfo(timezone_name)
     moment = datetime.fromtimestamp(as_of_epoch, zone)
@@ -412,11 +429,12 @@ def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any],
         warnings.append("goals_note_too_large")
         goals_text = ""
     in_use = sorted({p for t in tasks if t.get("archived") is not True for p in _projects(t)}, key=str.casefold)
-    for goal in parse_goals(goals_text or ""):
+    for goal in own_goals(goals_text or "", links):
         wanted = goal_projects(goal.name, links)
         level, days, label = recency(_last_completion(tasks, wanted, today_date), today_date)
         goal_rows.append({
             "name": goal.name, "recency": level, "days": days, "label": label,
+            "projects": [p for p in in_use if p.casefold() in wanted],
             "matched": bool(wanted & {p.casefold() for t in tasks for p in _projects(t)}),
             "milestones": [{"text": text, "done": done} for text, done in goal.milestones],
             "next": _next_step(wanted, now_rows, today_all, tasks, loose_rows, zone, today_date)})
@@ -429,7 +447,8 @@ def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any],
         "now": now_rows,
         "today": {"rows": today_all[:MAX_TODAY_ROWS], "more": max(0, len(today_all) - MAX_TODAY_ROWS)},
         "loose": {"rows": loose_rows[:MAX_LOOSE_ROWS], "more": max(0, len(loose_rows) - MAX_LOOSE_ROWS)},
-        "goals": {"note": goals_text is not None, "rows": goal_rows, "projects": in_use},
+        "goals": {"note": goals_text is not None, "rows": goal_rows, "projects": in_use,
+                  "not_goals": [g.name for g in parse_goals(goals_text or "") if links.get(g.name, []) is None]},
         "warnings": sorted(set(warnings)),
     }
     if tv.state == "incomplete":

@@ -160,11 +160,45 @@ def test_goals_note_headings_and_milestones():
     assert home.parse_goals("## Bad\x07name\n## " + "x" * 81 + "\n## Fine\n- [ ] ok\x07\n") == [home.Goal("Fine", ())]
 
 
+def test_everything_below_a_second_top_heading_is_background():
+    background = "# Around the goals\n## Constraints\n- [ ] Not a milestone\n## Open questions\n"
+    assert home.parse_goals(GOALS + background) == home.parse_goals(GOALS)
+    assert home.parse_goals("## French\n" + "# My notes\n## Thesis\n" + background) == [home.Goal("French", ()), home.Goal("Thesis", ())]
+    assert home.parse_goals("# Goals\n```\n# a comment in code\n```\n## French\n") == [home.Goal("French", ())]
+
+
+def test_the_projects_of_a_goal_are_the_users_choice():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, state = vault_in(temp), Path(temp) / "home"
+        t(vault, "spoke", status="done", projects=("French",), completed="2026-11-20")
+        t(vault, "cards", status="done", projects=("Anki Recovery",), completed="2026-11-28")
+
+        def goals() -> dict:
+            return read(vault, temp, goals="# Goals\n## French\n## Constraints\n").view["goals"]
+
+        def french() -> tuple:
+            row = goals()["rows"][0]
+            return row["projects"], row["days"], row["matched"]
+        assert french() == (["French"], 8, True), french()  # by its name, until the user chooses
+        home.save_link(state, "French", ["French", "Anki Recovery"])
+        assert french() == (["Anki Recovery", "French"], 0, True), french()
+        home.save_link(state, "French", [])
+        assert french() == ([], None, False), french()
+        home.save_link(state, "Constraints", None)
+        assert [g["name"] for g in goals()["rows"]] == ["French"] and goals()["not_goals"] == ["Constraints"]
+        home.save_link(state, "Constraints", [])
+        assert [g["name"] for g in goals()["rows"]] == ["French", "Constraints"] and goals()["not_goals"] == []
+        # Files written before change 0022, and damaged ones.
+        (state / "goal-links.json").write_text('{"French": "Anki Recovery", "Constraints": "", "Odd": 3, "Worse": [1]}')
+        assert home.load_links(state) == {"French": ["Anki Recovery"], "Constraints": []}
+        assert french() == (["Anki Recovery"], 0, True), french()
+
+
 def test_missing_and_oversized_goals_notes():
     with tempfile.TemporaryDirectory() as temp:
         vault = vault_in(temp)
         goals = read(vault, temp).view["goals"]
-        assert goals == {"note": False, "rows": [], "projects": []}, goals
+        assert goals == {"note": False, "rows": [], "projects": [], "not_goals": []}, goals
         big = "## French\n" + "x" * (40 * 1024)
         view = read(vault, temp, goals=big).view
         assert view["goals"]["note"] is True and view["goals"]["rows"] == []

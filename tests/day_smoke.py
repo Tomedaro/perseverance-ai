@@ -97,10 +97,12 @@ class Day(unittest.TestCase):
         self.assertEqual([c["title"] for c in plan["caught"]], ["Go to the church"])
         self.assertEqual([(g["name"], g["projects"], g["days"], g["ask"]) for g in plan["goals"]],
                          [("French", ["French"], 8, False), ("Finish the thesis", [], None, True)])
-        home.save_link(self.home, "Finish the thesis", "Thesis")
+        home.save_link(self.home, "Finish the thesis", ["Thesis"])
         self.assertEqual([(g["projects"], g["ask"]) for g in self.view()["goals"]], [(["French"], False), (["Thesis"], False)])
-        home.save_link(self.home, "Finish the thesis", "")
+        home.save_link(self.home, "Finish the thesis", [])
         self.assertEqual([(g["projects"], g["ask"]) for g in self.view()["goals"]], [(["French"], False), ([], False)])
+        home.save_link(self.home, "Finish the thesis", None)
+        self.assertEqual([g["name"] for g in self.view()["goals"]], ["French"])
 
     def test_tomorrow_offers_what_is_left_of_today(self):
         t(self.vault, "church", scheduled="2026-11-29T10:30")
@@ -314,7 +316,7 @@ class Day(unittest.TestCase):
 
     def test_closing_writes_only_what_was_chosen(self):
         self.evening_tasks()
-        home.save_link(self.home, "Finish the thesis", "Thesis")
+        home.save_link(self.home, "Finish the thesis", ["Thesis"])
         before = {name: self.text(name) for name in ("church", "speak", "photos", "later", "letter")}
         result = self.close(self.evening(), church="tomorrow", speak="done", photos="let_go", letter="done")
         self.assertEqual(result, {"ok": True, "changed": 4, "failed": [], "lit": ["French", "Finish the thesis"]})
@@ -443,7 +445,11 @@ class Day(unittest.TestCase):
         plan = run("view")
         self.assertEqual([i["title"] for i in plan["items"]], ["church"])
         self.assertEqual(run("undo"), {"ok": False, "error": "Nothing to undo."})
-        self.assertEqual(run("link", "Finish the thesis", "Thesis"), {"ok": True})
+        for args, saved in ((("Finish the thesis", "Thesis", "French"), ["Thesis", "French"]), (("Finish the thesis",), []),
+                            (("--not-a-goal", "--", "Finish the thesis"), None), (("--", "- odd", "Thesis"), ["Thesis"])):
+            self.assertEqual(run("link", *args), {"ok": True})
+            goal = "- odd" if "- odd" in args else "Finish the thesis"
+            self.assertEqual(home.load_links(self.tmp / "xdg/perseverance-ai/home")[goal], saved)
         plan["items"][0]["at"] = "22:00"
         self.assertEqual(run("keep", text=json.dumps(plan))["changed"], 1)
         self.assertEqual(run("undo"), {"ok": True, "failed": []})

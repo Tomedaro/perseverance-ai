@@ -21,10 +21,7 @@ ShellRoot {
     readonly property var latin: /^[\u0000-\u024F\u1E00-\u1EFF\u2000-\u206F\u20A0-\u20CF\u2100-\u21FF\u2460-\u27BF]*$/
     function face(s) { return latin.test(s || "") ? crt : mono }
     function px(s, n) { return latin.test(s || "") ? n : Math.round(n * 0.7) }
-    // Goals note headings that match no project and hold no milestones are sections, not goals.
-    readonly property bool goalsUnshaped: !!viewData && viewData.goals.note && viewData.goals.rows.length > 0
-        && viewData.goals.rows.every(g => !g.matched && g.milestones.length === 0)
-    readonly property bool anyUnmatched: !!viewData && viewData.goals.rows.some(g => !g.matched)
+    readonly property bool noGoals: !!viewData && viewData.goals.note && viewData.goals.rows.length === 0 && !viewData.warnings.includes("goals_note_too_large")
     // Amber Cathode; muted and control match the bar's contrast-checked values (~/NixOS modules/themes/amber-cathode.nix).
     readonly property var p: ({bg:"#0c0a04", surface:"#110e06", selected:"#221a08", border:"#2a2208", line:"#5a4410", control:"#9d7527", read:"#f0b46a", text:"#e07828", hi:"#ffb000", muted:"#b67432", faint:"#6a4e14", glow:"#ffc844"})
     property var viewData: null
@@ -34,6 +31,8 @@ ShellRoot {
     property var problems: null
     property bool refreshPending: false
     property string problemId: ""
+    property string goalOpen: ""      // the goal whose projects are being chosen
+    property bool linking: false
     property string toast: ""
     property var undoRow: null
     property int fit: 0
@@ -120,7 +119,7 @@ ShellRoot {
         screenTarget = screenForFocus(monitor); homeWorkspace = workspace || ""; shown = true; selection = 0; choosePicked = false; problems = null;
         planning = false; closing = false; kept = ""; minute++;
         if (listener !== "" && !momentsProcess.running) momentsProcess.running = true;
-        caughtOpen = ""; deleting = ""; earlierShown = false; readCaught();
+        caughtOpen = ""; deleting = ""; earlierShown = false; goalOpen = ""; readCaught();
         refresh(); Qt.callLater(() => keys.forceActiveFocus());
     }
     function hidePanel() { shown = false; stopListening() }
@@ -336,12 +335,19 @@ ShellRoot {
         else return;
         event.accepted = true;
     }
-    function linkGoal(goal, project) {
-        callDay(project ? ["link", goal, project] : ["link", goal], null, r => {
-            if (!r || !r.ok) { planSay = "Couldn't save that. Try again."; return }
-            if (day) day = Object.assign({}, day, {goals:day.goals.map(g => g.name === goal ? Object.assign({}, g, {ask:false, projects:project ? [project] : []}) : g)});
+    // projects: the whole new list; null = this heading is not a goal.
+    function linkGoal(name, projects) {
+        if (linking) return;
+        linking = true;
+        callDay(projects ? ["link", "--", name].concat(projects) : ["link", "--not-a-goal", "--", name], null, r => {
+            linking = false;
+            if (!r || !r.ok) { if (planning) planSay = "Couldn't save that. Try again."; else say("Couldn't save that. Try again."); return }
+            if (day) day = Object.assign({}, day, {goals:day.goals.filter(g => projects || g.name !== name).map(g => g.name === name ? Object.assign({}, g, {ask:false, projects:projects}) : g)});
             refresh();
         });
+    }
+    function toggleProject(goal, project) {
+        linkGoal(goal.name, goal.projects.includes(project) ? goal.projects.filter(p => p !== project) : goal.projects.concat([project]));
     }
     function planViewKey(event) {
         let i = planIndex(), typed = event.text;
@@ -764,8 +770,9 @@ ShellRoot {
                             Small { Layout.fillWidth: true; wrapMode: Text.Wrap; color: root.p.read; text: root.planGoal ? "Which project belongs to your goal “" + root.planGoal.name + "”?" : "" }
                             Flow {
                                 Layout.fillWidth: true; spacing: 6
-                                Repeater { model: root.planGoal ? root.day.projects : []; Key { required property string modelData; label: modelData; onPressed: root.linkGoal(root.planGoal.name, modelData) } }
-                                Key { label: "NONE OF THESE"; onPressed: root.linkGoal(root.planGoal.name, "") }
+                                Repeater { model: root.planGoal ? root.day.projects : []; Key { required property string modelData; label: modelData; onPressed: root.linkGoal(root.planGoal.name, [modelData]) } }
+                                Key { label: "NO PROJECT YET"; onPressed: root.linkGoal(root.planGoal.name, []) }
+                                Key { label: "NOT A GOAL"; onPressed: root.linkGoal(root.planGoal.name, null) }
                             }
                         }
                         Rectangle {
@@ -1088,46 +1095,65 @@ ShellRoot {
                         Kicker { label: "GOALS"; side: "glow = recent progress · track = your milestones" }
                         RowLayout { visible: root.viewData && !root.viewData.goals.note; Glow { text: "No goals yet"; font.family: root.face(text); font.pixelSize: root.px(text, 25) } Key { label: "PLAN"; onPressed: root.askPlanner() } }
                         ColumnLayout {
-                            visible: root.goalsUnshaped; Layout.fillWidth: true; spacing: 8
-                            Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "These headings look like sections, not goals."; font.family: root.face(text); font.pixelSize: root.px(text, 25) }
-                            Small { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Give each goal its own ## heading named like its project (## French), with - [ ] milestones under it. Projects in use: " + (root.viewData ? root.viewData.goals.projects.join(", ") : "") + "." }
+                            visible: root.noGoals; Layout.fillWidth: true; spacing: 8
+                            Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Your goals note has no goals the panel can read."; font.family: root.face(text); font.pixelSize: root.px(text, 25) }
+                            Small { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Give each goal its own ## heading, with - [ ] milestones under it. Put everything else below a second # heading." }
                             Row { spacing: 8; Key { label: "OPEN GOALS"; onPressed: root.action("open-goals", null) } Key { label: "ASK THE PLANNER"; onPressed: root.askPlanner() } }
                         }
-                        Small { visible: !root.goalsUnshaped && root.anyUnmatched; Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Goals match tasks by project. Projects in use: " + (root.viewData ? root.viewData.goals.projects.join(", ") : "") + "." }
                         Repeater {
-                            model: root.viewData && root.viewData.goals.note && !root.goalsUnshaped ? root.viewData.goals.rows : []
-                            Item {
-                                id: goal; required property var modelData; Layout.fillWidth: true
-                                implicitHeight: Math.max(58, nameColumn.implicitHeight, trackColumn.implicitHeight, nextColumn.implicitHeight) + 12
-                                opacity: root.reading || (root.viewData && root.viewData.state === "incomplete") ? 0.5 : 1
-                                readonly property int nextIndex: modelData.milestones.findIndex(m => !m.done)
-                                Column { id: nameColumn; width: 175; anchors.verticalCenter: parent.verticalCenter
-                                    Glow { width: parent.width; elide: Text.ElideRight; text: goal.modelData.name; font.family: root.face(text); font.pixelSize: root.px(text, 28); color: ["lit","warm"].includes(goal.modelData.recency) ? root.p.hi : goal.modelData.recency === "cooling" ? root.p.text : goal.modelData.recency === "dim" ? root.p.muted : root.p.faint; glow: goal.modelData.recency === "lit" ? 1 : goal.modelData.recency === "warm" ? 0.7 : goal.modelData.recency === "cooling" ? 0.3 : 0.1; glowing: !["cold","none"].includes(goal.modelData.recency) }
-                                    Small { text: goal.modelData.label; color: root.p.muted }
-                                }
-                                Column { id: trackColumn; x: 190; width: 315; anchors.verticalCenter: parent.verticalCenter; spacing: 3
-                                    Item { width: parent.width; height: 38; visible: goal.modelData.milestones.length > 0
-                                        Rectangle { x: 5; y: 8; width: parent.width - 10; height: 1; color: root.p.line }
-                                        Repeater { model: goal.modelData.milestones
-                                            Item { id: stone; required property var modelData; required property int index; x: index * (parent.width - 12) / Math.max(1, goal.modelData.milestones.length - 1); width: 12; height: 18
-                                                Rectangle { width: 12; height: 12; y: 2; color: stone.modelData.done ? root.p.hi : root.p.bg; border.color: stone.index === goal.nextIndex ? root.p.hi : root.p.line; border.width: stone.index === goal.nextIndex ? 2 : 1; property real pulse: 1; opacity: stone.index === goal.nextIndex ? pulse : 1
-                                                    SequentialAnimation on pulse { running: stone.index === goal.nextIndex && !root.reducedMotion; loops: Animation.Infinite; NumberAnimation { to: 0.4; duration: 450 } NumberAnimation { to: 1; duration: 450 } }
-                                                }
-                                                HoverHandler { id: stoneHover }
-                                                Rectangle { visible: stoneHover.hovered; z: 5; y: -25; width: tip.implicitWidth + 12; height: 22; color: root.p.selected; border.color: root.p.line; Small { id: tip; anchors.centerIn: parent; text: stone.modelData.text; color: root.p.hi } }
-                                            }
+                            model: root.viewData ? root.viewData.goals.rows : []
+                            ColumnLayout {
+                                id: goalRow; required property var modelData; Layout.fillWidth: true; spacing: 0
+                                Item {
+                                    id: goal; readonly property var modelData: goalRow.modelData; Layout.fillWidth: true
+                                    implicitHeight: Math.max(58, nameColumn.implicitHeight, trackColumn.implicitHeight, nextColumn.implicitHeight) + 12
+                                    opacity: root.reading || (root.viewData && root.viewData.state === "incomplete") ? 0.5 : 1
+                                    readonly property int nextIndex: modelData.milestones.findIndex(m => !m.done)
+                                    Column { id: nameColumn; width: 175; anchors.verticalCenter: parent.verticalCenter
+                                        Glow { width: parent.width; elide: Text.ElideRight; text: goal.modelData.name; font.family: root.face(text); font.pixelSize: root.px(text, 28); color: ["lit","warm"].includes(goal.modelData.recency) ? root.p.hi : goal.modelData.recency === "cooling" ? root.p.text : goal.modelData.recency === "dim" ? root.p.muted : root.p.faint; glow: goal.modelData.recency === "lit" ? 1 : goal.modelData.recency === "warm" ? 0.7 : goal.modelData.recency === "cooling" ? 0.3 : 0.1; glowing: !["cold","none"].includes(goal.modelData.recency) }
+                                        Small { text: goal.modelData.label; color: root.p.muted }
+                                        Small {
+                                            visible: root.dayer !== ""; width: parent.width; elide: Text.ElideRight
+                                            text: (root.goalOpen === goal.modelData.name ? "▾ " : "▸ ") + (goal.modelData.projects.join(", ") || "choose a project")
+                                            color: projectMouse.containsMouse || root.goalOpen === goal.modelData.name ? root.p.hi : root.p.muted
+                                            MouseArea { id: projectMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { keys.forceActiveFocus(); root.goalOpen = root.goalOpen === goal.modelData.name ? "" : goal.modelData.name } }
                                         }
-                                        Small { y: 22; text: goal.nextIndex >= 0 ? goal.modelData.milestones[goal.nextIndex].text : ""; color: root.p.hi }
                                     }
-                                    Key { visible: goal.modelData.milestones.length === 0; label: "+ ADD MILESTONES"; onPressed: root.action("open-goals", {id:goal.modelData.name}) }
-                                    Small { visible: !goal.modelData.matched; width: parent.width; elide: Text.ElideRight; text: "no tasks in this project yet" }
+                                    Column { id: trackColumn; x: 190; width: 315; anchors.verticalCenter: parent.verticalCenter; spacing: 3
+                                        Item { width: parent.width; height: 38; visible: goal.modelData.milestones.length > 0
+                                            Rectangle { x: 5; y: 8; width: parent.width - 10; height: 1; color: root.p.line }
+                                            Repeater { model: goal.modelData.milestones
+                                                Item { id: stone; required property var modelData; required property int index; x: index * (parent.width - 12) / Math.max(1, goal.modelData.milestones.length - 1); width: 12; height: 18
+                                                    Rectangle { width: 12; height: 12; y: 2; color: stone.modelData.done ? root.p.hi : root.p.bg; border.color: stone.index === goal.nextIndex ? root.p.hi : root.p.line; border.width: stone.index === goal.nextIndex ? 2 : 1; property real pulse: 1; opacity: stone.index === goal.nextIndex ? pulse : 1
+                                                        SequentialAnimation on pulse { running: stone.index === goal.nextIndex && !root.reducedMotion; loops: Animation.Infinite; NumberAnimation { to: 0.4; duration: 450 } NumberAnimation { to: 1; duration: 450 } }
+                                                    }
+                                                    HoverHandler { id: stoneHover }
+                                                    Rectangle { visible: stoneHover.hovered; z: 5; y: -25; width: tip.implicitWidth + 12; height: 22; color: root.p.selected; border.color: root.p.line; Small { id: tip; anchors.centerIn: parent; text: stone.modelData.text; color: root.p.hi } }
+                                                }
+                                            }
+                                            Small { y: 22; text: goal.nextIndex >= 0 ? goal.modelData.milestones[goal.nextIndex].text : ""; color: root.p.hi }
+                                        }
+                                        Key { visible: goal.modelData.milestones.length === 0; label: "+ ADD MILESTONES"; onPressed: root.action("open-goals", {id:goal.modelData.name}) }
+                                        Small { visible: !goal.modelData.matched && goal.modelData.projects.length > 0; width: parent.width; elide: Text.ElideRight; text: "no tasks in this project yet" }
+                                    }
+                                    Column { id: nextColumn; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: Math.max(100, parent.width - 535); spacing: 4
+                                        Small { text: "NEXT STEP" }
+                                        Glow { visible: goal.modelData.next !== null; width: parent.width; text: goal.modelData.next ? goal.modelData.next.title + (goal.modelData.next.when ? " · " + goal.modelData.next.when : "") : ""; elide: Text.ElideRight; font.family: root.face(text); font.pixelSize: root.px(text, 22) }
+                                        Row { visible: goal.modelData.next === null; spacing: 8; Small { text: "no next step"; anchors.verticalCenter: parent.verticalCenter } Key { label: "PLAN"; onPressed: root.plan() } }
+                                    }
                                 }
-                                Column { id: nextColumn; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: Math.max(100, parent.width - 535); spacing: 4
-                                    Small { text: "NEXT STEP" }
-                                    Glow { visible: goal.modelData.next !== null; width: parent.width; text: goal.modelData.next ? goal.modelData.next.title + (goal.modelData.next.when ? " · " + goal.modelData.next.when : "") : ""; elide: Text.ElideRight; font.family: root.face(text); font.pixelSize: root.px(text, 22) }
-                                    Row { visible: goal.modelData.next === null; spacing: 8; Small { text: "no next step"; anchors.verticalCenter: parent.verticalCenter } Key { label: "PLAN"; onPressed: root.plan() } }
+                                Flow {
+                                    visible: root.goalOpen === goalRow.modelData.name; Layout.fillWidth: true; Layout.bottomMargin: 12; spacing: 6
+                                    Small { height: 26; verticalAlignment: Text.AlignVCenter; color: root.p.read; text: "Finished tasks count from" }
+                                    Repeater { model: root.viewData ? root.viewData.goals.projects : []; Key { required property string modelData; label: modelData; picked: goalRow.modelData.projects.includes(modelData); onPressed: root.toggleProject(goalRow.modelData, modelData) } }
+                                    Key { label: "NOT A GOAL"; onPressed: root.linkGoal(goalRow.modelData.name, null) }
                                 }
                             }
+                        }
+                        Flow {
+                            visible: root.dayer !== "" && !!root.viewData && root.viewData.goals.not_goals.length > 0; Layout.fillWidth: true; spacing: 6
+                            Small { height: 26; verticalAlignment: Text.AlignVCenter; text: "Not goals. Press one to bring it back:" }
+                            Repeater { model: root.viewData ? root.viewData.goals.not_goals : []; Key { required property string modelData; label: modelData; onPressed: { root.goalOpen = modelData; root.linkGoal(modelData, []) } } }
                         }
                     }
                 }

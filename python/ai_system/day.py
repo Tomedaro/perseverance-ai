@@ -6,7 +6,7 @@
     evening  what today held, to close it
     close    writes what the user chose for each task: done, tomorrow or let go
     undo     puts back what the last `keep` or `close` changed
-    link     remembers which project a goal belongs to
+    link     remembers which projects a goal has, or that a heading is not a goal
 
 Only `keep`, `close` and `undo` change tasks. `draft`, `keep` and `close` read JSON on standard input. Every command
 prints one JSON line.
@@ -197,7 +197,7 @@ def view(vault: Path, *, now: datetime, day: date, state: State, home_dir: Path)
     projects = sorted({p for t in tasks if t.get("archived") is not True for p in home._projects(t)}, key=str.casefold)
     known, links = {p.casefold() for p in projects}, home.load_links(home_dir)
     goals = []
-    for goal in home.parse_goals(read_goals_note(vault)[0] or ""):
+    for goal in home.own_goals(read_goals_note(vault)[0] or "", links):
         names = home.goal_projects(goal.name, links)
         last = home._last_completion(tasks, names, now.date())
         goals.append({"name": goal.name, "projects": [p for p in projects if p.casefold() in names],
@@ -583,7 +583,7 @@ def close(vault: Path, plan: dict[str, Any], state: State, *, now: datetime, hom
     finished = {p.casefold() for c in made if c["choice"] == "done" for p in c["projects"]}
     links = home.load_links(home_dir)
     return {"ok": True, "changed": len(made), "failed": failed,
-            "lit": [g.name for g in home.parse_goals(read_goals_note(vault)[0] or "")
+            "lit": [g.name for g in home.own_goals(read_goals_note(vault)[0] or "", links)
                     if finished & home.goal_projects(g.name, links)]}
 
 
@@ -638,7 +638,8 @@ def main(argv: list[str] | None = None) -> int:
         commands.add_parser(name)
     link = commands.add_parser("link")
     link.add_argument("goal")
-    link.add_argument("project", nargs="?", default="", help="left out: this heading belongs to no project")
+    link.add_argument("projects", nargs="*", help="left out: this goal has no project")
+    link.add_argument("--not-a-goal", action="store_true")
     args = parser.parse_args(argv)
     vault = args.vault.expanduser()
     now = datetime.fromtimestamp(time.time(), ZoneInfo(args.timezone or local_zone_name()))
@@ -662,7 +663,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "undo":
             result = undo(vault, state)
         else:
-            home.save_link(base, args.goal, args.project)
+            home.save_link(base, args.goal, None if args.not_a_goal else args.projects)
             result = {"ok": True}
     except (DayError, OSError, ValueError, KeyError, TypeError, PlanningUnavailable) as error:
         # Only our own messages are shown; a system error could name a file.

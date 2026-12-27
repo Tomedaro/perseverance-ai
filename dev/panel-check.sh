@@ -256,5 +256,31 @@ export FAKE_HOUR=0
 fresh_view evening-late closeOn
 grim "$out/evening-late.png"
 kill "$qs_pid"; wait "$qs_pid" 2>/dev/null || true; qs_pid=
-if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk,listen,catch,day,day-offline,evening,evening-late}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
-echo "PASS: six states, keyboard actions, stable hover, listen row, caught section, plan card, Plan view and closing the day ($out)"
+
+# Goals (change 0022): the real home engine; choose a project, take a heading out of the goals and bring it back.
+export PERSEVERANCE_HOME_CMD="$root/tests/panel/real-home" FAKE_HOUR=8
+unset PERSEVERANCE_CATCH_CMD PERSEVERANCE_LISTEN_CMD
+links="$XDG_STATE_HOME/perseverance-ai/home/goal-links.json"
+linked() { python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])) != json.loads(sys.argv[2]))' "$links" "$1" || { echo "FAIL: goal links are not $1"; exit 1; }; }
+printf '# Goals\n## Speak French at work\n## Constraints\n# Around the goals\n## Open questions\n' >"$DAY_VAULT/Perseverance/Goals.md"
+notes >"$tmp/notes-before"
+fresh_view goals toggleOn                                            # opened and hidden again: only home is needed
+quickshell ipc -p "$root/quickshell/home" call perseverance toggle; sleep 3
+grim "$out/goals.png"
+echo "560 793" >&"$clicks"; sleep 1.5                                # the first goal's projects
+echo "727 800" >&"$clicks"; sleep 2.5                                # French on
+grim "$out/goals-linked.png"
+linked '{"Speak French at work": ["French"]}'
+echo "727 800" >&"$clicks"; sleep 2.5                                # and off
+linked '{"Speak French at work": []}'
+echo "560 897" >&"$clicks"; sleep 1.5                                # the second one
+echo "812 885" >&"$clicks"; sleep 2.5                                # NOT A GOAL
+grim "$out/goals-hidden.png"
+linked '{"Speak French at work": [], "Constraints": null}'
+echo "830 857" >&"$clicks"; sleep 2.5                                # bring it back
+grim "$out/goals-back.png"
+linked '{"Speak French at work": [], "Constraints": []}'
+notes | cmp - "$tmp/notes-before"
+kill "$qs_pid"; wait "$qs_pid" 2>/dev/null || true; qs_pid=
+if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk,listen,catch,day,day-offline,evening,evening-late,goals}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
+echo "PASS: six states, keyboard actions, stable hover, listen row, caught section, plan card, Plan view, closing the day and goals ($out)"

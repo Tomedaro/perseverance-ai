@@ -66,6 +66,8 @@ To plan a day, press **Super+I**, then `p`; see [Change 0020](changes/0020-plan-
 
 To close a day, press **Super+I**, then `e`: mark each unfinished task done, tomorrow or let go, add anything else you finished, and press CLOSE THE DAY. Only that writes to your tasks, and it can be undone; see [Change 0021](changes/0021-evening-close/SPEC.md).
 
+In the goals note (`Perseverance/Goals.md`), every `##` heading is a goal, until a second `#` heading: what is below that one is background. Finished tasks light a goal through its projects. Until you choose, that is the project with the goal's name; press the project line under a goal to change it. See [Change 0022](changes/0022-goals-and-sections/SPEC.md).
+
 Reminders: at 09:00 a notification offers "Plan now", which opens the Plan view, and at 19:00 "Close the day". The morning one is skipped when you already planned that morning or kept the day; the evening one when you closed the day, kept tomorrow or had a planning conversation that evening. Configured in `~/NixOS` (`modules/services/perseverance`); see [Change 0008](changes/0008-planning-reminders/SPEC.md).
 
 ## Implementation references

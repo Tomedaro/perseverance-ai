@@ -111,6 +111,9 @@ Output fields:
 - reply: what you say to the user now.
 - goals_note: null unless you are proposing a full replacement of the goals note (Markdown). Propose it only
   once goals are clear enough, and keep everything the user said that still holds. Never include "#task".
+  Start with "# Goals". Give every goal its own "## " heading, named like the project its tasks use, with the
+  milestones the user named as "- [ ]" lines under it. Put everything that is not a goal (constraints, open
+  questions) after them, under a second "# " heading: headings there are not read as goals.
 - tasks: proposed new tasks (empty list when none). Do not re-propose tasks that already exist in the context.
   Never propose more than {max_tasks}. scheduled is null, YYYY-MM-DD, or YYYY-MM-DDTHH:MM in the user's local
   time and within {horizon} days. project is a short project name or null. why is one short sentence linking
