@@ -8,6 +8,7 @@ Item {
     property bool ahead: false       // a day that has not begun: dawn, and no clock
     property var flags: []           // {at, dur, n, mine, past, picked}; at in minutes
     property bool editable: false
+    property int fire: -1            // where the user stopped, in minutes; -1 = nowhere
     property int rows: 62
     property string mono
     property string crt
@@ -35,7 +36,7 @@ Item {
         }
         return out.join("");
     }
-    function paint(minutes, H) {
+    function paint(minutes, H, fire) {
         const W = 291, small = H / 62, t = minutes / 60, sunX = Math.max(0, Math.min(1, (minutes - from) / (to - from))) * W;
         const up = Math.sin(Math.PI * Math.max(0, Math.min(12.5, t - 7)) / 12.5), day = Math.min(1, up * 2.2), night = t > 19.5 || t < 6.5;
         const sunY = H - 20 * small - up * (H - 20 * small - 14), moonY = 13 * small;
@@ -62,12 +63,17 @@ Item {
             const path = Math.min(H - 1, ground + 2);
             if (x < sunX) lines[path][x] = 6; else if (x % 4 === 0) lines[path][x] = 4;
         }
+        // A small fire on the path marks where the user stopped.
+        if (fire >= 0) {
+            const left = Math.max(0, Math.min(W - 5, Math.round((fire - from) / (to - from) * W) - 2)), foot = Math.min(H - 1, H - Math.round(5 + 1.6 * Math.sin((left + 2) / 33) + Math.sin((left + 2) / 11)) + 2);
+            ["..7..", ".78..", ".787.", "67876", "54445"].forEach((row, j) => { for (let i = 0; i < 5; i++) if (row[i] !== ".") lines[foot + j - 4][left + i] = Number(row[i]) });
+        }
         const xpm = ["/* XPM */\nstatic char *l[] = {\n\"" + W + " " + H + " 9 1\""].concat(colors.map((c, i) => "\"" + i + " c " + c + "\""), lines.map(l => "\"" + l.join("") + "\"")).join(",\n") + "};\n";
         return "data:image/x-xpixmap;base64," + base64(xpm);
     }
     component Tick: Text { color: "#b67432"; font.family: scape.mono; font.pixelSize: 10; textFormat: Text.PlainText }
 
-    Image { id: picture; width: parent.width; height: scape.rows * 3; smooth: false; cache: false; source: scape.visible && scape.width > 0 ? scape.paint(scape.ahead ? scape.from : scape.now, scape.rows) : "" }
+    Image { id: picture; width: parent.width; height: scape.rows * 3; smooth: false; cache: false; source: scape.visible && scape.width > 0 ? scape.paint(scape.ahead ? scape.from : scape.now, scape.rows, scape.fire) : "" }
     Rectangle { y: picture.height; width: parent.width; height: 1; color: "#5a4410" }
     Repeater {
         model: [8, 10, 12, 14, 16, 18, 20, 22]

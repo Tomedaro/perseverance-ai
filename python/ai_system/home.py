@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 from zoneinfo import ZoneInfo
 
-from . import today
+from . import resume, today
 from .declared_intent_cli import build_tasknotes_situation
 from .io_utils import atomic_write_json
 from .planning import GOALS_NOTE, MAX_GOALS_BYTES, local_zone_name, read_goals_note
@@ -52,9 +52,9 @@ def default_state_dir() -> Path:
     return base / "perseverance-ai" / "home"
 
 
-def closing_day(now: datetime) -> date:
-    """The day an evening belongs to: until four in the morning it is still the one before."""
-    return (now - timedelta(hours=4)).date()
+def _session() -> str | None:
+    """Workspace numbers mean something only within one Hyprland session."""
+    return os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or None
 
 
 # --- Small helpers ---------------------------------------------------------------
@@ -274,6 +274,8 @@ class Home:
     today_view: today.TodayView
     targets: dict[str, today.Target]  # every row ID shown, and where it opens
     loose: dict[str, str]  # loose-end row ID -> dateModified, for let go
+    tasks: dict[str, dict]  # every open task by row ID: what Start and Resume may act on
+    kits: Mapping[str, today.Kit]
 
 
 def _block_minutes(block: Mapping[str, Any]) -> int | None:
@@ -285,7 +287,7 @@ def _block_minutes(block: Mapping[str, Any]) -> int | None:
 
 
 def _today_rows(tasks: list[dict], snapshot: dict, zone: ZoneInfo, today_date: date,
-                current: set[str], startable: set[str]) -> list[dict[str, Any]]:
+                current: set[str]) -> list[dict[str, Any]]:
     rows: list[tuple[str, dict[str, Any]]] = []
     by_id = {str(t.get("id") or t["path"]): t for t in tasks}
     for task in tasks:
@@ -326,7 +328,7 @@ def _today_rows(tasks: list[dict], snapshot: dict, zone: ZoneInfo, today_date: d
         seen.add(key)
         if row["status"] != "done" and row["id"] in current:
             row["status"] = "current"
-        row["action"] = None if row["status"] == "done" else "start" if row["id"] in startable else "open"
+        row["action"] = None if row["status"] == "done" else "start" if row["id"].startswith("task:") else "open"
         result.append(row)
     return result
 
@@ -343,7 +345,7 @@ def _loose_rows(tasks: list[dict], zone: ZoneInfo, today_date: date,
         if let_go.get(row_id) == modified:
             continue  # let go; a change to the task in the vault brings it back
         row = {"id": row_id, "title": str(task["title"]), "project": (_projects(task) or [None])[0],
-               "estimate": _estimate(task), "carried_from": None}
+               "estimate": _estimate(task), "carried_from": None, "action": "start"}
         scheduled = task.get("scheduled")
         if scheduled is None:
             unscheduled.append((modified, row, modified))
@@ -372,7 +374,7 @@ def _now_rows(view: today.TodayView, tasks_by_path: Mapping[str, dict]) -> list[
             when = "TODAY" if row.when == "Today" else "NEXT " + row.when.split("–")[0]
         result.append({"id": _row_id(row), "title": row.label, "when": when,
                        "project": (_projects(task) or [None])[0] if task else None,
-                       "estimate": _estimate(task), "action": "start" if row.kit else "open",
+                       "estimate": _estimate(task), "action": "start" if task else "open",
                        "opens": row.kit.opens if row.kit else None})
     return result
 
@@ -408,7 +410,8 @@ def _next_step(wanted: set[str], now_rows: list[dict], today_rows: list[dict], t
 
 def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any], *, as_of_epoch: int,
                timezone_name: str, kits: Mapping[str, today.Kit], let_go: Mapping[str, str],
-               goals_text: str | None, links: Mapping[str, list[str] | None] = {}) -> Home:
+               goals_text: str | None, links: Mapping[str, list[str] | None] = {},
+               places: Mapping[str, Any] | None = None) -> Home:
     """Pure: the home view from one snapshot, its Current Situation, the goals note and local state."""
     zone = ZoneInfo(timezone_name)
     moment = datetime.fromtimestamp(as_of_epoch, zone)
@@ -418,10 +421,23 @@ def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any],
     tv = today.choose_view(snapshot, situation, as_of_epoch=as_of_epoch, timezone_name=timezone_name, kits=kits)
 
     now_rows = _now_rows(tv, tasks_by_path)
-    startable = {_row_id(r) for r in tv.rows if r.kit is not None} if tv.state in ("now", "choose", "today") else set()
-    today_all = _today_rows(tasks, snapshot, zone, today_date, {r["id"] for r in now_rows}, startable)
-    loose_all = _loose_rows(tasks, zone, today_date, let_go)
+    state = places or {"on": None, "places": {}, "finished": {}}
+    today_all = _today_rows(tasks, snapshot, zone, today_date, {r["id"] for r in now_rows})
+    # What was called finished waits for the evening close, not among the loose ends.
+    loose_all = [(row, modified) for row, modified in _loose_rows(tasks, zone, today_date, let_go)
+                 if row["id"] not in state["finished"]]
     loose_rows = [row for row, _ in loose_all]
+    for row in now_rows + today_all + loose_rows:
+        row["line"] = state["places"].get(row["id"], {"line": ""})["line"]
+        row["finished"] = row["id"] in state["finished"]
+    open_tasks = {task_row_id(t): t for t in tasks if _open(t)}
+    cards = {}
+    for row_id, task in open_tasks.items():
+        if row_id in let_go and let_go[row_id] == (task.get("dateModified") or ""):
+            continue
+        kit = today.kit_for(task, kits)
+        cards[row_id] = {"title": str(task["title"]), "project": (_projects(task) or [None])[0],
+                         "repeats": bool(task.get("recurrence")), "opens": kit.opens if kit else None}
 
     warnings = list(tv.warnings)
     goal_rows: list[dict[str, Any]] = []
@@ -449,15 +465,17 @@ def build_home(vault: Path, snapshot: dict[str, Any], situation: dict[str, Any],
         "loose": {"rows": loose_rows[:MAX_LOOSE_ROWS], "more": max(0, len(loose_rows) - MAX_LOOSE_ROWS)},
         "goals": {"note": goals_text is not None, "rows": goal_rows, "projects": in_use,
                   "not_goals": [g.name for g in parse_goals(goals_text or "") if links.get(g.name, []) is None]},
+        "resume": resume.view(state, cards, moment, _session()),
         "warnings": sorted(set(warnings)),
     }
     if tv.state == "incomplete":
         view["message"] = UNSUPPORTED_MESSAGE if "unsupported_task_type" in warnings else INCOMPLETE_MESSAGE
 
     row_ids = [r["id"] for r in now_rows + today_all + loose_rows] + \
-        [g["next"]["id"] for g in goal_rows if g["next"] and g["next"]["id"]]
+        [g["next"]["id"] for g in goal_rows if g["next"] and g["next"]["id"]] + \
+        [card["id"] for card in view["resume"].values() if card]
     targets = {row_id: today.Target(row_id.partition(":")[2]) for row_id in row_ids}
-    return Home(Path(vault), view, tv, targets, {row["id"]: modified for row, modified in loose_all})
+    return Home(Path(vault), view, tv, targets, {row["id"]: modified for row, modified in loose_all}, open_tasks, kits)
 
 
 def read_home(vault: Path, *, as_of_epoch: int, timezone_name: str, kit_dir: Path, state_dir: Path,
@@ -468,11 +486,11 @@ def read_home(vault: Path, *, as_of_epoch: int, timezone_name: str, kit_dir: Pat
     situation = build_tasknotes_situation(vault, as_of_epoch=as_of_epoch, timezone_name=timezone_name,
                                           read_policy=read_policy, snapshot=snapshot)
     goals_text, _ = read_goals_note(vault)
+    now = datetime.fromtimestamp(as_of_epoch, ZoneInfo(timezone_name))
     found = build_home(vault, snapshot, situation, as_of_epoch=as_of_epoch, timezone_name=timezone_name,
                        kits=today.load_kits(kit_dir), let_go=load_let_go(state_dir), goals_text=goals_text,
-                       links=load_links(state_dir))
-    evening = closing_day(datetime.fromtimestamp(as_of_epoch, ZoneInfo(timezone_name)))
-    found.view["closed"] = evening.isoformat() in marked_days(Path(state_dir).parent, "closed")
+                       links=load_links(state_dir), places=resume.load(state_dir, now))
+    found.view["closed"] = resume.closing_day(now).isoformat() in marked_days(Path(state_dir).parent, "closed")
     return found
 
 
@@ -482,28 +500,18 @@ class ActionError(Exception):
     """A refused action; its message is shown to the user."""
 
 
-def _kit_row(home: Home, row_id: str) -> int:
-    for index, row in enumerate(home.today_view.rows):
-        if _row_id(row) == row_id and row.kit is not None and home.today_view.state in ("now", "choose", "today"):
-            return index
-    raise ActionError("That item changed; the panel will refresh.")
+STALE = "That item changed; the panel will refresh."
+NOTHING = today.Kit((), ())  # a task without a Start kit still gets a fresh workspace
 
 
-def _guarded(state_dir: Path, row_id: str, now: float) -> bool:
-    """True when this row was started less than START_GUARD_SECONDS ago (a repeated press)."""
-    path = Path(state_dir) / "last-start.json"
-    try:
-        last = json.loads(path.read_text(encoding="utf-8")[:4096])
-        recent = last.get("id") == row_id and 0 <= now - float(last.get("at")) < today.START_GUARD_SECONDS
-    except (OSError, ValueError, TypeError, AttributeError):
-        recent = False
-    if recent:
-        return True
-    folder = Path(state_dir)
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    atomic_write_json(path, {"id": row_id, "at": now})
-    os.chmod(path, 0o600)
-    return False
+def _started(home: Home, row_id: str) -> tuple[today.Kit, today.TodayView]:
+    """The kit of any open task, and the one-row view that Session runs it from."""
+    task = home.tasks.get(row_id)
+    if task is None:
+        raise ActionError(STALE)
+    kit = today.kit_for(task, home.kits) or NOTHING
+    row = today.Row(str(task["title"]), "", today.Target(task["path"]), "Open task note", kit)
+    return kit, today.TodayView("now", (row,), 0, ())
 
 
 def _start_line(kit: today.Kit, result: today.StartResult) -> dict[str, Any]:
@@ -512,36 +520,46 @@ def _start_line(kit: today.Kit, result: today.StartResult) -> dict[str, Any]:
             "workspace_failed": result.workspace_failed}
 
 
-def start(home: Home, row_id: str, *, desktop: today.Desktop, state_dir: Path, emit: Callable[[dict], None],
-          sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.time) -> None:
-    index = _kit_row(home, row_id)
-    kit = home.today_view.rows[index].kit
-    if _guarded(state_dir, row_id, clock()):
+def start(home: Home, row_id: str, *, desktop: today.Desktop, state_dir: Path, now: datetime,
+          emit: Callable[[dict], None], sleep: Callable[[float], None] = time.sleep) -> None:
+    kit, view = _started(home, row_id)
+    on = resume.load(state_dir, now)["on"]
+    if on and on["id"] == row_id and 0 <= now.timestamp() - on["at"] < today.START_GUARD_SECONDS:  # a repeated press
         emit({"ok": True, "ran": False, "failed": [], "workspace_failed": False})
         return
-    session = today.Session(home.vault, home.today_view, _launch, desktop=desktop)
-    emit(_start_line(kit, session.start(index)))
-    _settle(session, sleep)
+    resume.begin(state_dir, row_id, now)
+    session = today.Session(home.vault, view, _launch, desktop=desktop)
+    result = session.start(0)
+    resume.set_workspace(state_dir, row_id, session.workspace, _session())
+    emit(_start_line(kit, result))
+    _settle(session, kit, sleep)
 
 
 def retry(home: Home, row_id: str, indexes: list[int], *, desktop: today.Desktop,
           emit: Callable[[dict], None], sleep: Callable[[float], None] = time.sleep) -> None:
-    index = _kit_row(home, row_id)
-    kit = home.today_view.rows[index].kit
+    kit, view = _started(home, row_id)
     if not indexes or any(not 0 <= i < len(kit.steps) for i in indexes):
         raise ActionError("Nothing to retry.")
     try:
         workspace = desktop.active_workspace()
     except (RuntimeError, AttributeError):
         workspace = None
-    session = today.Session(home.vault, home.today_view, _launch, desktop=desktop)
+    session = today.Session(home.vault, view, _launch, desktop=desktop)
     steps = tuple(kit.steps[i] for i in sorted(set(indexes)))
-    emit(_start_line(kit, session.retry(index, steps, workspace)))
-    _settle(session, sleep)
+    emit(_start_line(kit, session.retry(0, steps, workspace)))
+    _settle(session, kit, sleep)
 
 
-def _settle(session: today.Session, sleep: Callable[[float], None]) -> None:
-    for _ in range(SETTLE_PASSES):
+def back(state_dir: Path, *, now: datetime, desktop: Any) -> None:
+    """To the workspace where the started task was begun."""
+    on = resume.load(state_dir, now)["on"]
+    if not on or not on["workspace"] or on["session"] != _session():
+        raise ActionError(STALE)
+    desktop.go_to(on["workspace"])
+
+
+def _settle(session: today.Session, kit: today.Kit, sleep: Callable[[float], None]) -> None:
+    for _ in range(SETTLE_PASSES if kit.steps else 0):
         sleep(1)
         session.settle()
 
@@ -554,7 +572,7 @@ def _launch(uri: str) -> None:
 def open_row(home: Home, row_id: str, launch: Callable[[str], None]) -> None:
     target = home.targets.get(row_id)
     if target is None:
-        raise ActionError("That item changed; the panel will refresh.")
+        raise ActionError(STALE)
     launch(today.target_uri(home.vault, target))
 
 
@@ -572,7 +590,7 @@ def open_goals(vault: Path, name: str | None, launch: Callable[[str], None]) -> 
 
 def let_go(home: Home, row_id: str, state_dir: Path) -> None:
     if row_id not in home.loose:
-        raise ActionError("That item changed; the panel will refresh.")
+        raise ActionError(STALE)
     remember_let_go(state_dir, {row_id: home.loose[row_id]})
 
 
@@ -598,8 +616,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timezone", default=None, help="IANA zone (default: system)")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("view")
-    for name in ("start", "open", "let-go", "undo-let-go"):
+    for name in ("start", "open", "let-go", "undo-let-go", "line", "forget"):
         sub.add_parser(name).add_argument("row_id")
+    for name in ("back", "stop", "finish", "undo-place"):  # `stop` and `line` read {"line": …} on standard input
+        sub.add_parser(name)
     again = sub.add_parser("retry")
     again.add_argument("row_id")
     again.add_argument("indexes", type=int, nargs="+")
@@ -607,7 +627,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     vault, zone = args.vault.expanduser(), args.timezone or local_zone_name()
-    state_dir = default_state_dir()
+    state_dir, now = default_state_dir(), datetime.fromtimestamp(time.time(), ZoneInfo(zone))
     try:
         if args.command == "open-goals":
             open_goals(vault, args.name, _launch)
@@ -617,7 +637,19 @@ def main(argv: list[str] | None = None) -> int:
             undo_let_go(args.row_id, state_dir)
             _emit({"ok": True})
             return 0
-        home = read_home(vault, as_of_epoch=int(time.time()), timezone_name=zone,
+        if args.command in ("stop", "line", "forget", "undo-place"):
+            line = json.loads(sys.stdin.read(64 * 1024))["line"] if args.command in ("stop", "line") else ""
+            done = resume.stop(state_dir, line, now) if args.command == "stop" else \
+                resume.change_line(state_dir, args.row_id, line, now) if args.command == "line" else \
+                resume.forget(state_dir, args.row_id, now) if args.command == "forget" else resume.undo(state_dir)
+            _emit({"ok": True} if done else {"ok": False, "error": STALE})
+            return 0
+        if args.command == "back":
+            from .desktop import HyprDesktop
+            back(state_dir, now=now, desktop=HyprDesktop())
+            _emit({"ok": True})
+            return 0
+        home = read_home(vault, as_of_epoch=int(now.timestamp()), timezone_name=zone,
                          kit_dir=today.default_state_dir(), state_dir=state_dir)
         if args.command == "view":
             _emit(home.view)
@@ -627,10 +659,16 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "let-go":
             let_go(home, args.row_id, state_dir)
             _emit({"ok": True})
+        elif args.command == "finish":
+            on = home.view["resume"]["on"]
+            if not on:
+                raise ActionError(STALE)
+            resume.finish(state_dir, now, repeats=on["repeats"])
+            _emit({"ok": True})
         else:
             from .desktop import HyprDesktop
             if args.command == "start":
-                start(home, args.row_id, desktop=HyprDesktop(), state_dir=state_dir, emit=_emit)
+                start(home, args.row_id, desktop=HyprDesktop(), state_dir=state_dir, now=now, emit=_emit)
             else:
                 retry(home, args.row_id, args.indexes, desktop=HyprDesktop(), emit=_emit)
     except ActionError as error:

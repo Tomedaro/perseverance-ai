@@ -282,5 +282,57 @@ grim "$out/goals-back.png"
 linked '{"Speak French at work": [], "Constraints": []}'
 notes | cmp - "$tmp/notes-before"
 kill "$qs_pid"; wait "$qs_pid" 2>/dev/null || true; qs_pid=
-if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk,listen,catch,day,day-offline,evening,evening-late,goals}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
-echo "PASS: six states, keyboard actions, stable hover, listen row, caught section, plan card, Plan view, closing the day and goals ($out)"
+
+# Resume (change 0023): start, stop with a line, undo, go back, continue, close the day and return the next morning.
+export XDG_STATE_HOME="$tmp/resume-state" HOME_LOG="$out/home-calls.log"  # the sections above closed this day
+place="$XDG_STATE_HOME/perseverance-ai/home/resume.json"
+: >"$HOME_LOG"
+printf '# Goals\n## Speak French at work\n' >"$DAY_VAULT/Perseverance/Goals.md"
+notes >"$tmp/notes-before"
+left() { python3 -c '
+import json, sys
+state = json.load(open(sys.argv[1]))
+found = [state["on"] and state["on"]["id"].split("/")[1], {k.split("/")[1]: v["line"] for k, v in state["places"].items()}]
+sys.exit(found != json.loads(sys.argv[2]))' "$place" "$1" || { echo "FAIL: the place is not $1"; exit 1; }; }
+church='Go to the Chinese church.md'
+over() { kill "$qs_pid"; wait "$qs_pid" 2>/dev/null || true; qs_pid=; }
+export FAKE_NOW=2026-12-15T10:32
+fresh_view resume-start toggleOn; quickshell ipc -p "$root/quickshell/home" call perseverance toggle; sleep 3
+wtype -k F13 -s 300 -k Return -s 2500; over                          # START: a fresh workspace, and no note is opened
+left "[\"$church\", {}]"
+export FAKE_NOW=2026-12-15T10:50
+fresh_view resume-stop resumeOn                                      # its own shortcut asks at once
+grim "$out/resume-asked.png"
+wtype -k F13 -s 300 'snc: ask about the choir' -s 200 -k Return -s 2500   # letters that are shortcuts stay text
+grim "$out/resume-saved.png"
+left "[null, {\"$church\": \"snc: ask about the choir\"}]"
+echo "1369 569" >&"$clicks"; sleep 2.5                               # UNDO
+left "[\"$church\", {}]"
+wtype -k F13 -s 300 -k n -s 2500                                     # back to it
+quickshell ipc -p "$root/quickshell/home" call perseverance toggle; sleep 3
+wtype -k F13 -s 300 -k s -s 500 'Ask about the choir' -s 200 -k Return -s 2500; over
+left "[null, {\"$church\": \"Ask about the choir\"}]"
+export FAKE_NOW=2026-12-15T13:00
+fresh_view resume-place resumeOn
+grim "$out/resume-place.png"
+wtype -k F13 -s 300 -k Return -s 2500; over                          # Enter continues the place that comes first
+printf 'enter_empty_workspace\ngo_to 7\nenter_empty_workspace\n' | diff -u - "$HOME_LOG" || { echo 'FAIL: desktop calls mismatch'; exit 1; }
+notes | cmp - "$tmp/notes-before"
+export FAKE_NOW=2026-12-15T21:30 FAKE_HOUR=21
+fresh_view resume-close closeOn
+wtype -k F13 -s 300 -k t -s 600 -k w -s 300 'Bring the k songbook' -s 200 -k Return -s 300
+grim "$out/resume-close.png"
+wtype -k F13 -s 300 -k k -s 3000
+grim "$out/resume-closed.png"; over
+left "[null, {\"$church\": \"Bring the k songbook\"}]"
+if grep -rqF 'songbook' "$DAY_VAULT"; then echo 'FAIL: a line reached the vault'; exit 1; fi
+if ! grep -qF "planned: '2026-12-16T10:30'" "$DAY_VAULT/Tasks/$church"; then echo 'FAIL: the task was not moved'; exit 1; fi
+export FAKE_NOW=2026-12-16T08:00
+fresh_view resume-morning resumeOn
+grim "$out/resume-morning.png"; over
+export FAKE_NOW=2026-12-15T21:30
+"$PERSEVERANCE_DAY_CMD" undo >/dev/null
+notes | cmp - "$tmp/notes-before"
+left "[\"$church\", {\"$church\": \"Ask about the choir\"}]"
+if grep -hE ' WARN| ERROR' "$out"/{now,choose,today,empty,incomplete,crash,walk,listen,catch,day,day-offline,evening,evening-late,goals,resume-*}.log | grep -vE 'portal|textinput|keyboard.leave'; then echo 'FAIL: Quickshell warnings'; exit 1; fi
+echo "PASS: six states, keyboard actions, stable hover, listen row, caught section, plan card, Plan view, closing the day, goals and resume ($out)"

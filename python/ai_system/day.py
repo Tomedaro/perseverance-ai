@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from . import catch, home, today
+from . import catch, home, resume, today
 from .io_utils import atomic_write_json
 from .planning import (_TITLE_BAD, CodexModel, PlanningUnavailable, TaskProposal, create_task, local_zone_name,
                        read_goals_note, render_task, tasks_folder)
@@ -177,7 +177,7 @@ def _read(vault: Path, now: datetime) -> tuple[dict[str, Any], list[dict[str, An
 def _items(tasks: list[dict[str, Any]], snapshot: dict[str, Any], row: Any, zone: ZoneInfo, day: date) -> list[dict[str, Any]]:
     return [row(r["id"], title=r["title"], project=r["project"], at="" if r["time"] == "—" else r["time"],
                 dur=r["estimate"], done=r["status"] == "done")
-            for r in home._today_rows(tasks, snapshot, zone, day, set(), set())]
+            for r in home._today_rows(tasks, snapshot, zone, day, set())]
 
 
 def _loose(tasks: list[dict[str, Any]], row: Any, zone: ZoneInfo, day: date, home_dir: Path) -> list[dict[str, Any]]:
@@ -534,7 +534,7 @@ def _keep_caught(vault: Path, asked: list[tuple[dict[str, Any], str]], state: St
 # --- Closing ---------------------------------------------------------------------
 
 def evening(vault: Path, *, now: datetime, state: State, home_dir: Path) -> dict[str, Any]:
-    day, zone = home.closing_day(now), now.tzinfo
+    day, zone = resume.closing_day(now), now.tzinfo
     snapshot, tasks, row = _read(vault, now)
     items = _items(tasks, snapshot, row, zone, day)
     shown = {i["id"] for i in items}
@@ -542,16 +542,20 @@ def evening(vault: Path, *, now: datetime, state: State, home_dir: Path) -> dict
     items += [row(id, title=str(task["title"]), project=(home._projects(task) or [None])[0], at="", done=True)
               for task in tasks if (id := home.task_row_id(task)) not in shown and task.get("completed") is True
               and task.get("archived") is not True and task.get("completedDate") == day.isoformat()]
+    loose = [r for r in _loose(tasks, row, zone, day, home_dir) if r["id"] not in shown]
+    left = resume.load(home_dir, now)
+    for item in items + loose:
+        item["line"] = left["places"].get(item["id"], {"line": ""})["line"]
+        item["finished"] = item["id"] in left["finished"]
     after_midnight = now.date() != day
     return {"version": 1, "ok": True, "day": day.isoformat(), "next": (day + timedelta(days=1)).isoformat(),
             "after_midnight": after_midnight, "now": 1440 if after_midnight else now.hour * 60 + now.minute,
-            "closed": day.isoformat() in state.days("closed"), "items": items,
-            "loose": [r for r in _loose(tasks, row, zone, day, home_dir) if r["id"] not in shown]}
+            "closed": day.isoformat() in state.days("closed"), "items": items, "loose": loose}
 
 
 def close(vault: Path, plan: dict[str, Any], state: State, *, now: datetime, home_dir: Path) -> dict[str, Any]:
     """Only what the user chose is written; a task without a choice stays as it is."""
-    day = home.closing_day(now)
+    day = resume.closing_day(now)
     if plan["day"] != day.isoformat():
         raise DayError("That day is over. Open this again.")
     names, done, following = field_names(vault), done_status(vault), (day + timedelta(days=1)).isoformat()
@@ -575,8 +579,10 @@ def close(vault: Path, plan: dict[str, Any], state: State, *, now: datetime, hom
         if change:
             changes.append({**change, "id": item["id"], "choice": choice, "projects": item.get("projects", [])})
     state.set_journal({"day": plan["day"], "what": "closed", "before": plan["day"] in state.days("closed"),
-                       "changes": changes, "caught": []})
+                       "changes": changes, "caught": [], "resume": resume.snapshot(home_dir, [c["id"] for c in changes], now)})
     made = _write(vault, changes, failed)
+    resume.close_day(home_dir, {c["id"]: c["choice"] for c in made},
+                     {i["id"]: i["line"] for i in plan["items"] if "line" in i}, now)
     # Let go lasts until the note changes, so undo needs nothing more than the note itself.
     home.remember_let_go(home_dir, {c["id"]: now.isoformat(timespec="milliseconds") for c in made if c["choice"] == "let go"})
     state.mark("closed", plan["day"])
@@ -589,7 +595,7 @@ def close(vault: Path, plan: dict[str, Any], state: State, *, now: datetime, hom
 
 # --- Undo ------------------------------------------------------------------------
 
-def undo(vault: Path, state: State) -> dict[str, Any]:
+def undo(vault: Path, state: State, *, now: datetime, home_dir: Path) -> dict[str, Any]:
     journal, failed, gone = state.journal(), [], set()
     if not journal.get("changes") and not journal.get("day"):
         raise DayError("Nothing to undo.")
@@ -615,6 +621,7 @@ def undo(vault: Path, state: State) -> dict[str, Any]:
                 mark.unlink(missing_ok=True)
     if not journal["before"]:
         state.mark(journal["what"], journal["day"], False)
+    resume.restore(home_dir, journal.get("resume"), now)
     state.set_journal({})
     return {"ok": True, "failed": failed}
 
@@ -661,7 +668,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "close":
             result = close(vault, _plan_from(sys.stdin), state, now=now, home_dir=base)
         elif args.command == "undo":
-            result = undo(vault, state)
+            result = undo(vault, state, now=now, home_dir=base)
         else:
             home.save_link(base, args.goal, None if args.not_a_goal else args.projects)
             result = {"ok": True}

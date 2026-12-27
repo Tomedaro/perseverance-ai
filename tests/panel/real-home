@@ -1,14 +1,28 @@
 #!/usr/bin/env python3
-"""The real home engine on the scratch vault of fake-day, at the same fixed moment (change 0022)."""
+"""The real home engine on the scratch vault of fake-day (changes 0022 and 0023), at a fixed moment, with a desktop that
+only records what it was asked to do."""
 import datetime
 import os
 import pathlib
 import sys
+import types
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "python"))
 from ai_system import home  # noqa: E402
 
-MOMENT = datetime.datetime(2026, 12, 15, 8, 30, tzinfo=datetime.timezone.utc).timestamp()
-with mock.patch.object(home.time, "time", lambda: MOMENT):
+NOW = datetime.datetime.fromisoformat(os.environ.get("FAKE_NOW", "2026-12-15T08:30") + "+00:00")
+
+
+class HyprDesktop:
+    def __getattr__(self, name):
+        def record(*args):
+            with open(os.environ["HOME_LOG"], "a", encoding="utf-8") as log:
+                log.write(" ".join((name, *map(str, args))) + "\n")
+            return "7" if name in ("enter_empty_workspace", "active_workspace") else None
+        return record
+
+
+desktop = types.SimpleNamespace(HyprDesktop=HyprDesktop, launch_uri=lambda uri: HyprDesktop().open_uri(uri))
+with mock.patch.object(home.time, "time", NOW.timestamp), mock.patch.dict(sys.modules, {"ai_system.desktop": desktop}):
     sys.exit(home.main(["--vault", os.environ["DAY_VAULT"], "--timezone", "UTC", *sys.argv[1:]]))

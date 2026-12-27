@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from ai_system import catch, day, home
+from ai_system import catch, day, home, resume
 from ai_system.planning import PlanningUnavailable
 from home_smoke import t
 from tasknotes_reader_smoke import NOW, digest, empty_vault
@@ -218,19 +218,19 @@ class Day(unittest.TestCase):
         id, plan = self.kept()
         before = digest(self.vault)
         self.keep(plan)
-        self.assertEqual(day.undo(self.vault, self.state), {"ok": True, "failed": []})
+        self.assertEqual(self.undo(), {"ok": True, "failed": []})
         (self.vault / catch.FOLDER / "plans").rmdir()
         self.assertEqual(digest(self.vault), before)
         self.assertEqual((self.state.days("kept"), self.view()["caught"][0]["id"]), ([], "caught:" + id))
         with self.assertRaisesRegex(day.DayError, "Nothing to undo"):
-            day.undo(self.vault, self.state)
+            self.undo()
 
     def test_undo_leaves_what_was_edited_since(self):
         _, plan = self.kept()
         self.keep(plan)
         (self.vault / "Tasks/church.md").write_text(self.text("church") + "new line")
         (self.vault / "Tasks/Read a page.md").write_text(self.text("Read a page") + "started")
-        result = day.undo(self.vault, self.state)
+        result = self.undo()
         self.assertEqual(len(result["failed"]), 2)
         self.assertTrue(self.text("church").endswith("new line") and self.text("Read a page").endswith("started"))
         self.assertNotIn("planned", self.text("speak"))
@@ -247,7 +247,7 @@ class Day(unittest.TestCase):
         with mock.patch.object(day, "_replace", crash), self.assertRaises(KeyboardInterrupt):
             self.keep(plan)
         self.assertNotEqual(digest(self.vault), before)
-        self.assertEqual(day.undo(self.vault, self.state)["failed"], [])
+        self.assertEqual(self.undo()["failed"], [])
         self.assertEqual(digest(self.vault), before)
 
     def test_a_changed_note_a_taken_title_and_a_lost_thought_are_reported(self):
@@ -283,6 +283,9 @@ class Day(unittest.TestCase):
         self.assertEqual(digest(self.vault), before)
 
     # Closing
+
+    def undo(self, now=None):
+        return day.undo(self.vault, self.state, now=now or self.now, home_dir=self.home)
 
     def evening(self, now=None):
         return day.evening(self.vault, now=now or self.now, state=self.state, home_dir=self.home)
@@ -339,10 +342,36 @@ class Day(unittest.TestCase):
         self.evening_tasks()
         before = digest(self.vault)
         self.close(self.evening(), church="tomorrow", speak="done", photos="let_go", letter="let_go")
-        self.assertEqual(day.undo(self.vault, self.state), {"ok": True, "failed": []})
+        self.assertEqual(self.undo(), {"ok": True, "failed": []})
         self.assertEqual(digest(self.vault), before)
         evening = self.evening()
         self.assertEqual((evening["closed"], len(evening["items"]), [r["title"] for r in evening["loose"]]), (False, 4, ["letter"]))
+
+    def test_closing_settles_the_places(self):
+        self.evening_tasks()
+        ids = {name: f"task:Tasks/{name}.md" for name in ("church", "speak", "photos", "later", "letter")}
+        for minute, name in enumerate(ids):
+            resume.begin(self.home, ids[name], self.now + timedelta(minutes=minute))
+            resume.stop(self.home, f"line of {name}", self.now + timedelta(minutes=minute))
+        resume.begin(self.home, ids["letter"], self.now + timedelta(minutes=9))
+        resume.finish(self.home, self.now + timedelta(minutes=9), repeats=False)
+        resume.begin(self.home, ids["church"], self.now + timedelta(minutes=10))
+        late = self.now + timedelta(minutes=20)
+        evening, before = self.evening(late), resume.load(self.home, late)
+        self.assertEqual({i["title"]: (i["line"], i["finished"]) for i in evening["items"] + evening["loose"]},
+                         {"church": ("line of church", False), "speak": ("line of speak", False), "photos": ("line of photos", False),
+                          "later": ("line of later", False), "letter": ("", True)})
+        self.assertNotIn("line of", day.build_prompt({**self.view(), "have": 60}, "goals"))  # never sent
+        self.assertNotIn("line of", json.dumps(self.view()))
+        next(i for i in evening["items"] if i["title"] == "church")["line"] = "a better line"
+        self.close(evening, late, church="tomorrow", speak="done", photos="let_go", letter="done")
+        after = resume.load(self.home, late)
+        self.assertEqual({k: v["line"] for k, v in after["places"].items()}, {ids["church"]: "a better line", ids["later"]: "line of later"})
+        self.assertEqual((after["on"], after["finished"]), (None, {}))
+        self.assertNotIn("line", self.text("church"))
+        self.undo(late)
+        restored = resume.load(self.home, late)
+        self.assertEqual({k: restored[k] for k in ("on", "places", "finished")}, {k: before[k] for k in ("on", "places", "finished")})
 
     def test_a_crash_while_closing_can_be_undone(self):
         self.evening_tasks()
@@ -356,7 +385,7 @@ class Day(unittest.TestCase):
         with mock.patch.object(day, "_replace", crash), self.assertRaises(KeyboardInterrupt):
             self.close(self.evening(), church="done", speak="done", photos="let_go")
         self.assertNotEqual(digest(self.vault), before)
-        self.assertEqual((day.undo(self.vault, self.state)["failed"], digest(self.vault)), ([], before))
+        self.assertEqual((self.undo()["failed"], digest(self.vault)), ([], before))
 
     def test_closing_again_and_closing_with_nothing_chosen(self):
         self.evening_tasks()
@@ -364,7 +393,7 @@ class Day(unittest.TestCase):
         self.assertEqual(self.close(self.evening()), {"ok": True, "changed": 0, "failed": [], "lit": []})
         self.assertEqual((digest(self.vault), self.evening()["closed"]), (before, True))
         self.close(self.evening(), speak="done")
-        day.undo(self.vault, self.state)  # the second time only: the day was closed before it
+        self.undo()  # the second time only: the day was closed before it
         self.assertEqual((digest(self.vault), self.evening()["closed"]), (before, True))
 
     def test_after_midnight_the_evening_before_is_closed(self):
