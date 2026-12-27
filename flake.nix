@@ -75,9 +75,9 @@
           };
           day = mkDay ./python;
           # Resident Quickshell home panel (change 0014, Amber Cathode). The plan command comes
-          # from the environment (PERSEVERANCE_PLAN_CMD). `perseverance-panel-toggle [MONITOR WORKSPACE [plan|close]]`
+          # from the environment (PERSEVERANCE_PLAN_CMD). `perseverance-panel-toggle [MONITOR WORKSPACE [plan|close|resume]]`
           # shows or hides it; with a workspace it opens on that monitor and hides when that workspace is left;
-          # `plan` and `close` always open it, at the Plan view or at closing the day.
+          # the third argument always opens it: at the Plan view, at closing the day, or at the task the user was on.
           panel = pkgs.stdenvNoCC.mkDerivation {
             pname = "perseverance-panel";
             version = "0";
@@ -97,7 +97,7 @@
               EOF
               cat > $out/bin/perseverance-panel-toggle <<EOF
               #!${pkgs.runtimeShell}
-              if [ "\$#" -eq 3 ] && { [ "\$3" = plan ] || [ "\$3" = close ]; }; then
+              if [ "\$#" -eq 3 ] && { [ "\$3" = plan ] || [ "\$3" = close ] || [ "\$3" = resume ]; }; then
                 exec ${pkgs.quickshell}/bin/quickshell ipc -p $config call perseverance "\$3On" "\$1" "\$2"
               fi
               if [ \$# -eq 2 ]; then

@@ -301,6 +301,13 @@ fresh_view resume-start toggleOn; quickshell ipc -p "$root/quickshell/home" call
 wtype -k F13 -s 300 -k Return -s 2500; over                          # START: a fresh workspace, and no note is opened
 left "[\"$church\", {}]"
 export FAKE_NOW=2026-12-15T10:50
+# The packaged panel and launcher script, as Super+N uses them.
+panel=$(nix build --no-link --print-out-paths "$root#panel" 2>/dev/null)
+quickshell -p "$panel/share/perseverance/home" >"$out/resume-packaged.log" 2>&1 & qs_pid=$!
+sleep 3; "$panel/bin/perseverance-panel-toggle" HEADLESS-1 5 resume; sleep 4
+wtype -k F13 -s 300 'from the package' -s 200 -k Return -s 2500; over
+left "[null, {\"$church\": \"from the package\"}]"
+"$PERSEVERANCE_HOME_CMD" undo-place >/dev/null
 fresh_view resume-stop resumeOn                                      # its own shortcut asks at once
 grim "$out/resume-asked.png"
 wtype -k F13 -s 300 'snc: ask about the choir' -s 200 -k Return -s 2500   # letters that are shortcuts stay text
