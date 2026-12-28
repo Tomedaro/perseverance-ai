@@ -382,12 +382,6 @@ def evening(vault: Path, *, now: datetime, state: State, home_dir: Path) -> dict
             "closed": day.isoformat() in state.days("closed"), "items": items, "loose": loose}
 
 
-def _closed_fields(names: dict[str, str], written: dict[str, str | None], before: str) -> dict[str, str | None]:
-    if names["status"] in written and not tasks.has(before, names["status"]):
-        raise ValueError("the status is kept under another name")
-    return written
-
-
 def close(vault: Path, plan: dict[str, Any], state: State, *, now: datetime, home_dir: Path) -> dict[str, Any]:
     """Only what the user chose is written; a task without a choice stays as it is."""
     day = resume.closing_day(now)
@@ -403,9 +397,8 @@ def close(vault: Path, plan: dict[str, Any], state: State, *, now: datetime, hom
         if choice not in ("done", "tomorrow", "let go") or item.get("fixed") or not item["id"].startswith("task:") or \
                 (at and _minutes(at) is None):
             raise Told("I don’t know one of these items. Nothing was changed.")
-        written = {names["status"]: f'"{done}"', names["completedDate"]: f'"{day}"'} if choice == "done" else \
-            {names["scheduled"]: f'"{following}{"T" + at if at else ""}"' if choice == "tomorrow" else None}
-        fields = functools.partial(_closed_fields, names, written)
+        moved = {names["scheduled"]: f'"{following}{"T" + at if at else ""}"' if choice == "tomorrow" else None}
+        fields = functools.partial(tasks.done_fields, names, done, day) if choice == "done" else lambda _, moved=moved: moved
         change = _change(vault, item, names, fields, now, failed)
         if change:
             changes.append({**change, "id": item["id"], "choice": choice, "projects": item.get("projects", [])})

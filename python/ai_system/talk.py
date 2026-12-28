@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import goals, tasks
+from . import goals, resume, tasks
 from .daybook import State, ask, read_rows
 from .files import Refused, Told, one_line, read_json, replace_file
 from .goals import GOALS_NOTE
@@ -28,14 +28,14 @@ MAX_SAY = 900
 MAX_CHANGES = 8  # in one answer
 MAX_TEXT = 240
 MAX_POINTS = 6
-MAX_DAYS = 366  # how far ahead a task may be put
+MAX_DAYS = 366  # how far ahead a task may be put, or back it may have been finished
 BACKGROUND, REMEMBERED, DIRECTION = "Around the goals", "To remember", "Where I am going"
 THERE = "There when: "
 
 INSTRUCTIONS = COUNCIL + """
 You talk with them about their goals and their life. You see their goals note, their tasks and what was said. Beside \
 the conversation they see the changes you propose as cards, and accept or refuse each one. You never change anything \
-yourself, so never say that something is changed, saved or planned.
+yourself, so never say that something is changed, saved or planned: "I would mark it done", not "I marked it done".
 
 Go exactly as deep as what they say.
 
@@ -88,17 +88,22 @@ said it, and it is in neither the note nor "understood".
 - "new task": text (a concrete action in at most eight words), project (one of the listed, or empty), day, time, minutes.
 - "move task": task (its label, like "T2"), day, time, minutes. An empty day takes it off its day.
 - "rename task": task, text.
-- "let go task": task. It stays in their notes and leaves their lists.
+- "task done": task, day (the day they finished it, or empty for today). Whenever they say that a task is done, also in \
+passing. Never because they plan to do it or probably did it.
+- "let go task": task. For what no longer matters to them, not for what they finished. It stays in their notes and leaves \
+their lists.
 - why: always, except for "understood" and "whole goal". One short sentence, at most 140 characters, using only facts \
 given to you.
 `day` is YYYY-MM-DD and `time` HH:MM, or empty when they did not say one and it does not matter. `minutes` is 0 when unknown.
 
-Tasks that repeat cannot be changed here, and a task is marked done when they close the day; say so if they ask. Do not \
-invent appointments, deadlines, opening hours, people, feelings or progress. No blame, no flattery, no counting of missed \
+Labels like "T2" and "P1" are only for the fields that ask for them. They do not see them, so in `say` and `why` call a \
+task by its name.
+
+Tasks that repeat cannot be changed here; say so if they ask. Do not invent appointments, deadlines, opening hours, people, feelings or progress. No blame, no flattery, no counting of missed \
 days, no slogans. Answer in the language they write in; keep the note in its own language. Plain text only. Do not use tools.
 """
 KINDS = ("understood", "whole goal", "add to goal", "milestone", "milestone reached", "change line", "rename goal", "put goal aside",
-         "remember", "new task", "move task", "rename task", "let go task")
+         "remember", "new task", "move task", "rename task", "task done", "let go task")
 _TEXT = {"type": "string"}
 _CHANGE = {"kind": {"type": "string", "enum": list(KINDS)}, **{name: _TEXT for name in ("goal", "line", "text", "there_when", "step", "task", "project", "day", "time")},
            **{name: {"type": "array", "items": _TEXT} for name in ("points", "milestones")}, "minutes": {"type": "integer"}, "why": _TEXT}
@@ -407,6 +412,8 @@ def _apply(where: str, text: str | None, change: Mapping[str, Any], names: Mappi
         fields[names["scheduled"]] = f'"{change["scheduled"]}"' if kind == "move task" and change["scheduled"] else None
         if kind == "move task" and change["minutes"]:
             fields[names["timeEstimate"]] = str(change["minutes"])
+    elif kind == "task done":
+        fields.update(tasks.done_fields(names, change["status"], change["finished"], text))
     else:
         raise ValueError("unknown change")
     return where, tasks.edit_note(text, fields)
@@ -440,7 +447,7 @@ def _shown(raw: Mapping[str, Any], known: Mapping[str, Any], now: datetime, vaul
         more = [_day_and_time(scheduled) or "no day", f"{minutes} min" if minutes else "", project or ""]
         return {**change, "head": "New task", "new": f"+ {title}", "more": " · ".join(filter(None, more)),
                 "title": title, "scheduled": scheduled, "minutes": minutes, "project": project}
-    if kind in ("move task", "rename task", "let go task"):
+    if kind in ("move task", "rename task", "task done", "let go task"):
         label = re.fullmatch(r"T(\d+)", raw.get("task") or "")
         task = known["tasks"][int(label[1]) - 1] if label and 0 < int(label[1]) <= len(known["tasks"]) else None
         if task is None or task["fixed"]:
@@ -449,6 +456,12 @@ def _shown(raw: Mapping[str, Any], known: Mapping[str, Any], now: datetime, vaul
         change = {**change, "head": task["title"], "task": task["id"], "rev": task["rev"], "dated": task["dated"], "old": was or "no day"}
         if kind == "let go task":
             return {**change, "old": was or "loose end", "new": "let go"}
+        if kind == "task done":
+            today = resume.closing_day(now)
+            day = date.fromisoformat(raw["day"]) if raw.get("day") else today
+            if not timedelta() <= today - day <= timedelta(days=MAX_DAYS):
+                raise ValueError("not a day it can have been finished on")
+            return {**change, "old": was or "loose end", "new": "✓ done" + (f" · {tasks.short_day(day)}" if day != today else ""), "finished": day.isoformat()}
         if kind == "move task":
             scheduled = _scheduled(raw, now)
             minutes = minutes if 5 <= minutes <= 480 and minutes != task["dur"] else 0
@@ -527,6 +540,7 @@ def check(raw: Any, asked: Mapping[str, Any], known: Mapping[str, Any], now: dat
     waiting = asked.get("waiting", [])
     drop = [waiting[int(m[1]) - 1]["id"] for label in raw.get("drop") or [] if isinstance(label, str)
             and (m := re.fullmatch(r"P(\d+)", label)) and 0 < int(m[1]) <= len(waiting)]
+    called = {f"T{n}": t["title"] for n, t in enumerate(known["tasks"], 1)} | {f"P{n}": c["head"] for n, c in enumerate(waiting, 1)}
     changes, missed = [], 0
     for item in raw["changes"][:MAX_CHANGES]:
         try:
@@ -534,6 +548,7 @@ def check(raw: Any, asked: Mapping[str, Any], known: Mapping[str, Any], now: dat
         except (ValueError, KeyError, TypeError, AttributeError):
             missed += 1
             continue
+        change["why"] = _without_labels(change["why"], called)
         if any(_same(change, other) for other in changes):
             continue
         # A card that is worked on stays where it is. Of what he understood, and of each whole goal, there is only one.
@@ -543,7 +558,13 @@ def check(raw: Any, asked: Mapping[str, Any], known: Mapping[str, Any], now: dat
             continue
         changes.append({**change, "instead": old["id"] if old else ""})
     left_out = "" if not missed else "One change didn’t fit your notes, so I left it out." if missed == 1 else f"{missed} changes didn’t fit your notes, so I left them out."
-    return {"ok": True, "say": one_line(raw["say"], MAX_SAY), "changes": changes, "drop": drop, "left_out": left_out}
+    return {"ok": True, "say": one_line(_without_labels(raw["say"], called), MAX_SAY), "changes": changes, "drop": drop, "left_out": left_out}
+
+
+def _without_labels(text: str, called: Mapping[str, str]) -> str:
+    """The labels are the prompt's, and other ones in the next prompt. A model was seen to write them to him all the same."""
+    text = re.sub(r"\s*\(([TP]\d+(?:[\s,;/]+[TP]\d+)*)\)", lambda m: "" if set(re.findall(r"[TP]\d+", m[1])) <= set(called) else m[0], text)
+    return re.sub(r"\b[TP]\d+\b", lambda m: f"“{called[m[0]]}”" if m[0] in called else m[0], text)
 
 
 def _same(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
@@ -594,6 +615,8 @@ def _prepared(vault: Path, change: dict[str, Any], names: Mapping[str, str], now
     note = resolve_note(vault, change["task"].partition(":")[2])
     if note is None:
         raise ValueError("gone")
+    if change["kind"] == "task done":
+        change = {**change, "status": tasks.done_status(vault)}
     if change["kind"] == "rename task":
         change = {**change, "title": tasks.clean_title(change["title"]), "by_file": tasks.title_in_file_name(vault)}
         if change["by_file"] and _linked(vault, note):

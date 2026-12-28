@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from datetime import timedelta
 
-from ai_system import goals, home, talk, tasks
+from ai_system import day, goals, home, talk, tasks
 from ai_system.files import Refused, Told
 from day_smoke import Model, Scratch
 from home_smoke import t
@@ -33,6 +33,11 @@ The current job is temporary.
 def change(kind, **more):
     return {"kind": kind, "goal": "", "line": "", "text": "", "task": "", "project": "", "day": "", "time": "",
             "there_when": "", "step": "", "points": [], "milestones": [], "minutes": 0, "why": "They said so.", **more}
+
+
+def evening_done(test) -> list[str]:
+    found = day.evening(test.vault, now=test.now, state=test.state, home_dir=test.home)
+    return [i["title"] for i in found["items"] if i["done"]]
 
 
 class Talk(Scratch):
@@ -212,6 +217,32 @@ class Talk(Scratch):
             self.back(fresh[0])
         with self.assertRaisesRegex(Told, "any more"):  # another conversation
             talk.take_back(self.vault, {"talk": "2", "id": fresh[0]["id"]}, self.state, home_dir=self.home)
+
+    def test_what_he_says_is_done_is_marked_done_and_lights_its_goal(self):
+        self.answer()
+        letter, photos, before = self.label["letter"], self.label["photos"], digest(self.vault)
+        found = self.answer(change("task done", task=letter), change("task done", task=photos, day="2026-11-26"))["changes"]
+        self.assertEqual([(c["head"], c["old"], c["new"]) for c in found], [("letter", "loose end", "✓ done"), ("photos", "THU 26 NOV", "✓ done · THU 26 NOV")])
+        self.assertEqual(self.accept(*found)["failed"], [])
+        self.assertIn('status: "done"', self.text("letter").replace("'", '"'))
+        self.assertIn("2026-11-28", self.text("letter"))
+        view = home.read_home(self.vault, self.now, kit_dir=self.tmp, state_dir=self.home).view
+        self.assertEqual({r["title"] for r in view["loose"]["rows"]} & {"letter", "photos"}, set())
+        self.assertEqual(view["goals"]["rows"][0]["days"], 0)
+        self.assertEqual(evening_done(self), ["letter"])
+        for one in found:
+            self.back(one)
+        self.assertEqual(digest(self.vault), before)
+        for bad in (change("task done", task=letter, day="2026-11-29"), change("task done", task=letter, day="soon"), change("task done", task=self.label["drill"])):
+            self.assertEqual(self.answer(bad)["changes"], [], bad)
+
+    def test_he_never_sees_the_labels_of_the_prompt(self):
+        self.answer()
+        letter = self.label["letter"]
+        reply = {"say": f"«letter» ({letter}) goes, {letter} too, and P1. Line T99 (T99) stays.", "drop": [], "changes": [change("let go task", task=letter, why=f"{letter} is done.")]}
+        asked = {"talk": "1", "who": "chatgpt", "said": [{"me": True, "text": "x"}], "waiting": [{"id": "x", "kind": "remember", "head": "To remember"}]}
+        found = talk.answer(self.vault, asked, Model(reply), self.state, now=self.now, home_dir=self.home)
+        self.assertEqual((found["say"], found["changes"][0]["why"]), ("«letter» goes, “letter” too, and “To remember”. Line T99 (T99) stays.", "“letter” is done."))
 
     def test_renaming(self):
         goals.save_link(self.home, "French", ["Work"])

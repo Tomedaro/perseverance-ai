@@ -202,6 +202,13 @@ def done_status(vault: Path) -> str:
     return found[0]
 
 
+def done_fields(names: Mapping[str, str], status: str, day: date | str, text: str) -> dict[str, str | None]:
+    """What makes the task of this note finished, as TaskNotes would write it."""
+    if not has(text, names["status"]):
+        raise ValueError("the status is kept under another name")
+    return {names["status"]: f'"{status}"', names["completedDate"]: f'"{day}"'}
+
+
 def edit_note(text: str, changes: dict[str, str | None]) -> str:
     """Change single-line frontmatter values and nothing else. Raises ValueError when that is not certain."""
     lines = text.splitlines(keepends=True)
