@@ -195,6 +195,10 @@ section_plan() {
   grep -qF 'planned: "2026-12-15T18:30"' "$DAY_VAULT/Tasks/Describe your weekend aloud.md" || fail "the day was not kept"
   [[ $(notes | comm -13 "$tmp/notes-before" - | wc -l) == 1 ]] || fail "more than one note changed"
   stop_panel; "$PERSEVERANCE_DAY_CMD" undo >/dev/null; unchanged
+  : >"$DAY_LOG"; export FAKE_MINUTE=37                            # a plan that begins right now, not at the next quarter
+  open_at day-now planOn; click NOW; shot day-now; keys -k Right; where 08:45 >/dev/null; click NOW; keys -k k
+  grep -qF "planned: '2026-12-15T08:37'" "$DAY_VAULT/Tasks/Go to the Chinese church.md" || fail "it was not planned for now"
+  stop_panel; "$PERSEVERANCE_DAY_CMD" undo >/dev/null; unchanged
   export FAKE_OFFLINE=1
   open_at day-offline planOn; shot day-offline
 }

@@ -62,6 +62,27 @@ def test_a_started_task_is_gone_back_to_and_a_finished_one_is_not_offered():
         assert ask(folder) == []
 
 
+def test_start_makes_a_task_one_for_now():
+    evening, unplanned = snapshot(("2026-11-28T19:00", "2026-11-28T20:00", False)), {**snapshot(), "entries": []}
+    with tempfile.TemporaryDirectory() as temp:
+        folder = Path(temp)
+
+        def until(found, minutes):
+            return [row["until"] for row in ask(folder, found, NOW + timedelta(minutes=minutes))]
+        resume.begin(folder, ID, NOW)
+        assert until(evening, 59) == until(unplanned, 59) == ["13:15"] and until(evening, 60) == until(unplanned, 60) == []
+        assert until(evening, 7 * 60) == ["20:00"]
+        assert until(snapshot(), 1) == ["13:00"] and until(snapshot(), 46) == []  # it had begun already: its own end counts
+        soon = snapshot(("2026-11-28T12:17", "2026-11-28T12:22", False), timeEstimate=5)
+        assert until(soon, 0) == until(soon, 5) == ["12:22"] and until(soon, 7) == []  # one thing, not two
+        pause.tell_phone(folder, soon, NOW, KIT, folder)
+        [told] = json.loads((folder / pause.PHONE / "day.json").read_text())["things"]
+        assert (told["start"], told["until"]) == (int(NOW.timestamp() * 1000), "12:22"), told
+        assert len(until({**unplanned, "tasks": [{**unplanned["tasks"][0], "timeEstimate": None}]}, 29)) == 1
+        resume.stop(folder, "", NOW)
+        assert until(unplanned, 1) == []
+
+
 def test_counts_a_day_off_and_one_question_a_week():
     with tempfile.TemporaryDirectory() as temp:
         folder, day = Path(temp) / "home", NOW.date()
@@ -74,7 +95,7 @@ def test_counts_a_day_off_and_one_question_a_week():
         assert pause.question(folder, day, Path(temp)) == 3 and pause.question(folder, day + timedelta(days=7), Path(temp)) == 0
         phone = Path(temp) / pause.PHONE / "pause.json"
         phone.parent.mkdir(parents=True)
-        phone.write_text(json.dumps({"days": {"2026-11-27": {"YouTube on the phone": {"waited": 4}}, "2026-11-01": {"YouTube on the phone": {"off": 9}}}}))
+        phone.write_text(json.dumps({"days": {"2026-11-27": {"PipePipe on the phone": {"waited": 4}}, "2026-11-01": {"PipePipe on the phone": {"off": 9}}}}))
         assert pause.question(folder, day, Path(temp)) == 7
         phone.write_text("{half")
         assert pause.question(folder, day, Path(temp)) == 3

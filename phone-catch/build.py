@@ -20,6 +20,8 @@ CATCH, PAUSE = HERE / "PerseveranceCatch.prj.xml", HERE / "PerseverancePause.prj
 SCENE = "PAI Catch Screen"
 THOUGHTS = "PAI Catch Thoughts Screen"
 SUNSET = "PAI Pause Sunset"
+# The application the pause stands before: the one he watches videos with. From PipePipe's own manifest.
+VIDEOS = {"label": "PipePipe", "package": "InfinityLoop1309.NewPipeEnhanced", "class": "org.schabi.newpipe.MainActivity"}
 CREATED = "1798300800000"
 
 BG, FIELD, LINE, CONTROL = "#0c0a04", "#221a08", "#5a4410", "#9d7527"
@@ -146,7 +148,7 @@ def page(name: str) -> str:
     def data(name: str, kind: str) -> str:
         return f"data:{kind};base64," + base64.b64encode((HERE / "assets" / name).read_bytes()).decode()
     html = (HERE / name).read_text(encoding="utf-8")
-    for mark, value in (("@@FONT@@", data("vt323-latin.woff2", "font/woff2")), ("@@LAND@@", data("land.png", "image/png")),
+    for mark, value in (("@@VIDEOS@@", VIDEOS["label"]), ("@@FONT@@", data("vt323-latin.woff2", "font/woff2")), ("@@LAND@@", data("land.png", "image/png")),
                         ("@@SCRIPT@@", (HERE / "thoughts.js").read_text(encoding="utf-8").strip())):
         html = html.replace(mark, value)
     return html
@@ -264,8 +266,7 @@ def pause() -> bytes:
         2603: ("PAI Pause Screen", sunset),
         2604: ("PAI Pause Choice", lambda task: javascript(task, "pause-choice.js")),
         2605: ("PAI Pause Try", rehearse),
-    }, {"id": "2600", "mid0": "2601", "mid1": "2602", "nme": "PAI Pause YouTube", "label": "YouTube",
-        "package": "com.google.android.youtube", "class": "com.google.android.youtube.app.honeycomb.Shell$HomeActivity"})
+    }, {"id": "2600", "mid0": "2601", "mid1": "2602", "nme": "PAI Pause PipePipe", **VIDEOS})
 
 
 if __name__ == "__main__":

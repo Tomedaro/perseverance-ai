@@ -61,7 +61,7 @@ ColumnLayout {
     function changePicked(patch) { let i = pickedIndex(); if (i >= 0 && !items[i].fixed) arrange(items.map((x, k) => k === i ? Object.assign({}, x, patch) : x)) }
     function firstStart() { return day && day.tomorrow ? panel.hours.first : Math.max(panel.hours.first, Math.ceil(now / panel.hours.step) * panel.hours.step) }
     function movePicked(minutes) { changePicked({at:Days.clockOf(Math.max(firstStart(), Math.min(panel.hours.last, minutes)))}) }
-    function shiftPicked(by) { let i = pickedIndex(); if (i >= 0) movePicked(items[i].at ? Days.minutesOf(items[i].at) + by : freeTime(items[i].dur)) }
+    function shiftPicked(by) { let i = pickedIndex(); if (i < 0) return; let step = panel.hours.step, at = Days.minutesOf(items[i].at || "00:00"); movePicked(!items[i].at ? freeTime(items[i].dur) : by > 0 ? Math.floor(at / step) * step + by : Math.ceil(at / step) * step + by) }  // from 10:32 to 10:45
     function freeTime(dur) {
         for (let t = Math.max(firstStart(), Days.minutesOf(panel.hours.parts.morning)); t < panel.hours.last; t += panel.hours.step)
             if (!items.some(i => i.at && t < Days.minutesOf(i.at) + (i.dur || panel.hours.unknown) && t + (dur || panel.hours.unknown) > Days.minutesOf(i.at))) return t;
@@ -168,6 +168,7 @@ ColumnLayout {
                     Text { visible: text !== ""; Layout.leftMargin: 86; Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: planRow.modelData.why; font.family: Theme.mono; font.pixelSize: 12; color: Theme.p.read }
                     RowLayout {
                         visible: planRow.picked && !planRow.modelData.fixed; Layout.leftMargin: 86; spacing: 5
+                        Key { visible: !!view.day && !view.day.tomorrow && view.now >= panel.hours.first && view.now <= panel.hours.last; label: "NOW"; picked: planRow.modelData.at === Days.clockOf(view.now); onPressed: view.changePicked({at:Days.clockOf(view.now)}) }
                         Key { label: "◂ EARLIER"; onPressed: view.shiftPicked(-panel.hours.step) }
                         Key { label: "LATER ▸"; onPressed: view.shiftPicked(panel.hours.step) }
                         Key { label: "NO TIME"; picked: planRow.modelData.at === ""; onPressed: view.changePicked({at:""}) }

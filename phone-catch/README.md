@@ -5,7 +5,7 @@ Two Tasker projects, built by `build.py`:
 |Project|What|
 |---|---|
 |`PerseveranceCatch.prj.xml`|Saves a thought to `Perseverance/Catch/` in the synced vault, also offline, and lists thoughts with their answers: [catch](../docs/features/catch.md)|
-|`PerseverancePause.prj.xml`|The sunset before the YouTube app while something is planned: [pause](../docs/features/pause.md)|
+|`PerseverancePause.prj.xml`|The sunset before PipePipe while something is planned: [pause](../docs/features/pause.md)|
 
 ## Install
 

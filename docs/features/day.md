@@ -4,6 +4,7 @@
 
 - What is scheduled is there at once. At most three suggestions follow, each with one reason. From 21:00 it plans tomorrow.
 - A sentence ("only the evening") changes suggestions, never what the user scheduled himself.
+- Times go in quarter hours; NOW puts a thing at this very minute.
 - **KEEP THIS DAY** is the only thing that writes: day and time, length, and TaskNotes' modification date. Repeating tasks are shown and not moved. [ADR 0015](../adr/0015-keeping-a-day.md)
 - Without ChatGPT, everything except suggestions and sentences works.
 

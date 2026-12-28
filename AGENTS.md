@@ -24,7 +24,7 @@ A home panel on the user's laptop, with a small phone part: catch a thought, pla
 |Thoughts and answers|[catch](docs/features/catch.md)|`catch.py`, `phone-catch/`|`catch`|
 |Recordings|[listen](docs/features/listen.md)|`listen.py`|`listen`|
 |Talk about the goals, milestones reached|[talk](docs/features/talk.md)|`talk.py`|`talk direction`|
-|The pause before a site or the YouTube app on the phone|[pause](docs/features/pause.md)|`pause.py`, `phone-catch/`|`pause`|
+|The pause before a site, or PipePipe on the phone|[pause](docs/features/pause.md)|`pause.py`, `phone-catch/`|`pause`|
 |Reminders|[reminders](docs/features/reminders.md)|`reminders.py`|none|
 
 Shared, and the only place for what they do; look here before writing a helper:

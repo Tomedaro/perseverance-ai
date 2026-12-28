@@ -12,7 +12,7 @@ if (plan.day) {
   if (choice === 'intentional') state.quiet = Math.max.apply(null, plan.things.map(function (t) { return t.end; }));
   if (choice === 'off') state.off = plan.day;
   var days = state.days || {}, counts = (days[plan.day] = days[plan.day] || {});
-  var site = (counts['YouTube on the phone'] = counts['YouTube on the phone'] || {});
+  var site = (counts['PipePipe on the phone'] = counts['PipePipe on the phone'] || {});
   site[choice] = (site[choice] || 0) + 1;
   Object.keys(days).sort().slice(0, -60).forEach(function (old) { delete days[old]; });
   state.days = days;

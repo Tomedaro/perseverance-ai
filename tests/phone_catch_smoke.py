@@ -200,7 +200,7 @@ class PhoneCatch(unittest.TestCase):
         pause.tell_phone(self.vault, snapshot(*entries, **task), NOW, known, self.sdcard / "home")
 
     def opened(self, state, minutes=0):
-        """YouTube comes to the front; `state` are Tasker's variables and stay. The things the sunset would show."""
+        """PipePipe comes to the front; `state` are Tasker's variables and stay. The things the sunset would show."""
         state.setdefault("CatchRoot", str(self.root))
         state["PausePlan"] = ""
         result = run("pause.js", self.sdcard, globals=state, now=self.at(minutes))
@@ -253,7 +253,7 @@ class PhoneCatch(unittest.TestCase):
         self.assertEqual(self.chose(state, "waited"), [])
         self.assertEqual((self.chose(state, "intentional"), self.opened(state, 40)), ([], []))
         counts = json.loads((self.vault / pause.PHONE / "pause.json").read_text())["days"]
-        self.assertEqual(counts, {"2026-11-28": {"YouTube on the phone": {"started": 2, "intentional": 1, "waited": 1}}})
+        self.assertEqual(counts, {"2026-11-28": {"PipePipe on the phone": {"started": 2, "intentional": 1, "waited": 1}}})
         self.assertEqual(pause.question(self.sdcard / "home", NOW.date(), self.vault), 4)
 
     def test_not_today_lasts_until_the_night_is_over(self):
@@ -313,7 +313,7 @@ class PhoneCatch(unittest.TestCase):
 
     def test_projects_are_current_and_consistent(self):
         self.project(build.CATCH, build.catch(), [])
-        self.project(build.PAUSE, build.pause(), [("com.google.android.youtube", "PAI Pause", "PAI Pause Left")])
+        self.project(build.PAUSE, build.pause(), [("InfinityLoop1309.NewPipeEnhanced", "PAI Pause", "PAI Pause Left")])
 
 
 if __name__ == "__main__":

@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime
+from dataclasses import replace
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -36,6 +37,22 @@ def _opens(kit: Kit | None, site: str) -> bool:
     return any(step.kind == "link" and site.casefold() in (urlsplit(step.target).hostname or "") for step in kit.steps) if kit else False
 
 
+def _things(snapshot: Mapping[str, Any], now: datetime, left: Mapping[str, Any]) -> list[tuple[str, today.Timed]]:
+    """Everything with a start and an end that he has not called finished, by row ID. START makes a task one for now as
+    well, for its length: he said so himself. Pressed shortly before its time, both are one."""
+    found = [(("task:" if thing.task else "note:") + thing.path, thing) for thing in today.timed(snapshot, now.tzinfo)[0]]
+    on = left["on"]
+    task = on and next((t for t in snapshot["tasks"] if tasks.row_id(t) == on["id"] and tasks.is_open(t)), None)
+    if task:
+        start = datetime.fromtimestamp(on["at"], now.tzinfo)
+        end = start + timedelta(minutes=tasks.estimate(task) or settings.UNKNOWN_LENGTH)
+        own = [thing for id, thing in found if id == on["id"] and thing.start <= end and start < thing.end]
+        if not any(thing.start <= start for thing in own):
+            found = [(id, thing) for id, thing in found if thing not in own]
+            found.append((on["id"], replace(own[0], start=start) if own else today.Timed(start, end, task["title"], task["path"], task)))
+    return sorted((pair for pair in found if pair[0] not in left["finished"]), key=lambda pair: pair[1].start)
+
+
 def planned(snapshot: Mapping[str, Any], now: datetime, known: Mapping[str, Kit], state_dir: Path, site: str,
             session: str | None = None) -> dict[str, Any]:
     """`now`: what is planned for now, to be offered instead of the site; nothing when a planned task opens the site
@@ -44,17 +61,16 @@ def planned(snapshot: Mapping[str, Any], now: datetime, known: Mapping[str, Kit]
     if not snapshot["complete"] or _read(state_dir)["off"] == resume.closing_day(now).isoformat():
         return {"now": [], "next": 0}
     left, rows, own = resume.load(state_dir, now), {}, False
-    things = today.timed(snapshot, now.tzinfo)[0]
-    for thing in things:
-        id = ("task:" if thing.task else "note:") + thing.path
-        if not thing.start <= now < thing.end or id in left["finished"]:
+    things = _things(snapshot, now, left)
+    for id, thing in things:
+        if not thing.start <= now < thing.end:
             continue
         kit = kit_for(thing.task, known)
         own = own or _opens(kit, site)
         on = left["on"] and left["on"]["id"] == id and left["on"]["workspace"] and left["on"]["session"] == session
         rows.setdefault(id, {"id": id, "title": thing.label, "opens": kit.opens if kit else "", "until": f"{thing.end:%H:%M}",
                              "seconds": int((thing.end - now).total_seconds()), "verb": "back" if on else "start" if thing.task else "open"})
-    ahead = min((thing.start for thing in things if thing.start > now), default=now)
+    ahead = min((thing.start for _, thing in things if thing.start > now), default=now)
     return {"now": [] if own else list(rows.values()), "next": int((ahead - now).total_seconds())}
 
 
@@ -81,10 +97,9 @@ def tell_phone(vault: Path, snapshot: Mapping[str, Any], now: datetime, known: M
     """Writes what has a time from now on, if that changed. After an incomplete read the phone keeps what it has."""
     if not snapshot["complete"]:
         return False
-    finished, things = resume.load(state_dir, now)["finished"], []
-    for thing in today.timed(snapshot, now.tzinfo)[0]:
-        id = ("task:" if thing.task else "note:") + thing.path
-        if thing.end <= now or id in finished:
+    things = []
+    for id, thing in _things(snapshot, now, resume.load(state_dir, now)):
+        if thing.end <= now:
             continue
         kit = kit_for(thing.task, known)
         name, package = _phone_app(thing.label, thing.task, kit)

@@ -1,4 +1,4 @@
-// Runs when the YouTube app comes to the front: is something planned for now? Then the sunset comes up, else nothing.
+// Runs when PipePipe comes to the front: is something planned for now? Then the sunset comes up, else nothing.
 // The laptop writes the plan into the synced vault. Without a readable plan the phone is silent.
 function read(text) { try { return JSON.parse(String(text)) || {}; } catch (e) { return {}; } }
 var root = global('CatchRoot'), now = Date.now();
