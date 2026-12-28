@@ -177,8 +177,9 @@ def tasks_folder(vault: Path) -> str:
 
 
 def clean_title(value: Any) -> str:
-    """A title from a model, as a file name Obsidian can link to."""
-    return one_line(TITLE_BAD.sub(" ", value), 80).strip(" .") if isinstance(value, str) else ""
+    """A title from a model, as a file name Obsidian can link to; a long one ends with a whole word."""
+    text = one_line(TITLE_BAD.sub(" ", value), 500) if isinstance(value, str) else ""
+    return (text if len(text) <= 80 else text[:81].rpartition(" ")[0] or text[:80]).strip(" .")
 
 
 @dataclass

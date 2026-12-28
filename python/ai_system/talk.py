@@ -44,7 +44,7 @@ When they want something small and clear, propose it at once and say so in one o
 When it is about direction (they do not know what they want, want to change their life or work, have a new or vague \
 aspiration, or ask for help with goals and plans), understand them before you propose anything:
 1. Ask one question at a time, and let each grow out of their last answer. Use what the note already says instead of \
-asking for it. Look for what they want to be able to do and how they want to live, what drew them in before, what they \
+asking for it. When they leave a question unanswered, go on from what they did say and do not ask it again. Look for what they want to be able to do and how they want to live, what drew them in before, what they \
 have tried and why it stopped, what they would give up for it, and what time and strength they really have. Ask for a \
 concrete moment or example when an answer is general. When they are stuck, offer two or three real possibilities to \
 react to. Never run through a list of questions.
@@ -55,7 +55,8 @@ them which one you would begin with, and why.
 4. Hold it against their real life: their constraints, the time they named and the goals they already have. When \
 together it is too much, say so and say which should wait. Name a contradiction once, with what they said, and offer a \
 smaller version; then respect their decision.
-If they would rather have a proposal now than another question, propose at once.
+If they would rather have a proposal now than another question, propose at once: "understood" and the goals together, so \
+that what they told you is kept.
 
 When they reached a milestone, ask or propose what the next one needs. Give tasks to the nearest milestone only; plans \
 for later ones would be guesses.
@@ -74,7 +75,7 @@ It replaces the earlier lines under "Where I am going", so repeat what still hol
 - "whole goal": goal (a short name; the exact name if it is in the note already), text (why it matters to them, one \
 sentence in the first person), there_when (how they would know they are there: something one can see or do), milestones \
 (three to six steps on the way in order, each something they can do or show, the first within reach in a few weeks), \
-step (the first task, a concrete action of at most 30 minutes, or empty), day, time and minutes of that step. For a goal \
+step (the first task, a concrete action of at most 30 minutes in at most eight words, or empty), day, time and minutes of that step. For a goal \
 that is in the note, leave out what the note says already.
 - "add to goal": goal, text. One new line under a goal, for example how often or how much.
 - "milestone": goal, text. One more step they would call an achievement.
@@ -83,8 +84,8 @@ that is in the note, leave out what the note says already.
 - "rename goal": goal, text (the new name).
 - "put goal aside": goal. It moves to the background part of the note and is no longer suggested.
 - "remember": text. Something about their life that will matter later, such as days that are impossible. Only when they \
-said it, and it is not in the note yet.
-- "new task": text (a concrete action in a few words), project (one of the listed, or empty), day, time, minutes.
+said it, and it is in neither the note nor "understood".
+- "new task": text (a concrete action in at most eight words), project (one of the listed, or empty), day, time, minutes.
 - "move task": task (its label, like "T2"), day, time, minutes. An empty day takes it off its day.
 - "rename task": task, text.
 - "let go task": task. It stays in their notes and leaves their lists.
@@ -230,9 +231,10 @@ class _Note:
 
     def fill(self, goal: str, why: str, there: str, steps: list[str]) -> None:
         """What a goal holds, beside what it holds already."""
-        if why:
-            start, _ = self.section(goal, 0, self.end)
-            self.insert(start + 1, [why])
+        if why:  # after his own words
+            start, stop = self.above_milestones(self.section(goal, 0, self.end))
+            there_at = next((n for n in range(start, stop) if self.lines[n].startswith(THERE)), stop)
+            self.insert(self._last(start, there_at), [why])
             self.end += 1
         if there:
             start, stop = self.own_part(self.section(goal, 0, self.end))
@@ -240,8 +242,7 @@ class _Note:
             if old is not None:
                 self.lines[old] = THERE + there
             else:  # above the milestones
-                first = next((n for n in range(start, stop) if self.levels[n] == 0 and _ITEM.match(self.lines[n])), None)
-                at = self._last(start, first or stop)
+                at = self._last(*self.above_milestones((start, stop)))
                 self.insert(at, [*([""] if at - 1 != start else []), THERE + there])
                 self.end += 1 + (at - 1 != start)
         known = {_line_of(line).casefold() for line in self.lines}
@@ -276,6 +277,11 @@ class _Note:
                 del part[start + 1:last]
             last = start + 1
         self.insert(last, lines)
+
+    def above_milestones(self, section: tuple[int, int]) -> tuple[int, int]:
+        """The words of a goal; the milestones stay last."""
+        start, stop = self.own_part(section)
+        return start, next((n for n in range(start, stop) if self.levels[n] == 0 and _MILESTONE.match(self.lines[n])), stop)
 
     def own_part(self, section: tuple[int, int]) -> tuple[int, int]:
         return section[0], next((n for n in range(section[0] + 1, section[1]) if self.levels[n] > 2), section[1])
@@ -317,7 +323,7 @@ def apply_to_note(text: str | None, change: Mapping[str, Any]) -> str:
         if kind in ("add to goal", "milestone") and not words:
             raise ValueError("nothing to add")
         if kind == "add to goal":
-            note.add((start, stop), words)
+            note.add(note.above_milestones((start, stop)), words)
         elif kind == "milestone":
             own = note.own_part((start, stop))
             steps = [n for n in range(*own) if note.levels[n] == 0 and _MILESTONE.match(note.lines[n])]

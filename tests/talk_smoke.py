@@ -86,6 +86,10 @@ class Talk(Scratch):
              ("letter", "no day", "TUE 01 DEC · 19:30 · 15 min", ""), ("speak", "MON 30 NOV · 19:30", "no day", ""),
              ("photos", "THU 26 NOV", "let go", ""), ("New task", "", "+ Call the school", "SUN 29 NOV · 10 min · French")])
 
+    def test_a_long_title_ends_with_a_whole_word(self):
+        one = self.answer(change("new task", text="Write down " + "everything " * 12))["changes"][0]
+        self.assertTrue(one["title"].endswith(" everything") and len(one["title"]) <= 80, one["title"])
+
     def test_what_does_not_fit_is_left_out_and_said(self):
         self.answer()
         at = self.label
@@ -110,7 +114,7 @@ class Talk(Scratch):
     def test_each_change_of_the_note(self):
         for one, old, new in (
                 (change("add to goal", goal="Choose a field", text="- Small steps."), "is temporary.\n", "is temporary.\n\nSmall steps.\n"),
-                (change("add to goal", goal="French", text="Twice a week."), "interview\n", "interview\n- Twice a week.\n"),
+                (change("add to goal", goal="French", text="Twice a week."), "priority.\n", "priority.\n\nTwice a week.\n"),
                 (change("milestone", goal="French", text="[ ] A call"), "interview\n", "interview\n- [ ] A call\n"),
                 (change("milestone", goal="Choose a field", text="Three talks"), "is temporary.\n", "is temporary.\n\n- [ ] Three talks\n"),
                 (change("change line", line="A first interview", text="An interview in March"), "A first interview", "An interview in March"),
@@ -131,6 +135,7 @@ class Talk(Scratch):
         first = talk.apply_to_note(NOTE, change("understood", points=["Old."]))
         self.assertEqual(talk.apply_to_note(first, change("understood", points=["New.", "More."])), first.replace("- Old.", "- New.\n- More."))
         self.assertEqual(goals.background_lines(first, "Where I am going"), ["Old."])
+        self.assertIn("priority.\nFor me.\n\n- [x]", talk.apply_to_note(NOTE, change("whole goal", goal="French", text="For me.")))
         there = talk.apply_to_note(NOTE, change("whole goal", goal="French", there_when="One."))
         self.assertEqual(talk.apply_to_note(there, change("whole goal", goal="French", there_when="Two.")), there.replace("One.", "Two."))
         aside = talk.apply_to_note(NOTE, change("put goal aside", goal="French"))
