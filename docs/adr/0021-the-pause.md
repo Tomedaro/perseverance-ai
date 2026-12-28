@@ -18,7 +18,9 @@ He asked to be stopped from drifting into videos and comics when it neither rest
 - **A task that opens the site itself is not interrupted.**
 - **Kept on the laptop:** how often it came up for each site and day, and what he chose. At most once in seven days the evening close asks whether it helped.
 - **It never becomes stronger by itself,** whatever he chooses.
-- Allowed as well, not built yet: comics sites in the phone's browser. Tasker may notice that the YouTube app on the phone opened: its name, nothing else.
+- **On the phone the same pause stands before the YouTube app.** Tasker notices that this one app comes to the front: its name, nothing else. The first button opens the application the task needs. When the phone has none, it leaves YouTube and locks the screen, as he asked.
+- **For that the panel writes the times of the plan into the synced vault,** `Perseverance/Phone/day.json`, without a press: titles, times and the application, all of them in his task notes already. The phone writes its counts beside it. Each file has one writing device.
+- Allowed as well, not built yet: comics sites in Fennec on the phone.
 
 ## Consequences
 

@@ -65,15 +65,21 @@ def test_a_started_task_is_gone_back_to_and_a_finished_one_is_not_offered():
 def test_counts_a_day_off_and_one_question_a_week():
     with tempfile.TemporaryDirectory() as temp:
         folder, day = Path(temp) / "home", NOW.date()
-        assert pause.question(folder, day) == 0
+        assert pause.question(folder, day, Path(temp)) == 0
         for choice in ("waited", "waited", "started"):
             pause.count(folder, "YouTube", choice, NOW)
         saved = json.loads((folder / "pause.json").read_text())
         assert saved["days"] == {"2026-11-28": {"YouTube": {"waited": 2, "started": 1}}}, saved
         assert stat.S_IMODE((folder / "pause.json").stat().st_mode) == 0o600
-        assert pause.question(folder, day) == 3 and pause.question(folder, day + timedelta(days=7)) == 0
+        assert pause.question(folder, day, Path(temp)) == 3 and pause.question(folder, day + timedelta(days=7), Path(temp)) == 0
+        phone = Path(temp) / pause.PHONE / "pause.json"
+        phone.parent.mkdir(parents=True)
+        phone.write_text(json.dumps({"days": {"2026-11-27": {"YouTube on the phone": {"waited": 4}}, "2026-11-01": {"YouTube on the phone": {"off": 9}}}}))
+        assert pause.question(folder, day, Path(temp)) == 7
+        phone.write_text("{half")
+        assert pause.question(folder, day, Path(temp)) == 3
         pause.answer(folder, day, "no")
-        assert pause.question(folder, day) == pause.question(folder, day + timedelta(days=6)) == 0
+        assert pause.question(folder, day, Path(temp)) == pause.question(folder, day + timedelta(days=6), Path(temp)) == 0
         assert len(ask(folder)) == 1
         pause.count(folder, "YouTube", "off", NOW)
         night = NOW.replace(hour=23)
@@ -81,7 +87,39 @@ def test_counts_a_day_off_and_one_question_a_week():
         assert len(ask(folder, snapshot(("2026-11-29T12:00", "2026-11-29T13:00", False)), NOW + timedelta(days=1))) == 1
         for broken in ("[]", "{", '{"days": 3, "answers": []}'):
             (folder / "pause.json").write_text(broken)
-            assert pause.question(folder, day) == 0 and len(ask(folder)) == 1
+            assert pause.question(folder, day, Path(temp)) == 0 and len(ask(folder)) == 1
+
+
+def test_the_phone_gets_what_has_a_time_and_only_when_it_changed():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, folder = Path(temp) / "vault", Path(temp) / "home"
+
+        def tell(found, now=NOW, known=KIT):
+            return pause.tell_phone(vault, found, now, known, folder)
+
+        def told():
+            return json.loads((vault / pause.PHONE / "day.json").read_text())
+        two = snapshot(("2026-11-28T12:00", "2026-11-28T13:00", False), ("2026-11-29T09:00", "2026-11-29T10:00", False), ("2026-11-28", "2026-11-29", True))
+        assert tell(two) and not tell(two)
+        first, second = told()["things"]
+        assert first == {"id": ID, "title": "Anki", "start": 1795867200000, "end": 1795870800000, "until": "13:00",
+                         "opens": "Anki", "app": "com.ichi2.anki", "free": False}, first
+        assert second["start"] - first["start"] == 21 * 3600 * 1000
+        assert not tell({**two, "complete": False}) and len(told()["things"]) == 2  # half a plan is not told
+        assert tell(two, NOW + timedelta(minutes=45)) and [t["until"] for t in told()["things"]] == ["10:00"]
+
+        def app(known=None, **task):
+            tell(snapshot(**task), known=known or {})
+            return told()["things"][0]["app"]
+        assert app(title="Recover anki backlog", projects=[]) == app(title="Cards", projects=["Anki Recovery"]) == "com.ichi2.anki"
+        assert app(title="Speak", projects=["French"]) == "" and app(KIT, title="Speak") == "com.ichi2.anki"
+        page = {"french": kits.Kit(("French",), (kits.Step("link", "https://m.youtube.com/", "youtube.com"),))}
+        tell(snapshot(), known=page)
+        assert told()["things"][0]["free"] is True
+        resume.begin(folder, ID, NOW)
+        resume.finish(folder, NOW, repeats=False)
+        tell(snapshot())
+        assert told()["things"] == []
 
 
 def main():

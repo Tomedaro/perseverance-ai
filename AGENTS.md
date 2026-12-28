@@ -24,7 +24,7 @@ A home panel on the user's laptop, with a small phone part: catch a thought, pla
 |Thoughts and answers|[catch](docs/features/catch.md)|`catch.py`, `phone-catch/`|`catch`|
 |Recordings|[listen](docs/features/listen.md)|`listen.py`|`listen`|
 |Talk about the goals, milestones reached|[talk](docs/features/talk.md)|`talk.py`|`talk direction`|
-|The pause before a site|[pause](docs/features/pause.md)|`pause.py`|`pause`|
+|The pause before a site or the YouTube app on the phone|[pause](docs/features/pause.md)|`pause.py`, `phone-catch/`|`pause`|
 |Reminders|[reminders](docs/features/reminders.md)|`reminders.py`|none|
 
 Shared, and the only place for what they do; look here before writing a helper:
@@ -42,7 +42,7 @@ Tasks are read through `tasknotes_reader.py`, which runs `integrations/tasknotes
 
 ## Rules
 
-- **The user's notes change only on the press that says so:** KEEP THIS DAY, CLOSE THE DAY, ADD TO PLAN, LET GO, REACHED, or ACCEPT in the conversation. Only the named fields change, every other byte stays, a note that changed meanwhile is left alone, and it can be undone.
+- **The user's notes change only on the press that says so:** KEEP THIS DAY, CLOSE THE DAY, ADD TO PLAN, LET GO, REACHED, or ACCEPT in the conversation. Only the named fields change, every other byte stays, a note that changed meanwhile is left alone, and it can be undone. Folders of its own in the vault, `Perseverance/Catch` and `Perseverance/Phone`, hold what goes between laptop and phone.
 - **A model only proposes.** Code checks what comes back and shows it; nothing is written because a model said so.
 - **What goes to a model** is listed on each feature's page. A new kind of data, a new permission or a new moment to call one needs the user's yes and a page in `docs/adr/`.
 - **Nothing starts by itself** except the two reminders at fixed times, the answers to caught thoughts, and the pause before a site he named, while something is planned. No other model, account or paid service is used when one fails.

@@ -1,7 +1,7 @@
 """Home panel engine (change 0014, ADR 0013): one JSON view of home, and the panel's actions.
 
 The Quickshell panel only renders what `perseverance-home view` prints and asks this module to run actions. Of the
-vault only LET GO writes, and no model is started. Recency comes only from completions recorded in TaskNotes.
+vault only LET GO writes, apart from the plan for the phone in a folder of its own, and no model is started. Recency comes only from completions recorded in TaskNotes.
 """
 from __future__ import annotations
 
@@ -369,7 +369,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--timezone", default=settings.local_zone_name(), help="IANA zone (default: system)")
     sub = parser.add_subparsers(dest="command", required=True)
     # On standard input: `stop` and `line` read {"line": …}, `remember` {"keep": […], "all": …}, `said` {"missing": …}.
-    for name in ("view", "back", "stop", "finish", "undo-place", "apps"):
+    for name in ("view", "back", "stop", "finish", "undo-place", "apps", "tell-phone"):
         sub.add_parser(name)
     for name in ("start", "retry", "open", "let-go", "undo-let-go", "line", "forget", "remember", "said", "put-away"):
         sub.add_parser(name).add_argument("row_id")
@@ -433,6 +433,8 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
         return {"ok": True, "times": times}
     if command == "pause":
         return {"ok": True, **pause.planned(read_snapshot(vault, now), now, kits.load_kits(kit_dir), state_dir, args.site, _session())}
+    if command == "tell-phone":
+        return {"ok": True, "written": pause.tell_phone(vault, read_snapshot(vault, now), now, kits.load_kits(kit_dir), state_dir)}
     if command == "talk-with":
         write_state(state_dir / "talk-with.json", {"who": args.who})
         return {"ok": True, "problem": model.missing_login(args.who)}

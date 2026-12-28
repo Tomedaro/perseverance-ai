@@ -516,7 +516,7 @@ ShellRoot {
                 if (code !== 0 || status !== 0) throw new Error("engine failed");
                 let v = JSON.parse(line);
                 if (v.version !== 1 || !Array.isArray(v.now) || !v.today || !v.loose || !v.goals || !v.resume) throw new Error("invalid view");
-                root.viewData = v; root.viewReadAt = Date.now(); root.crashed = false;
+                root.viewData = v; root.viewReadAt = Date.now(); root.crashed = false; phoneSoon.restart();
                 root.selection = Math.min(root.selection, Math.max(0, root.entries().length - 1));
                 if (root.askOnRead) { root.askOnRead = false; if (root.onTask) root.stopHere() }
             } catch (e) { root.crashed = true }
@@ -565,6 +565,10 @@ ShellRoot {
         }
     }
     Pause { id: pauseView; panel: root }
+    // The phone gets the times of the plan as a file (ADR 0021): after every read here, and for what changed in Obsidian.
+    function tellPhone() { callHome(["tell-phone"], null, "", () => {}) }
+    Timer { id: phoneSoon; interval: 3000; onTriggered: root.tellPhone() }
+    Timer { interval: 600000; repeat: true; running: true; onTriggered: root.tellPhone() }
     component CoachWindow: PanelWindow {
         screen: root.coachScreen
         anchors { right: true; bottom: true }

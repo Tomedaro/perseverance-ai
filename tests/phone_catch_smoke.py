@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phone capture (change 0018): runs the real Tasker scripts in QuickJS against a real folder."""
+"""The phone: catching (change 0018) and the pause (ADR 0021). Runs the real Tasker scripts in QuickJS against a real folder."""
 from __future__ import annotations
 
 import base64
@@ -11,9 +11,12 @@ import subprocess
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from datetime import timedelta
 from pathlib import Path
 
-from ai_system import catch, settings
+from ai_system import catch, kits, pause, settings
+from pause_smoke import KIT, snapshot
+from tasknotes_reader_smoke import NOW
 
 PHONE = Path(__file__).resolve().parents[1] / "phone-catch"
 spec = importlib.util.spec_from_file_location("phone_catch_build", PHONE / "build.py")
@@ -28,6 +31,9 @@ globalThis.global = n => G[n];
 globalThis.setGlobal = (n, v) => { G[n] = v };
 globalThis.flashLong = s => said.push(s);
 globalThis.prompt = () => %(answer)s;
+for (const name of ['flash', 'performTask', 'mediaControl', 'loadApp', 'goHome', 'systemLock'])
+  globalThis[name] = (...given) => { said.push([name, ...given.slice(0, 1)]); return !(name === 'systemLock' && G.NoLock) };
+if (%(now)s) Date.now = () => %(now)s;
 globalThis.writeFile = (p, t, a) => { if (%(broken)s) return false; const f = std.open(p, a ? 'a' : 'w'); if (!f) return false; f.puts(t); f.close(); return true };
 globalThis.shell = (c, root, s) => { const p = std.popen(c.replaceAll('/sdcard', %(sdcard)s), 'r'); const o = p.readAsString(); return p.close() === 0 ? o : undefined };
 Object.assign(globalThis, %(locals)s);
@@ -36,9 +42,9 @@ print(JSON.stringify({G, said}));
 """
 
 
-def run(script: str, sdcard: Path, *, globals=None, locals=None, answer=None, broken=False) -> dict:
+def run(script: str, sdcard: Path, *, globals=None, locals=None, answer=None, broken=False, now=0) -> dict:
     js = json.dumps
-    source = TASKER % {"globals": js(globals or {}), "locals": js(locals or {}), "answer": js(answer), "broken": js(broken),
+    source = TASKER % {"globals": js(globals or {}), "locals": js(locals or {}), "answer": js(answer), "broken": js(broken), "now": js(now),
                        "sdcard": js(str(sdcard)), "script": js((PHONE / script).read_text(encoding="utf-8"))}
     with tempfile.NamedTemporaryFile("w", suffix=".mjs", encoding="utf-8") as file:
         file.write(source)
@@ -188,22 +194,108 @@ class PhoneCatch(unittest.TestCase):
     def test_an_unreadable_folder_is_not_an_empty_list(self):
         self.assertIsNone(self.list()["rows"])
 
-    def test_project_is_current_and_consistent(self):
-        committed = (PHONE / "PerseveranceCatch.prj.xml").read_bytes()
-        self.assertEqual(committed, build.build(), "run phone-catch/build.py")
+    # The pause
+
+    def told(self, *entries, known=KIT, **task):
+        pause.tell_phone(self.vault, snapshot(*entries, **task), NOW, known, self.sdcard / "home")
+
+    def opened(self, state, minutes=0):
+        """YouTube comes to the front; `state` are Tasker's variables and stay. The things the sunset would show."""
+        state.setdefault("CatchRoot", str(self.root))
+        state["PausePlan"] = ""
+        result = run("pause.js", self.sdcard, globals=state, now=self.at(minutes))
+        state.update(result["G"])
+        self.assertEqual(result["said"], [["performTask", "PAI Pause Screen"]] if state["PausePlan"] else [])
+        return [t["title"] for t in json.loads(state["PausePlan"])["things"]] if state["PausePlan"] else []
+
+    def at(self, minutes):
+        return int((NOW + timedelta(minutes=minutes)).timestamp() * 1000)
+
+    def left(self, state, minutes):
+        state.update(run("pause-left.js", self.sdcard, globals=state, now=self.at(minutes))["G"])
+
+    def chose(self, state, choice, number="0", minutes=0):
+        result = run("pause-choice.js", self.sdcard, globals=state, locals={"pause_choice": choice, "pause_number": number}, now=self.at(minutes))
+        state.update(result["G"])
+        return result["said"]
+
+    def test_the_pause_comes_up_only_while_something_is_planned(self):
+        state = {}
+        self.assertEqual(self.opened(state), [])  # no plan arrived yet
+        self.told()  # from 12:00 to 13:00; it is 12:15
+        self.assertEqual([self.opened({}, m) for m in (-16, 0, 44, 45)], [[], ["Anki"], ["Anki"], []])
+        (self.vault / pause.PHONE / "day.json").write_text('{"things": [')
+        self.assertEqual(self.opened({}), [])
+        self.told(known={"french": kits.Kit(("French",), (kits.Step("link", "https://youtube.com/", "youtube.com"),))})
+        self.assertEqual(self.opened({}), [])  # the task opens YouTube itself
+
+    def test_the_pause_comes_up_once_for_each_visit_and_thing(self):
+        self.told(("2026-11-28T12:00", "2026-11-28T12:30", False), ("2026-11-28T12:30", "2026-11-28T13:00", False))
+        state = {}
+        self.assertEqual(self.opened(state), ["Anki"])
+        self.left(state, 6)
+        self.assertEqual(self.opened(state, 10), [])
+        self.left(state, 9)
+        self.assertEqual(self.opened(state, 14), ["Anki"])
+        self.left(state, 15)
+        self.assertEqual(self.opened(state, 16), ["Anki"])  # the next one has begun
+
+    def test_what_he_chose_is_done_and_counted(self):
+        self.told()
+        state = {}
+        self.opened(state)
+        self.assertEqual(self.chose(state, "started"), [["mediaControl", "pause"], ["loadApp", "com.ichi2.anki"]])
+        self.told(title="Letter", known={})
+        self.assertEqual(self.opened(state, 20), ["Letter"])
+        locks = [["mediaControl", "pause"], ["goHome", 0], ["systemLock"]]
+        self.assertEqual(self.chose(state, "started"), locks)
+        self.assertEqual([said[0] for said in self.chose({**state, "NoLock": 1}, "started")][-1], "flash")
+        self.assertEqual(self.chose(state, "waited"), [])
+        self.assertEqual((self.chose(state, "intentional"), self.opened(state, 40)), ([], []))
+        counts = json.loads((self.vault / pause.PHONE / "pause.json").read_text())["days"]
+        self.assertEqual(counts, {"2026-11-28": {"YouTube on the phone": {"started": 2, "intentional": 1, "waited": 1}}})
+        self.assertEqual(pause.question(self.sdcard / "home", NOW.date(), self.vault), 4)
+
+    def test_not_today_lasts_until_the_night_is_over(self):
+        day = [("2026-11-28T12:00", "2026-11-28T13:00", False), ("2026-11-29T01:00", "2026-11-29T02:00", False), ("2026-11-29T05:00", "2026-11-29T06:00", False)]
+        self.told(*day)
+        state = {}
+        self.opened(state)
+        self.chose(state, "off")
+        self.assertEqual([self.opened(dict(state), m) for m in (30, 13 * 60, 17 * 60)], [[], [], ["Anki"]])
+
+    def test_a_rehearsal_leaves_nothing_behind(self):
+        sample = next(a.findtext("Str[@sr='arg1']") for a in ET.fromstring(build.pause()).iter("Action") if a.findtext("code") == "547")
+        state = {"CatchRoot": str(self.root), "PausePlan": sample}
+        self.assertEqual(self.chose(state, "started")[-1], ["loadApp", "com.ichi2.anki"])
+        self.assertEqual(self.chose(state, "started", "1")[-1], ["systemLock"])
+        self.chose(state, "off")
+        self.assertNotIn("PauseState", state)
+        self.assertFalse((self.vault / pause.PHONE).exists())
+
+    # The projects
+
+    def project(self, path, built, profiles):
+        committed = path.read_bytes()
+        self.assertEqual(committed, built, "run phone-catch/build.py")
         data = ET.fromstring(committed)
-        names = {t.findtext("nme") for t in data.findall("Task")}
+        tasks = {t.findtext("id"): t.findtext("nme") for t in data.findall("Task")}
         self.assertEqual({a.findtext("code") for a in data.iter("Action")}, {"547", "129", "479"})
-        self.assertEqual(data.findall("Profile"), [])
+        self.assertEqual(data.findtext("Project/tids"), ",".join(tasks))
+        self.assertEqual([(p.findtext("App/pkg0"), tasks[p.findtext("mid0")], tasks[p.findtext("mid1")]) for p in data.findall("Profile")], profiles)
         screens = [json.loads(gzip.decompress(base64.b64decode(s.findtext("lj")))) for s in data.findall("Scene")]
         self.assertEqual([s["name"] for s in screens], data.findtext("Project/scenes").split(","))
-        self.assertIsNone(re.search(r"://|%[A-Za-z]|@\{|@@", screens[1]["root"]["children"][0]["content"]))
-        tasks = set()
+        shown = {a.findtext("Str[@sr='arg1']") for a in data.iter("Action") if a.findtext("code") == "479"}
+        self.assertEqual(shown, {s["name"] for s in screens})
+        called = set()
 
         def walk(node):
             if isinstance(node, dict):
                 ids.extend([node["id"]] if "id" in node else [])
-                tasks.update([node["task"]] if node.get("type") == "RunTask" else [])
+                called.update([node["task"]] if node.get("type") == "RunTask" else [])
+                if node.get("type") == "WebView":
+                    self.assertIsNone(re.search(r"://|%[A-Za-z]|@\{|@@", node["content"]))
+                    called.update(re.findall(r"runTask\(\{ name: '([^']+)'", node["content"]))
                 for value in node.values():
                     walk(value)
             elif isinstance(node, list):
@@ -213,10 +305,15 @@ class PhoneCatch(unittest.TestCase):
             ids = []
             walk(screen)
             self.assertEqual(len(ids), len(set(ids)))
-        self.assertLessEqual(tasks, names)
         # Tasker would replace a %name inside a script before running it.
-        for script in ("save.js", "setup.js", "count.js"):
-            self.assertIsNone(re.search(r"%[A-Za-z]", (PHONE / script).read_text(encoding="utf-8")))
+        for script in (a.findtext("Str[@sr='arg0']") for a in data.iter("Action") if a.findtext("code") == "129"):
+            self.assertIsNone(re.search(r"%[A-Za-z]", script))
+            called.update(re.findall(r"performTask\('([^']+)'", script))
+        self.assertLessEqual(called, set(tasks.values()))
+
+    def test_projects_are_current_and_consistent(self):
+        self.project(build.CATCH, build.catch(), [])
+        self.project(build.PAUSE, build.pause(), [("com.google.android.youtube", "PAI Pause", "PAI Pause Left")])
 
 
 if __name__ == "__main__":

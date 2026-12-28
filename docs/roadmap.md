@@ -9,10 +9,8 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 |Where|State|
 |---|---|
 |[YouTube on the laptop](features/pause.md)|built, on trial until 18 January|
-|The YouTube app on the phone|allowed; next|
-|Comics sites in Fennec on the phone|allowed; after the app, with the same screen, through a small add-on|
-
-On the phone the same sunset shows what is planned. Its button opens the fitting app, or closes the site and locks the screen when the task is not on the phone. For that the phone needs the times of the day's plan.
+|[The YouTube app on the phone](features/pause.md#on-the-phone)|built, not yet seen on his phone|
+|Comics sites in Fennec on the phone|allowed; once the app works, with the same screen, through a small add-on|
 
 ## Next, in this order
 
@@ -20,7 +18,7 @@ On the phone the same sunset shows what is planned. Its button opens the fitting
 |---|---|---|
 |1|**What actually helps.** Every two weeks one page: what was used, what it cost, what to change or remove|Four trials end by 10 January. Without it they end in a feeling|
 |2|**Guess first, and what you know now.** Write what you think before an answer is shown; some evenings see both side by side|One idea in two halves, and it only needs thoughts that are caught already|
-|3|**Today on the phone.** The plan, START and done|Reuses what the pause brings to the phone|
+|3|**Today on the phone.** The plan, START and done|The pause has brought the plan to the phone already|
 |4|**What it believes about you.** Facts, preferences and guesses on one page, each to correct or delete|Has to exist before the Council may speak first|
 |5|**It starts a conversation,** on a morning without a plan or when a goal and the days contradict each other|Needs 4, and what 1 shows about interruptions|
 |6|**French aloud, with an ear.** Speech is turned into text on this computer, and one thing comes back to say better|Large, and independent of the others: it can move up when French needs it|

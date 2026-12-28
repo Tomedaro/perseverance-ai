@@ -93,7 +93,7 @@ day_vault() {
   python3 "$root/tests/panel/day-vault.py" "$DAY_VAULT"
   notes >"$tmp/notes-before"
 }
-notes() { (cd "$DAY_VAULT" && find Tasks Perseverance -type f -exec sha256sum {} + | sort); }
+notes() { (cd "$DAY_VAULT" && find Tasks Perseverance -path Perseverance/Phone -prune -o -type f -exec sha256sum {} + | sort); }
 unchanged() { notes | cmp - "$tmp/notes-before" || fail "a note changed"; }
 # The real home engine on that vault, with a desktop that records its calls. GOALS: the goals note.
 real_home() {
@@ -323,6 +323,7 @@ section_pause() {  # YouTube comes to the front while something is planned
   start_panel pause-off; browse 'A film - YouTube — Zen Browser'; click 'NOT TODAY ANY MORE'; leave; stop_panel
   counted '{"waited": 1, "started": 1, "left": 1, "intentional": 1, "off": 1}'
   start_panel pause-quiet; browse 'A film - YouTube — Zen Browser'; gone "it came up after NOT TODAY ANY MORE"; leave; stop_panel
+  [[ $(python3 -c 'import json,sys; print([t["title"] for t in json.load(open(sys.argv[1]))["things"]])' "$DAY_VAULT/Perseverance/Phone/day.json") == "['Go to the Chinese church']" ]] || fail "the phone was not told the plan"
   export FAKE_HOUR=19
   open_at pause-evening closeOn; where 'The pause came up 5 times' >/dev/null; shot pause-evening
   click 'NOT REALLY'; ! where 'The pause came up' 2>/dev/null || fail "it still asks"
