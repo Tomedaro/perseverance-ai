@@ -26,4 +26,4 @@ It has failed if he says it did not help, or if it nearly always runs out unansw
 
 On his Hyprland the sunset came up over Zen as the planned time began, and its first button started the task (2026-12-28). The panel check uses a stand-in window with a browser's class and title.
 
-On his phone the sunset came up over PipePipe, its first button was pressed, and the count reached the laptop (2026-12-28). Not seen yet: a planned time that begins during a video there, AsuraScans on either device. The add-on was tried in Firefox 162 with a stand-in for both sides.
+On his phone the sunset came up over PipePipe, its first button was pressed, and the count reached the laptop (2026-12-28). Not seen yet: a planned time that begins during a video there, AsuraScans in Zen. Over AsuraScans in Fennec it came up the same day.

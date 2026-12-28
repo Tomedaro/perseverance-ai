@@ -199,19 +199,19 @@ class PhoneCatch(unittest.TestCase):
     def told(self, *entries, known=KIT, **task):
         pause.tell_phone(self.vault, snapshot(*entries, **task), NOW, known, self.sdcard / "home")
 
-    def opened(self, state, minutes=0, place="", still=""):
-        """A place comes to the front, PipePipe unless named; `state` are Tasker's variables and stay. What the sunset would show."""
+    def opened(self, state, minutes=0, place="PipePipe", still=False):
+        """A place comes to the front; `state` are Tasker's variables and stay. What the sunset would show."""
         state.setdefault("CatchRoot", str(self.root))
         state["PausePlan"] = ""
-        result = run("pause.js", self.sdcard, globals=state, locals={"par1": place, "par2": still}, now=self.at(minutes))
+        result = run("pause.js", self.sdcard, globals=state, locals={"pause_place": place, **({"pause_still": "yes"} if still else {})}, now=self.at(minutes))
         state.update(result["G"])
-        watch = [["PAI Pause Watch", str(self.at(minutes))]] if place in ("", "PipePipe") else []
-        self.assertEqual(result["said"], ([["PAI Pause Screen"]] if state["PausePlan"] else []) + watch)
+        self.assertEqual(result["said"], ([["PAI Pause Screen"]] if state["PausePlan"] else []) + ([["PAI Pause Watch"]] if place == "PipePipe" else []))
         return [t["title"] for t in json.loads(state["PausePlan"])["things"]] if state["PausePlan"] else []
 
     def watched(self, state, visit, minutes):
-        """What the watch of the visit that began at `visit` does at `minutes`."""
-        return run("pause-watch.js", self.sdcard, globals=state, locals={"par1": str(self.at(visit))}, now=self.at(minutes))["said"]
+        """What the watch of the visit that began at `visit` starts at `minutes`."""
+        said = run("pause-watch.js", self.sdcard, globals=state, locals={"pause_visit": str(self.at(visit))}, now=self.at(minutes))["said"]
+        return said[0][0] if said else ""
 
     def at(self, minutes):
         return int((NOW + timedelta(minutes=minutes)).timestamp() * 1000)
@@ -249,23 +249,19 @@ class PhoneCatch(unittest.TestCase):
         self.told(("2026-11-28T12:22", "2026-11-28T13:00", False))
         state = {}
         self.assertEqual(self.opened(state), [])
-        on = [["PAI Pause Watch", str(self.at(0))]]
-        self.assertEqual((self.watched(state, 0, 1), self.watched(state, 0, 6.9)), (on, on))
-        self.assertEqual(self.watched(state, 0, 7), [["PAI Pause", "PipePipe", "still"]])
+        on = "PAI Pause Watch"
+        self.assertEqual((self.watched(state, 0, 1), self.watched(state, 0, 6.9), self.watched(state, 0, 7)), (on, on, "PAI Pause Still"))
         self.assertEqual(self.watched({**state, "SCREEN": "off"}, 0, 7), on)
-        self.assertEqual(self.opened(state, 7, "PipePipe", "still"), ["Anki"])
-        self.assertEqual(self.watched(state, 0, 7.5), [])  # the second look has its own watch
-        self.assertEqual(self.watched(state, 7, 16.9), [["PAI Pause Watch", str(self.at(7))]])
-        self.assertEqual(self.watched(state, 7, 17), [["PAI Pause", "PipePipe", "still"]])  # the plan may have changed
-        self.assertEqual(self.opened(state, 17, "PipePipe", "still"), [])  # the same visit, however long it is
+        self.assertEqual(self.opened(state, 7, still=True), ["Anki"])
+        self.assertEqual(self.watched(state, 0, 7.5), "")  # the second look has its own watch
+        self.assertEqual((self.watched(state, 7, 16.9), self.watched(state, 7, 17)), (on, "PAI Pause Still"))  # the plan may have changed
+        self.assertEqual(self.opened(state, 17, still=True), [])  # the same visit, however long it is
         self.left(state, 18)
-        self.assertEqual(self.watched(state, 17, 27), [])
+        self.assertEqual(self.watched(state, 17, 27), "")
 
     def test_the_places_are_apart_but_not_today_counts_for_both(self):
         self.told()
         state = {}
-        path = lambda p: run("pause-site.js", self.sdcard, locals={"http_request_path": p})["said"]
-        self.assertEqual([path("/pause/asurascans"), path("pause/asurascans"), path("/"), path("/pause/other")], [[["PAI Pause", "AsuraScans"]]] * 2 + [[], []])
         self.assertEqual((self.opened(state, 0, "AsuraScans"), json.loads(state["PausePlan"])["place"]), (["Anki"], "AsuraScans"))
         for minute in range(1, 12):  # a chapter of eleven minutes, with a sign of life each minute
             self.assertEqual(self.opened(state, minute, "AsuraScans"), [])
@@ -304,7 +300,7 @@ class PhoneCatch(unittest.TestCase):
         self.assertEqual([self.opened(dict(state), m) for m in (30, 13 * 60, 17 * 60)], [[], [], ["Anki"]])
 
     def test_a_rehearsal_leaves_nothing_behind(self):
-        sample = next(a.findtext("Str[@sr='arg1']") for a in ET.fromstring(build.pause()).iter("Action") if a.findtext("code") == "547")
+        sample = next(a.findtext("Str[@sr='arg1']") for a in ET.fromstring(build.pause()).iter("Action") if a.findtext("Str[@sr='arg0']") == "%PausePlan")
         state = {"CatchRoot": str(self.root), "PausePlan": sample}
         self.assertEqual(self.chose(state, "started")[-1], ["loadApp", "com.ichi2.anki"])
         self.assertEqual(self.chose(state, "started", "1")[-1], ["systemLock"])
@@ -347,8 +343,16 @@ class PhoneCatch(unittest.TestCase):
         # Tasker would replace a %name inside a script before running it.
         for script in (a.findtext("Str[@sr='arg0']") for a in data.iter("Action") if a.findtext("code") == "129"):
             self.assertIsNone(re.search(r"%[A-Za-z]", script))
-            called.update(re.findall(r"performTask\('([^']+)'", script))
+            called.update(re.findall(r"'(PAI [^']+)'", script))
+            self.assertIsNone(re.search(r"\bpar\d", re.sub(r"//.*", "", script)), "Tasker does not hand these to a script")
         self.assertLessEqual(called, set(tasks.values()))
+        # What a script takes from its task without asking whether it is there is set in that task, or by the page that runs it.
+        for task in data.findall("Task"):
+            given = {a.findtext("Str[@sr='arg0']")[1:] for a in task.findall("Action") if a.findtext("code") == "547"}
+            for a in task.findall("Action"):
+                if a.findtext("code") == "129" and task.findtext("nme") != "PAI Pause Choice":
+                    needs = set(re.findall(r"String\((pause_\w+)\)", a.findtext("Str[@sr='arg0']")))
+                    self.assertLessEqual(needs, given, task.findtext("nme"))
 
     def test_projects_are_current_and_consistent(self):
         self.project(build.CATCH, build.catch(), [])

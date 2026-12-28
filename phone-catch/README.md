@@ -17,7 +17,7 @@ Needs Tasker 6.7.8 or later, with file access.
 4. Run **PAI Pause Try**: the sunset with two samples, which counts nothing.
 5. For AsuraScans, the add-on. On <https://addons.mozilla.org/developers/addon/api/key/> make a key (a free account is needed) and run `bash phone-catch/sign-addon.sh`. In Fennec open *Settings → About*, tap the logo five times, go back, and choose *Install extension from file*: `AI/tasker/import/PerseverancePause.xpi` in the vault.
 
-To update one, delete that project in Tasker and import the new file. Setup and counts are remembered.
+To update one, delete that project in Tasker with its contents and import the new file. Setup and counts are remembered.
 
 ## Change
 
@@ -29,5 +29,7 @@ nix develop -c python3 dev/run_tests.py tests/phone_catch_smoke.py
 ```
 
 A changed add-on needs a higher `version` in `fennec/manifest.json` and a new signature. Check it with `nix run nixpkgs#web-ext -- lint -s phone-catch/fennec --self-hosted`.
+
+A value for a script goes through a variable that its task sets, such as `%pause_place`. Not through `%par1`: Tasker does not hand a script the variables whose names end in a digit (seen on his phone, 2026-12-28).
 
 Tasker replaces `%name` inside a script before running it, so the scripts must not contain one. A page must not contain `://` either: Tasker would treat it as an address.

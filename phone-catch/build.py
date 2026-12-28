@@ -184,7 +184,7 @@ def action(task: ET.Element, code: int, strings: dict[int, str], ints: dict[int,
     return node
 
 
-def set_global(task: ET.Element, name: str, value: str) -> None:
+def assign(task: ET.Element, name: str, value: str) -> None:
     action(task, 547, {0: name, 1: value}, {2: 0, 3: 0, 4: 0, 5: 3, 6: 1})
 
 
@@ -231,7 +231,7 @@ def build(project_name: str, scenes: list[dict], tasks: dict[int, tuple[str, Cal
             event = ET.SubElement(node, "Event", {"sr": "con0", "ve": "2"})
             leaf(event, "code", "2089")
             leaf(event, "pri", "0")
-            # Port, method, path, the answer that is given at once, seconds to answer.
+            # Port, method, path, the answer that is given at once, seconds to answer. Any path: the port has no other use.
             for n, value in enumerate((int(profile["port"]), "", "", "ok", 10, 0, ""), 1):
                 if isinstance(value, int):
                     ET.SubElement(event, "Int", {"sr": f"arg{n}", "val": str(value)})
@@ -263,7 +263,7 @@ def build(project_name: str, scenes: list[dict], tasks: dict[int, tuple[str, Cal
 
 def catch() -> bytes:
     def open_screen(task: ET.Element) -> None:
-        set_global(task, "%CatchState", "edit")
+        assign(task, "%CatchState", "edit")
         show(task, SCENE, "pai-catch")
         javascript(task, "count.js")  # the screen is already open and updates itself
     return build("Perseverance Catch", [scene(), thoughts_scene()], {
@@ -277,25 +277,33 @@ def pause() -> bytes:
     def sunset(task: ET.Element) -> None:
         show(task, SUNSET, "pai-pause", over=True)
 
+    def look(task: ET.Element, place: str, still: bool = False) -> None:
+        assign(task, "%pause_place", place)
+        if still:
+            assign(task, "%pause_still", "yes")
+        javascript(task, "pause.js")
+
     def watch(task: ET.Element) -> None:
         task.append(ET.Element("rty"))  # it starts itself anew as its last step, so two may overlap
         task[-1].text = "2"
+        assign(task, "%pause_visit", "%PauseVisit")
         wait(task, 30)
         javascript(task, "pause-watch.js")
 
     def rehearse(task: ET.Element) -> None:
         # No day in it, so that nothing is counted or remembered.
-        set_global(task, "%PausePlan", json.dumps({"place": "PipePipe", "things": [{"title": "Try it: Anki", "until": "later", "opens": "Anki", "app": "com.ichi2.anki"},
+        assign(task, "%PausePlan", json.dumps({"place": "PipePipe", "things": [{"title": "Try it: Anki", "until": "later", "opens": "Anki", "app": "com.ichi2.anki"},
                                                               {"title": "Try it: something else", "until": "later", "opens": "", "app": ""}]}))
         sunset(task)
     return build("Perseverance Pause", [page_scene(SUNSET, "pause.html")], {
-        2601: ("PAI Pause", lambda task: javascript(task, "pause.js")),
+        2601: ("PAI Pause", lambda task: look(task, "PipePipe")),
         2602: ("PAI Pause Left", lambda task: javascript(task, "pause-left.js")),
         2603: ("PAI Pause Screen", sunset),
         2604: ("PAI Pause Choice", lambda task: javascript(task, "pause-choice.js")),
         2605: ("PAI Pause Try", rehearse),
         2606: ("PAI Pause Watch", watch),
-        2607: ("PAI Pause Site", lambda task: javascript(task, "pause-site.js")),
+        2607: ("PAI Pause Site", lambda task: look(task, "AsuraScans")),
+        2609: ("PAI Pause Still", lambda task: look(task, "PipePipe", still=True)),
     }, ({"id": "2600", "mid0": "2601", "mid1": "2602", "nme": "PAI Pause PipePipe", **VIDEOS},
         {"id": "2608", "mid0": "2607", "nme": "PAI Pause AsuraScans", "port": "38417"}))
 
