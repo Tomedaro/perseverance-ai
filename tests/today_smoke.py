@@ -221,24 +221,11 @@ class FakeDesktop:
         self._do("notify", text)
 
 
-def test_installed_apps_lists_visible_entries_first_match_wins():
-    with tempfile.TemporaryDirectory() as temp:
-        first, second = Path(temp) / "home", Path(temp) / "system"
-        entries = {first / "applications/anki.desktop": "Anki", first / "applications/hidden.desktop": None,
-                   second / "applications/anki.desktop": "Shadowed", second / "applications/sub/tool.desktop": "Tool",
-                   second / "applications/hidden.desktop": "Hidden later"}
-        for path, name in entries.items():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            body = f"Name={name}\n" if name else "Name=Hidden\nNoDisplay=true\n"
-            path.write_text(f"[Desktop Entry]\nType=Application\n{body}Exec=x %U\n[Desktop Action new]\nName=No\n",
-                            encoding="utf-8")
-        apps = kits.installed_apps([first, second])
-        assert apps == {"anki.desktop": DesktopApp("anki.desktop", "Anki"),
-                        "sub-tool.desktop": DesktopApp("sub-tool.desktop", "Tool")}, apps
-        # A window belongs to the application that names its class, else to the one with its name; others are left out.
-        named = {"a.desktop": DesktopApp("a.desktop", "Other", "zen-beta"), "zen-beta.desktop": DesktopApp("zen-beta.desktop", "Zen"),
-                 "kitty.desktop": DesktopApp("kitty.desktop", "kitty", "special"), "Thunar.desktop": DesktopApp("Thunar.desktop", "Files")}
-        assert [a.name for a in kits.apps_of_classes(["thunar", "zen-beta", "kitty", "filemanager"], named)] == ["Files", "Zen"]
+def test_a_window_belongs_to_the_application_that_names_its_class():
+    # Else to the one with its name; others are left out.
+    named = {"a.desktop": DesktopApp("a.desktop", "Other", "zen-beta"), "zen-beta.desktop": DesktopApp("zen-beta.desktop", "Zen"),
+             "kitty.desktop": DesktopApp("kitty.desktop", "kitty", "special"), "Thunar.desktop": DesktopApp("Thunar.desktop", "Files")}
+    assert [a.name for a in kits.apps_of_classes(["thunar", "zen-beta", "kitty", "filemanager"], named)] == ["Files", "Zen"]
 
 
 def test_kit_resolution_accepts_only_what_the_user_typed():

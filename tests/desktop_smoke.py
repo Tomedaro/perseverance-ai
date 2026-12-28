@@ -1,40 +1,28 @@
 #!/usr/bin/env python3
-"""What START tells Hyprland, against a stand-in `hyprctl` (change 0026).
+"""What START tells Hyprland, against a stand-in `hyprctl`, with real desktop entries in a scratch folder.
 
-The dispatch lines were seen to work on the user's version of Hyprland (evidence of changes 0013 and 0024). Gio, which
-finds applications, is replaced: the development shell does not have it.
+The dispatch lines were seen to work on the user's version of Hyprland (evidence of changes 0013 and 0024).
 """
 from __future__ import annotations
 
 import json
-import sys
-import types
-from unittest import mock
+import os
+import tempfile
+from pathlib import Path
 
-from ai_system import start
-from today_smoke import FakeDesktop
+SCRATCH = tempfile.TemporaryDirectory()
+HOME, SYSTEM = Path(SCRATCH.name) / "home", Path(SCRATCH.name) / "system"
+os.environ.update(XDG_DATA_HOME=str(HOME), XDG_DATA_DIRS=str(SYSTEM))  # Gio reads them once, when it is loaded
+for entry, lines in {HOME / "anki": "Name=Anki\nStartupWMClass=Anki\nSingleMainWindow=true", HOME / "hidden": "Name=Hidden\nNoDisplay=true",
+                     SYSTEM / "anki": "Name=Shadowed", SYSTEM / "hidden": "Name=Hidden later", SYSTEM / "zen": "Name=Zen"}.items():
+    path = entry.parent / "applications" / f"{entry.name}.desktop"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"[Desktop Entry]\nType=Application\n{lines}\nExec=sh %U\n[Desktop Action new]\nName=No\nExec=sh\n", encoding="utf-8")
 
-APPS = {"anki.desktop": ("anki", True), "zen.desktop": (None, False)}
-
-
-class DesktopAppInfo:
-    def __init__(self, app_id: str) -> None:
-        self.wm_class, self.single = APPS[app_id]
-
-    @classmethod
-    def new(cls, app_id: str) -> DesktopAppInfo | None:
-        return cls(app_id) if app_id in APPS else None
-
-    def get_startup_wm_class(self) -> str | None:
-        return self.wm_class
-
-    def get_boolean(self, key: str) -> bool:
-        return self.single and key == "SingleMainWindow"
-
-
-repository = types.SimpleNamespace(Gio=types.SimpleNamespace(DesktopAppInfo=DesktopAppInfo), GLib=types.SimpleNamespace(Error=OSError))
-with mock.patch.dict(sys.modules, {"gi": types.SimpleNamespace(require_version=lambda *_: None, repository=repository), "gi.repository": repository}):
-    from ai_system.desktop import HyprDesktop
+from ai_system import start  # noqa: E402
+from ai_system.desktop import HyprDesktop, installed_apps  # noqa: E402
+from ai_system.kits import DesktopApp  # noqa: E402
+from today_smoke import FakeDesktop  # noqa: E402
 
 
 def client(wm_class: str, workspace: int, address: str, used: int) -> dict:
@@ -69,6 +57,12 @@ def test_windows_come_latest_first_and_only_of_that_application() -> None:
     assert desktop.windows("anki.desktop") == [start.Window("0xb1", "2"), start.Window("0xb2", "2")]
     assert desktop.classes_on("2") == ["anki", "zen"] and desktop.classes_on("9") == []
     assert desktop.single_window("anki.desktop") and not desktop.single_window("zen.desktop")
+
+
+def test_applications_are_those_of_a_menu_and_the_users_own_entry_wins() -> None:
+    found = installed_apps()  # Nixpkgs' Gio adds the machine's own applications
+    assert found["anki.desktop"] == DesktopApp("anki.desktop", "Anki", "Anki") and found["zen.desktop"].name == "Zen", found
+    assert "hidden.desktop" not in found
 
 
 def test_moves_and_jumps() -> None:

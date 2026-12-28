@@ -15,6 +15,7 @@ import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
+from .kits import MAX_KIT_NAME, DesktopApp  # noqa: E402
 from .start import Window  # noqa: E402
 
 APP_NAME = "Perseverance"
@@ -27,6 +28,12 @@ def launch_uri(uri: str) -> None:
             raise RuntimeError("open failed")
     except GLib.Error as error:
         raise RuntimeError("open failed") from error
+
+
+def installed_apps() -> dict[str, DesktopApp]:
+    """The applications a menu would show, by desktop-entry ID."""
+    return {app.get_id(): DesktopApp(app.get_id(), app.get_name()[:MAX_KIT_NAME], app.get_startup_wm_class() or "")
+            for app in Gio.AppInfo.get_all() if app.should_show()}
 
 
 class HyprDesktop:

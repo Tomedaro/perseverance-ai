@@ -28,6 +28,7 @@ exec bwrap \
   --setenv PYTHONDONTWRITEBYTECODE 1 \
   --setenv PYTHONUTF8 1 \
   --setenv PYTHONTZPATH "" \
+  --setenv GI_TYPELIB_PATH "$GI_TYPELIB_PATH" --setenv QMLLINT "$QMLLINT" \
   --setenv GIT_OPTIONAL_LOCKS 0 \
   --setenv GIT_CONFIG_NOSYSTEM 1 \
   --setenv GIT_CONFIG_GLOBAL /dev/null \
@@ -39,6 +40,7 @@ exec bwrap \
     python3 dev/run_tests.py tests/*_smoke.py
     git diff --check
     bash dev/check-links.sh
+    bash dev/check-qml.sh
     # Scripts are often run without being read first, so new ones may not hold these.
     if git diff HEAD -- . ":!dev/check.sh" | grep -nE "^\+.*(rm -rf|(curl|wget) .*\| *(ba)?sh|chmod -R 777|sudo |mkfs)"; then
       echo "[fail] a new line holds a dangerous command"; exit 1

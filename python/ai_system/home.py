@@ -365,6 +365,10 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
         from .desktop import HyprDesktop
         return HyprDesktop()
 
+    def apps() -> dict[str, kits.DesktopApp]:
+        from .desktop import installed_apps
+        return installed_apps()
+
     def launch(uri: str) -> None:
         from .desktop import launch_uri
         launch_uri(uri)
@@ -375,7 +379,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
     def home() -> Home:
         return read_home(vault, now, kit_dir=kit_dir, state_dir=state_dir)
 
-    look = {"apps": open_apps(state_dir, now=now, desktop=desktop(), apps=kits.installed_apps())} if getattr(args, "look", False) else {}
+    look = {"apps": open_apps(state_dir, now=now, desktop=desktop(), apps=apps())} if getattr(args, "look", False) else {}
     if command == "view":
         return home().view
     if command == "start":
@@ -383,12 +387,12 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
     if command == "retry":
         return retry(home(), row, args.indexes, desktop=desktop(), emit=_emit)
     if command == "apps":
-        found = sorted(kits.installed_apps().values(), key=lambda app: app.name.casefold())
+        found = sorted(apps().values(), key=lambda app: app.name.casefold())
         return {"ok": True, "apps": [{"id": app.app_id, "name": app.name} for app in found]}
     if command == "remember":
         chosen = said()
         return {"ok": True, "opens": remember(home(), row, chosen["keep"], chosen["all"] is True, now=now, workspace=chosen["workspace"],
-                                              kit_dir=kit_dir, apps=kits.installed_apps())}
+                                              kit_dir=kit_dir, apps=apps())}
     if command == "put-away":
         times = prepare.put_away(state_dir, row)
         _done(times)

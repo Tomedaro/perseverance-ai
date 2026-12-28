@@ -4,7 +4,6 @@ import Quickshell.Wayland
 import Quickshell.Hyprland
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Effects
 
 ShellRoot {
     id: root
@@ -113,9 +112,9 @@ ShellRoot {
     property bool offerStop: false
     property string coachTold: ""
     property int working: 0           // engine calls under way
-    property int minute: 0            // makes the clock move while the panel stays open
-    Timer { interval: 60000; repeat: true; running: root.shown; onTriggered: root.minute++ }
-    function clockAfter(start, since) { minute; return Math.min(1439, start + Math.floor((Date.now() - since) / 60000)) }
+    property double time: Date.now()  // moves the clock while the panel stays open
+    Timer { interval: 60000; repeat: true; running: root.shown; onTriggered: root.time = Date.now() }
+    function clockAfter(start, since) { return Math.min(1439, start + Math.max(0, Math.floor((time - since) / 60000))) }
     readonly property int homeNow: viewData ? clockAfter(minutesOf(viewData.clock), viewReadAt) : hours.first
     readonly property int closeNow: evening ? (evening.after_midnight ? 1440 : clockAfter(evening.now, eveningReadAt)) : homeNow
     readonly property var closeLoose: evening ? evening.loose.filter(r => !closeItems.some(i => i.id === r.id)) : []
@@ -151,7 +150,7 @@ ShellRoot {
     }
     function showPanel(monitor, workspace) {
         screenTarget = screenForFocus(monitor); homeWorkspace = workspace || ""; shown = true; selection = 0; choosePicked = false; problems = null;
-        planning = false; closing = false; kept = ""; keptLine = ""; placeSay = ""; prepareSay = ""; asking = ""; askOnRead = false; minute++;
+        planning = false; closing = false; kept = ""; keptLine = ""; placeSay = ""; prepareSay = ""; asking = ""; askOnRead = false; time = Date.now();
         if (coach !== "learn") learning = null;
         showCoach(onTask ? "small" : "");
         if (listener !== "" && !momentsProcess.running) momentsProcess.running = true;
@@ -1620,7 +1619,7 @@ ShellRoot {
                         }
                     }
                 }
-                Rectangle { x: 34; y: -5; width: title.implicitWidth + 16; height: 30; color: Theme.p.bg; Glow { id: title; anchors.centerIn: parent; text: "PERSEVERANCE"; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 28); font.letterSpacing: 3; color: Theme.p.hi; glow: 0.7 } }
+                Rectangle { x: 34; y: -5; width: heading.implicitWidth + 16; height: 30; color: Theme.p.bg; Glow { id: heading; anchors.centerIn: parent; text: "PERSEVERANCE"; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 28); font.letterSpacing: 3; color: Theme.p.hi; glow: 0.7 } }
                 Rectangle { anchors.right: parent.right; anchors.rightMargin: 34; y: 0; width: dateText.implicitWidth + 16; height: 20; color: Theme.p.bg; Small { id: dateText; anchors.centerIn: parent; text: root.viewData ? root.viewData.date + " · " + root.viewData.clock : "" } }
                 Rectangle { x: 34; y: parent.height - 20; width: hints.implicitWidth + 16; height: 20; color: Theme.p.bg; Small { id: hints; anchors.centerIn: parent; text: root.planning ? "↑↓ select   ← → move   x leave out   + add   w words   k keep this day   esc back" : root.closing ? "↑↓ select   d done   t tomorrow   w its line   l let go   + something else   k close the day   esc back" : root.asking !== "" ? "⏎ save   esc back" : (root.onTask ? "s stop here   n back to it   " : root.placeTask ? "n continue   " : "") + (root.catcher !== "" ? "c catch   " : "") + "↑↓ select   ⏎ start   o note   l let go   " + (root.onTask || root.placeTask ? "" : "u undo   1–3 fit · 0 any   ") + "p plan   " + (root.dayer !== "" ? "e evening   " : "") + "g goals   esc close" } }
             }

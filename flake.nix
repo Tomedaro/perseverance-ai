@@ -15,64 +15,28 @@
             config.allowUnfreePredicate = pkg: nixpkgs.lib.getName pkg == "claude-code";
           };
           mtn = pkgs.callPackage ./nix/mtn.nix {};
-          plan = pkgs.writeShellApplication {
-            name = "perseverance-plan";
-            runtimeInputs = [ (pkgs.python3.withPackages (ps: [ ps.tzdata ])) mtn pkgs.codex pkgs.claude-code pkgs.bubblewrap pkgs.libnotify ];
+          # An engine: `perseverance-<name>` runs one module of the Python in `source`. Python is called by its path, because
+          # applications that START opens inherit PATH. Gio finds applications and URI handlers.
+          engine = { name, module ? name, tools }: source: pkgs.writeShellApplication {
+            name = "perseverance-${name}";
+            runtimeInputs = tools;
             text = ''
-              export PYTHONPATH=${./python} PYTHONDONTWRITEBYTECODE=1 PYTHONTZPATH=""
-              exec python3 -m ai_system.planning_cli "$@"
+              export PYTHONPATH=${source} PYTHONDONTWRITEBYTECODE=1 PYTHONTZPATH=""
+              export GI_TYPELIB_PATH=${pkgs.glib.out}/lib/girepository-1.0
+              exec ${pkgs.python3.withPackages (ps: [ ps.pygobject3 ps.tzdata ])}/bin/python3 -m ai_system.${module} "$@"
             '';
           };
-          # Home panel engine (change 0014): JSON view and actions for the Quickshell panel.
-          # Gio (no GUI toolkit) resolves desktop entries and URI handlers for Start.
-          mkHome = python: pkgs.stdenvNoCC.mkDerivation {
-            pname = "perseverance-home";
-            version = "0";
-            dontUnpack = true;
-            nativeBuildInputs = [ pkgs.wrapGAppsNoGuiHook pkgs.gobject-introspection ];
-            buildInputs = [ pkgs.glib ];
-            installPhase = ''
-              mkdir -p $out/bin
-              cat > $out/bin/perseverance-home <<EOF
-              #!${pkgs.runtimeShell}
-              export PYTHONPATH=${python} PYTHONDONTWRITEBYTECODE=1 PYTHONTZPATH=""
-              export PATH=${pkgs.lib.makeBinPath [ mtn pkgs.bubblewrap pkgs.libnotify ]}:\$PATH
-              exec ${pkgs.python3.withPackages (ps: [ ps.pygobject3 ps.tzdata ])}/bin/python3 -m ai_system.home "\$@"
-              EOF
-              chmod +x $out/bin/perseverance-home
-            '';
-            meta.mainProgram = "perseverance-home";
-          };
+          mkHome = engine { name = "home"; tools = [ mtn pkgs.bubblewrap pkgs.libnotify ]; };
+          mkListen = engine { name = "listen"; tools = [ pkgs.ffmpeg-headless pkgs.pipewire ]; };  # plays one approved clip
+          mkCatch = engine { name = "catch"; tools = [ pkgs.codex pkgs.bubblewrap ]; };
+          mkDay = engine { name = "day"; tools = [ mtn pkgs.codex pkgs.bubblewrap ]; };
+          plan = engine {
+            name = "plan"; module = "planning_cli";
+            tools = [ mtn pkgs.codex pkgs.claude-code pkgs.bubblewrap pkgs.libnotify ];
+          } ./python;
           home = mkHome ./python;
-          # Listen row engine (change 0015): plays one approved clip from the user's private catalogue.
-          mkListen = python: pkgs.writeShellApplication {
-            name = "perseverance-listen";
-            runtimeInputs = [ pkgs.python3 pkgs.ffmpeg-headless pkgs.pipewire ];
-            text = ''
-              export PYTHONPATH=${python} PYTHONDONTWRITEBYTECODE=1
-              exec python3 -m ai_system.listen "$@"
-            '';
-          };
           listen = mkListen ./python;
-          # Catch engine (change 0018): thoughts from the phone and the panel, answered through Codex.
-          mkCatch = python: pkgs.writeShellApplication {
-            name = "perseverance-catch";
-            runtimeInputs = [ (pkgs.python3.withPackages (ps: [ ps.tzdata ])) pkgs.codex pkgs.bubblewrap ];
-            text = ''
-              export PYTHONPATH=${python} PYTHONDONTWRITEBYTECODE=1
-              exec python3 -m ai_system.catch "$@"
-            '';
-          };
           catch = mkCatch ./python;
-          # Day engine (changes 0020 and 0021): reads, drafts, keeps and closes a day for the panel.
-          mkDay = python: pkgs.writeShellApplication {
-            name = "perseverance-day";
-            runtimeInputs = [ (pkgs.python3.withPackages (ps: [ ps.tzdata ])) mtn pkgs.codex pkgs.bubblewrap ];
-            text = ''
-              export PYTHONPATH=${python} PYTHONDONTWRITEBYTECODE=1 PYTHONTZPATH=""
-              exec python3 -m ai_system.day "$@"
-            '';
-          };
           day = mkDay ./python;
           # Resident Quickshell home panel (change 0014, Amber Cathode). The plan command comes
           # from the environment (PERSEVERANCE_PLAN_CMD). `perseverance-panel-toggle [MONITOR WORKSPACE [plan|close|resume]]`
@@ -120,7 +84,7 @@
             name = "perseverance-preview-env";
             runtimeInputs = [ pkgs.quickshell ];
             text = ''
-              export PERSEVERANCE_HOME_CMD=${mkHome "\\$PERSEVERANCE_CHECKOUT/python"}/bin/perseverance-home
+              export PERSEVERANCE_HOME_CMD=${mkHome "$PERSEVERANCE_CHECKOUT/python"}/bin/perseverance-home
               export PERSEVERANCE_LISTEN_CMD=${mkListen "$PERSEVERANCE_CHECKOUT/python"}/bin/perseverance-listen
               export PERSEVERANCE_CATCH_CMD=${mkCatch "$PERSEVERANCE_CHECKOUT/python"}/bin/perseverance-catch
               export PERSEVERANCE_DAY_CMD=${mkDay "$PERSEVERANCE_CHECKOUT/python"}/bin/perseverance-day
@@ -132,7 +96,7 @@
       devShells = nixpkgs.lib.genAttrs systems (system:
         let
           pkgs = import nixpkgs { inherit system; };
-          python = pkgs.python3.withPackages (ps: [ ps.tzdata ]);
+          python = pkgs.python3.withPackages (ps: [ ps.pygobject3 ps.tzdata ]);
         in {
           default = pkgs.mkShell {
             packages = [
@@ -155,6 +119,8 @@
             shellHook = ''
               export PYTHONDONTWRITEBYTECODE=1
               export PYTHONTZPATH=""
+              export GI_TYPELIB_PATH=${pkgs.glib.out}/lib/girepository-1.0
+              export QMLLINT="${pkgs.qt6.qtdeclarative}/bin/qmllint -I ${pkgs.qt6.qtdeclarative}/lib/qt-6/qml -I ${pkgs.quickshell}/lib/qt-6/qml"
             '';
           };
         });

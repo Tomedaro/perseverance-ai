@@ -7,7 +7,7 @@ A home panel on the user's laptop, with a small phone part: catch a thought, pla
 |Purpose|Command|
 |---|---|
 |Between edits|`bash dev/quick.sh [SECTION…]`: tests that use a changed file, and these sections of the panel check (all, if the panel changed and none is named)|
-|Before a commit|`bash dev/quick.sh --all`: every test, the document links and the whole panel check, in about a minute|
+|Before a commit|`bash dev/quick.sh --all`: every test, the document links, Qt's QML checker and the whole panel check, in about a minute|
 |One test file|`nix develop -c python3 dev/run_tests.py tests/day_smoke.py`|
 |Try the panel|`bash dev/preview.sh`: beside the installed one, on the user's real plan. Its actions are real|
 |Ask the user|`python3 dev/board.py FOLDER`|

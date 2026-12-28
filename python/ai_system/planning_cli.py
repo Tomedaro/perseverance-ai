@@ -23,7 +23,7 @@ from . import settings
 from .activity import activity_state
 from .files import Refused
 from .goals import GOALS_NOTE, read_goals_note, write_goals_note
-from .kits import HINTS, DesktopApp, Kit, Step, installed_apps, kit_for, load_kits, resolve_kit, save_kit
+from .kits import HINTS, DesktopApp, Kit, Step, kit_for, load_kits, resolve_kit, save_kit
 from .model import ClaudeModel, CodexModel, Model, claude_config_dir
 from .planning import (
     CLAUDE_MODELS,
@@ -44,6 +44,11 @@ from .tasknotes_reader import read_snapshot
 from .tasks import create_task
 
 
+def _installed_apps() -> Mapping[str, DesktopApp]:
+    from .desktop import installed_apps  # GLib takes a moment, and only a Start kit needs it
+    return installed_apps()
+
+
 @dataclass
 class PlanningSession:
     vault: Path
@@ -59,7 +64,7 @@ class PlanningSession:
     backends: dict[str, Model] = field(default_factory=dict)
     # Start kits (change 0013): where approved kits live and how installed apps are listed.
     kit_dir: Path | None = None
-    apps: Callable[[], Mapping[str, DesktopApp]] = installed_apps
+    apps: Callable[[], Mapping[str, DesktopApp]] = _installed_apps
     last_tasks: list[dict[str, Any]] = field(default_factory=list)  # from the latest read, for local display
 
     def now(self) -> datetime:

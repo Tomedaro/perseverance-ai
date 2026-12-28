@@ -62,49 +62,6 @@ class DesktopApp:
         return (self.wm_class or self.app_id.removesuffix(".desktop")).casefold()
 
 
-def _parse_desktop_entry(path: Path) -> dict[str, str]:
-    try:
-        with open(path, "rb") as stream:
-            text = stream.read(64 * 1024).decode("utf-8", errors="replace")
-    except OSError:
-        return {}
-    fields: dict[str, str] = {}
-    section = ""
-    for line in text.splitlines():
-        line = line.strip()
-        if line.startswith("["):
-            section = line
-        elif section == "[Desktop Entry]" and "=" in line:
-            key, _, value = line.partition("=")
-            fields.setdefault(key.strip(), value.strip())
-    return fields
-
-
-def installed_apps(data_dirs: list[Path] | None = None) -> dict[str, DesktopApp]:
-    """Visible desktop applications by desktop-entry ID, first XDG match wins (no execution)."""
-    if data_dirs is None:
-        home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
-        dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
-        data_dirs = [Path(home), *(Path(d) for d in dirs.split(":") if d)]
-    apps: dict[str, DesktopApp] = {}
-    for base in data_dirs:
-        root = base / "applications"
-        if not root.is_dir():
-            continue
-        for path in sorted(root.rglob("*.desktop")):
-            relative = path.relative_to(root)
-            app_id = "-".join(relative.parts)
-            if app_id in apps or len(relative.parts) > 3 or not _DESKTOP_ID.match(app_id):
-                continue
-            fields = _parse_desktop_entry(path)
-            if fields.get("Type") != "Application" or fields.get("NoDisplay") == "true" \
-                    or fields.get("Hidden") == "true" or not fields.get("Name"):
-                apps[app_id] = DesktopApp(app_id, "")  # shadows later duplicates, never matched by name
-                continue
-            apps[app_id] = DesktopApp(app_id, fields["Name"][:MAX_KIT_NAME], fields.get("StartupWMClass", ""))
-    return {key: app for key, app in apps.items() if app.name}
-
-
 def apps_of_classes(classes: list[str], apps: Mapping[str, DesktopApp]) -> list[DesktopApp]:
     """The applications these windows belong to. A window no application claims cannot be opened again, so it is left out."""
     by_class: dict[str, DesktopApp] = {}
