@@ -1,0 +1,77 @@
+import QtQuick
+import QtQuick.Layouts
+
+// The goals of the goals note: how recently each moved, its milestones and its next step (changes 0014 and 0022).
+ColumnLayout {
+    id: view
+    required property var panel  // shell.qml, which holds what the views share and calls the engines
+    readonly property bool unreadable: !!panel.viewData && panel.viewData.goals.note && panel.viewData.goals.rows.length === 0 && !panel.viewData.warnings.includes("goals_note_too_large")
+    property string opened: ""      // the goal whose projects are being chosen
+    function toggleProject(goal, project) {
+        panel.linkGoal(goal.name, goal.projects.includes(project) ? goal.projects.filter(p => p !== project) : goal.projects.concat([project]));
+    }
+    spacing: 15
+    Kicker { label: "GOALS"; side: "glow = recent progress · track = your milestones" }
+    RowLayout { visible: panel.viewData && !panel.viewData.goals.note; Glow { text: "No goals yet"; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 25) } Key { label: "PLAN"; onPressed: panel.askPlanner() } }
+    ColumnLayout {
+        visible: view.unreadable; Layout.fillWidth: true; spacing: 8
+        Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Your goals note has no goals the panel can read."; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 25) }
+        Small { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Give each goal its own ## heading, with - [ ] milestones under it. Put everything else below a second # heading." }
+        Row { spacing: 8; Key { label: "OPEN GOALS"; onPressed: panel.action("open-goals", null) } Key { label: "ASK THE PLANNER"; onPressed: panel.askPlanner() } }
+    }
+    Repeater {
+        model: panel.viewData ? panel.viewData.goals.rows : []
+        ColumnLayout {
+            id: goalRow; required property var modelData; Layout.fillWidth: true; spacing: 0
+            Item {
+                id: goal; readonly property var modelData: goalRow.modelData; Layout.fillWidth: true
+                implicitHeight: Math.max(58, nameColumn.implicitHeight, trackColumn.implicitHeight, nextColumn.implicitHeight) + 12
+                opacity: panel.reading || (panel.viewData && panel.viewData.state === "incomplete") ? 0.5 : 1
+                readonly property int nextIndex: modelData.milestones.findIndex(m => !m.done)
+                Column { id: nameColumn; width: 175; anchors.verticalCenter: parent.verticalCenter
+                    Glow { width: parent.width; elide: Text.ElideRight; text: goal.modelData.name; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 28); color: ["lit","warm"].includes(goal.modelData.recency) ? Theme.p.hi : goal.modelData.recency === "cooling" ? Theme.p.text : goal.modelData.recency === "dim" ? Theme.p.muted : Theme.p.faint; glow: goal.modelData.recency === "lit" ? 1 : goal.modelData.recency === "warm" ? 0.7 : goal.modelData.recency === "cooling" ? 0.3 : 0.1; glowing: !["cold","none"].includes(goal.modelData.recency) }
+                    Small { text: goal.modelData.label; color: Theme.p.muted }
+                    Small {
+                        visible: panel.dayer !== ""; width: parent.width; elide: Text.ElideRight
+                        text: (view.opened === goal.modelData.name ? "▾ " : "▸ ") + (goal.modelData.projects.join(", ") || "choose a project")
+                        color: projectMouse.containsMouse || view.opened === goal.modelData.name ? Theme.p.hi : Theme.p.muted
+                        MouseArea { id: projectMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { panel.focusKeys(); view.opened = view.opened === goal.modelData.name ? "" : goal.modelData.name } }
+                    }
+                }
+                Column { id: trackColumn; x: 190; width: 315; anchors.verticalCenter: parent.verticalCenter; spacing: 3
+                    Item { width: parent.width; height: 38; visible: goal.modelData.milestones.length > 0
+                        Rectangle { x: 5; y: 8; width: parent.width - 10; height: 1; color: Theme.p.line }
+                        Repeater { model: goal.modelData.milestones
+                            Item { id: stone; required property var modelData; required property int index; x: index * (parent.width - 12) / Math.max(1, goal.modelData.milestones.length - 1); width: 12; height: 18
+                                Rectangle { width: 12; height: 12; y: 2; color: stone.modelData.done ? Theme.p.hi : Theme.p.bg; border.color: stone.index === goal.nextIndex ? Theme.p.hi : Theme.p.line; border.width: stone.index === goal.nextIndex ? 2 : 1; property real pulse: 1; opacity: stone.index === goal.nextIndex ? pulse : 1
+                                    SequentialAnimation on pulse { running: stone.index === goal.nextIndex && !Theme.reducedMotion; loops: Animation.Infinite; NumberAnimation { to: 0.4; duration: 450 } NumberAnimation { to: 1; duration: 450 } }
+                                }
+                                HoverHandler { id: stoneHover }
+                                Rectangle { visible: stoneHover.hovered; z: 5; y: -25; width: tip.implicitWidth + 12; height: 22; color: Theme.p.selected; border.color: Theme.p.line; Small { id: tip; anchors.centerIn: parent; text: stone.modelData.text; color: Theme.p.hi } }
+                            }
+                        }
+                        Small { y: 22; text: goal.nextIndex >= 0 ? goal.modelData.milestones[goal.nextIndex].text : ""; color: Theme.p.hi }
+                    }
+                    Key { visible: goal.modelData.milestones.length === 0; label: "+ ADD MILESTONES"; onPressed: panel.action("open-goals", {id:goal.modelData.name}) }
+                    Small { visible: !goal.modelData.matched && goal.modelData.projects.length > 0; width: parent.width; elide: Text.ElideRight; text: "no tasks in this project yet" }
+                }
+                Column { id: nextColumn; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: Math.max(100, parent.width - 535); spacing: 4
+                    Small { text: "NEXT STEP" }
+                    Glow { visible: goal.modelData.next !== null; width: parent.width; text: goal.modelData.next ? goal.modelData.next.title + (goal.modelData.next.when ? " · " + goal.modelData.next.when : "") : ""; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 22) }
+                    Row { visible: goal.modelData.next === null; spacing: 8; Small { text: "no next step"; anchors.verticalCenter: parent.verticalCenter } Key { label: "PLAN"; onPressed: panel.plan() } }
+                }
+            }
+            Flow {
+                visible: view.opened === goalRow.modelData.name; Layout.fillWidth: true; Layout.bottomMargin: 12; spacing: 6
+                Small { height: 26; verticalAlignment: Text.AlignVCenter; color: Theme.p.read; text: "Finished tasks count from" }
+                Repeater { model: panel.viewData ? panel.viewData.goals.projects : []; Key { required property string modelData; label: modelData; picked: goalRow.modelData.projects.includes(modelData); onPressed: view.toggleProject(goalRow.modelData, modelData) } }
+                Key { label: "NOT A GOAL"; onPressed: panel.linkGoal(goalRow.modelData.name, null) }
+            }
+        }
+    }
+    Flow {
+        visible: panel.dayer !== "" && !!panel.viewData && panel.viewData.goals.not_goals.length > 0; Layout.fillWidth: true; spacing: 6
+        Small { height: 26; verticalAlignment: Text.AlignVCenter; text: "Not goals. Press one to bring it back:" }
+        Repeater { model: panel.viewData ? panel.viewData.goals.not_goals : []; Key { required property string modelData; label: modelData; onPressed: { view.opened = modelData; panel.linkGoal(modelData, []) } } }
+    }
+}

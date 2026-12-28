@@ -19,7 +19,7 @@ ColumnLayout {
     readonly property var loose: day ? day.loose.filter(r => !items.some(i => i.id === r.id)) : []
     function open() {
         if (panel.dayer === "") { panel.askPlanner(); return }
-        panel.showing = "evening"; panel.caughtOpen = ""; panel.kept = ""; panel.stopListening();
+        panel.showing = "evening";
         day = null; items = []; lines = {}; picked = ""; adding = false; failed = false; say = ""; busy = "reading";
         let turn = ++turns;
         panel.callDay(["evening"], null, "Couldn't read your tasks.", r => {
@@ -67,7 +67,7 @@ ColumnLayout {
             if (turn !== turns) return;
             busy = "";
             if (!r.ok) { say = r.error; return }
-            panel.showing = "home"; panel.selection = 0; panel.day = null;
+            panel.showing = "home"; panel.selection = 0; panel.dropDraft();
             let first = chosen.find(i => i.choice === "tomorrow" && i.line.trim() !== "");
             panel.kept = [name + " is closed."].concat(r.lit.length ? ["You moved " + r.lit.join(" and ") + " forward."] : [], r.failed, first ? [(day.after_midnight ? Days.dayName(day.next) : "Tomorrow") + ", “" + first.title + "” starts here:"] : []).join(" ");
             panel.keptLine = first ? first.line.trim() : ""; panel.keptUndo = true; panel.keptNext = true;

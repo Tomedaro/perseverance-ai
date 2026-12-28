@@ -12,7 +12,6 @@ ShellRoot {
     readonly property string listener: Quickshell.env("PERSEVERANCE_LISTEN_CMD") || ""
     readonly property string catcher: Quickshell.env("PERSEVERANCE_CATCH_CMD") || ""
     readonly property string dayer: Quickshell.env("PERSEVERANCE_DAY_CMD") || ""
-    readonly property bool noGoals: !!viewData && viewData.goals.note && viewData.goals.rows.length === 0 && !viewData.warnings.includes("goals_note_too_large")
     property var viewData: null
     // The hours of the user's day, in minutes, as the engine has them; these count only until home is read.
     readonly property var hours: viewData ? viewData.hours : ({first:420, last:1365, evening:1080, late:1260, night:240, step:15, unknown:30, parts:{morning:"", afternoon:"", evening:""}})
@@ -22,7 +21,6 @@ ShellRoot {
     property var problems: null
     property bool refreshPending: false
     property string problemId: ""
-    property string goalOpen: ""      // the goal whose projects are being chosen
     property bool linking: false
     property string toast: ""
     property var undoRow: null
@@ -37,34 +35,10 @@ ShellRoot {
     property string listening: ""    // the moment being played
     property string listenNext: ""   // pressed while another clip was still stopping
     property var listenLast: ({})    // last clip ID per moment, for rotation
-    property var caught: null         // the Catch view (change 0018); null = not read yet
-    property bool catchUnread: false  // another read was asked for while one was running
-    property string caughtOpen: ""    // the thought shown in full
-    property string deleting: ""      // DELETE was pressed once
-    property bool earlierShown: false
-    property bool keepPrivate: false
-    // The open plan card (change 0019). planDay: "" = no day, "?" = its day has passed and a new one is needed.
-    property string planFor: ""       // a remark whose ADD TO PLAN was pressed
-    property string planDay: ""
-    property string planTime: ""
-    property int planWeek: 0          // the first day shown, counted from today
-    readonly property var planTimes: [["MORNING", hours.parts.morning], ["AFTERNOON", hours.parts.afternoon], ["EVENING", hours.parts.evening], ["NO TIME", ""]]
-    // Plan the day (change 0020). Nothing is written before KEEP THIS DAY.
     property string showing: "home"   // or "plan", "evening"
+    onShowingChanged: if (showing !== "home") { kept = ""; caughtSection.opened = ""; stopListening() }
     readonly property bool planning: showing === "plan"
     readonly property bool closing: showing === "evening"
-    property var day: null            // the day as the engine read it; null = not read yet
-    property double dayReadAt: 0
-    property var planItems: []        // the user's own things and the suggestions (mine: false), by time
-    property string planPicked: ""    // ID of the selected item
-    property int planHave: 0          // minutes the user has; 0 = not said
-    property string planSay: ""
-    property string planBusy: ""      // what is running: "reading", "drafting", "keeping"
-    property bool planFailed: false   // the day could not be read
-    property bool planAdding: false
-    property var planLeftOut: []      // suggestions the user refused, not offered again
-    property var planRemoved: []      // his own things that go back to the loose ends
-    property int planTurn: 0          // an answer to an older question is ignored
     property string kept: ""          // after keeping: what happened, with UNDO
     property bool keptUndo: false
     property double viewReadAt: 0
@@ -107,15 +81,7 @@ ShellRoot {
     function clockAfter(start, since) { return Math.min(1439, start + Math.max(0, Math.floor((time - since) / 60000))) }
     readonly property int homeNow: viewData ? clockAfter(Days.minutesOf(viewData.clock), viewReadAt) : hours.first
     readonly property bool isEvening: dayer !== "" && !!viewData && viewData.state !== "incomplete" && !viewData.closed && (homeNow >= hours.evening || homeNow < hours.night)
-    readonly property var page: planning ? planBody : closing ? eveningView : body
-    readonly property int planNow: day ? clockAfter(day.now, dayReadAt) : hours.first
-    readonly property int planTotal: planItems.reduce((n, i) => n + (i.dur || 0), 0)
-    readonly property bool planOver: planHave > 0 && planTotal > planHave
-    readonly property var planLoose: !day ? [] : day.caught.concat(planRemoved, day.loose).filter(r => !planItems.some(i => i.id === r.id))
-    readonly property var planGoal: day && day.projects.length ? day.goals.find(g => g.ask) || null : null
-    // An answer that was just opened counts as read at once, but keeps its place while it is open.
-    readonly property var caughtRows: !caught ? [] : caught.rows.concat(caught.earlier.filter(r => r.id === caughtOpen))
-        .sort((a, b) => b.at - a.at).concat(earlierShown ? caught.earlier.filter(r => r.id !== caughtOpen) : [])
+    readonly property var page: planning ? planView : closing ? eveningView : body
     // Answers come first; the loose ends give way so the panel stays short.
     readonly property int looseShown: catcher !== "" ? 3 : 1000
     readonly property bool resumable: !!viewData && viewData.state !== "incomplete" && !crashed && problems === null
@@ -142,7 +108,7 @@ ShellRoot {
         if (coach !== "learn") learning = null;
         showCoach(onTask ? "small" : "");
         if (listener !== "" && !momentsProcess.running) momentsProcess.running = true;
-        caughtOpen = ""; deleting = ""; earlierShown = false; goalOpen = ""; readCaught();
+        caughtSection.reset(); goalsSection.opened = ""; readCaught();
         refresh(); Qt.callLater(() => root.focusKeys());
     }
     function hidePanel() {
@@ -170,7 +136,7 @@ ShellRoot {
         let a = [];
         if (!nowHidden) for (let r of viewData.now) a.push({kind:"now", row:r});
         for (let r of viewData.today.rows) if (r.status !== "done") a.push({kind:"today", row:r});
-        if (catcher !== "") for (let r of caughtRows) a.push({kind:"caught", row:r});
+        if (catcher !== "") for (let r of caughtSection.rows) a.push({kind:"caught", row:r});
         for (let r of viewData.loose.rows.slice(0, looseShown)) a.push({kind:"loose", row:r});
         return a;
     }
@@ -185,7 +151,7 @@ ShellRoot {
     function activate(openOnly) {
         if (cardFirst) { if (openOnly) action("open", onTask || placeTask); else carryOn(); return }
         let s = selected(); if (!s) return;
-        if (s.kind === "caught") { openCaught(s.row); return }
+        if (s.kind === "caught") { caughtSection.toggle(s.row); return }
         if (!openOnly && viewData.state === "choose" && s.kind === "now" && !choosePicked) return;
         action(!openOnly && s.row.action === "start" ? "start" : "open", s.row);
     }
@@ -215,7 +181,7 @@ ShellRoot {
     }
     function askPlanner() { Quickshell.execDetached([planner]); hidePanel() }
     function lateNow() { return (viewData ? homeNow : new Date().getHours() * 60) >= hours.late }
-    function plan() { if (dayer === "") askPlanner(); else openPlan(lateNow()) }  // late in the evening, tomorrow
+    function plan() { if (dayer === "") askPlanner(); else planView.open(lateNow()) }  // late in the evening, tomorrow
     // Resume (change 0023): the engine owns the places; the panel shows them and passes on what was pressed.
     function lineUnder(row) { return (onTask && onTask.id === row.id) || (placeTask && placeTask.id === row.id) ? "" : row.line }
     function carryOn() { if (onTask && onTask.back) action("back", null); else action("start", onTask || placeTask) }
@@ -437,113 +403,23 @@ ShellRoot {
     }
     Component.onCompleted: refresh()  // the small fire is back after a restart
 
-    function openPlan(tomorrow) {
-        showing = "plan"; caughtOpen = ""; kept = ""; stopListening();
-        // A draft that was left is still there for half an hour.
-        if (day && day.tomorrow === tomorrow && day.day === Days.iso(Days.dayAt(tomorrow ? 1 : 0)) && Date.now() - dayReadAt < 1800000) return;
-        day = null; planItems = []; planLeftOut = []; planRemoved = []; planAdding = false; planFailed = false; planSay = ""; planBusy = "reading";
-        let turn = ++planTurn;
-        callDay(tomorrow ? ["view", "--tomorrow"] : ["view"], null, "Couldn't read your tasks.", r => {
-            if (turn !== planTurn) return;
-            planBusy = "";
-            if (!r.ok) { planFailed = true; planSay = r.error; return }
-            day = r; dayReadAt = Date.now(); setPlan(r.items.map(i => planItem(i, true)));
-            planPicked = planItems.length ? planItems[0].id : "";
-            if (r.kept) planSay = "This is the day you kept. Changes count when you keep it again.";
-            else if (planOver) planSay = "This is more than you have, so I added nothing. What can wait?";
-            else draft("");
-        });
-    }
-    function planItem(r, mine) { return {id:r.id, rev:r.rev || "", fixed:!!r.fixed, dated:!!r.dated, title:r.title, project:r.project || null, at:r.at || "", dur:r.dur || null, mine:mine, why:r.why || ""} }
-    function setPlan(list) { planItems = list.slice().sort((a, b) => (a.at || "99").localeCompare(b.at || "99")) }
-    function planPayload(words) { return Object.assign({}, day, {now:planNow, items:planItems, removed:planRemoved, have:planHave, words:words, left_out:planLeftOut.map(i => i.id), left_out_titles:planLeftOut.map(i => i.title)}) }
-    function draft(words) {
-        if (!day || planBusy !== "") return;
-        planBusy = "drafting";
-        let turn = ++planTurn;
-        callDay(["draft"], planPayload(words), "No suggestions came back. You can plan without them.", r => {
-            if (turn !== planTurn) return;
-            planBusy = "";
-            if (!r.ok) { planSay = r.error; return }
-            // What the user did meanwhile wins.
-            let mine = planItems.filter(i => i.mine);
-            setPlan(mine.concat(r.suggestions.filter(s => !mine.some(i => i.id === s.id) && !planLeftOut.some(i => i.id === s.id))));
-            planSay = r.say;
-            if (planIndex() < 0) planPicked = planItems.length ? planItems[0].id : "";
-        });
-    }
-    function planIndex() { return planItems.findIndex(i => i.id === planPicked) }
-    function changePicked(patch) { let i = planIndex(); if (i >= 0 && !planItems[i].fixed) setPlan(planItems.map((x, k) => k === i ? Object.assign({}, x, patch) : x)) }
-    function firstStart() { return day && day.tomorrow ? hours.first : Math.max(hours.first, Math.ceil(planNow / hours.step) * hours.step) }
-    function movePicked(minutes) { changePicked({at:Days.clockOf(Math.max(firstStart(), Math.min(hours.last, minutes)))}) }
-    function shiftPicked(by) { let i = planIndex(); if (i >= 0) movePicked(planItems[i].at ? Days.minutesOf(planItems[i].at) + by : freeTime(planItems[i].dur)) }
-    function freeTime(dur) {
-        for (let t = Math.max(firstStart(), Days.minutesOf(hours.parts.morning)); t < hours.last; t += hours.step)
-            if (!planItems.some(i => i.at && t < Days.minutesOf(i.at) + (i.dur || hours.unknown) && t + (dur || hours.unknown) > Days.minutesOf(i.at))) return t;
-        return Math.min(hours.last, firstStart());
-    }
-    function dropItem(item) {
-        if (item.fixed) return;
-        let k = planItems.findIndex(i => i.id === item.id);
-        if (!item.mine) { planLeftOut = planLeftOut.concat([item]); planSay = item.id.startsWith("new:") ? "Left out." : "Left out. It stays where it was." }
-        else if (day.items.some(i => i.id === item.id)) { planRemoved = planRemoved.concat([item]); planSay = "Not on this day. When you keep the day, it goes to your loose ends." }
-        else planSay = "Left out. It stays where it was.";
-        setPlan(planItems.filter(i => i.id !== item.id));
-        planPicked = planItems.length ? planItems[Math.min(k, planItems.length - 1)].id : "";
-    }
-    function addItem(row) {
-        let item = planItem(row, true);
-        planRemoved = planRemoved.filter(i => i.id !== row.id); planLeftOut = planLeftOut.filter(i => i.id !== row.id);
-        if (!item.at || Days.minutesOf(item.at) < firstStart()) item.at = Days.clockOf(freeTime(item.dur));
-        setPlan(planItems.concat([item])); planPicked = item.id; planAdding = false;
-        planSay = item.dur ? "Added at " + item.at + ". Move it with ← →." : "How long would it take, roughly?";
-    }
-    function clearSuggestions() { planLeftOut = planLeftOut.concat(planItems.filter(i => !i.mine)); setPlan(planItems.filter(i => i.mine)); if (planIndex() < 0) planPicked = planItems.length ? planItems[0].id : ""; planSay = "Only your own things now." }
-    function keepDay() {
-        if (!day || planBusy === "keeping") return;
-        if (!planItems.length && !planRemoved.length) { planSay = "Nothing to keep yet."; return }
-        planBusy = "keeping";
-        let turn = ++planTurn, name = day.tomorrow ? "Tomorrow" : "This day";
-        callDay(["keep"], planPayload(""), "Couldn't keep this day. Try again.", r => {
-            if (turn !== planTurn) return;
-            planBusy = "";
-            if (!r.ok) { planSay = r.error; return }
-            day = null; showing = "home"; selection = 0;
-            let ahead = r.prepare || [];
-            kept = [name + " is kept."].concat(ahead.length ? ["I'm preparing what you allowed."] : [], r.failed).join(" "); keptLine = ""; keptUndo = true; keptNext = false;
-            refresh(); readCaught(); prepareRows(ahead);
-        });
-    }
     function undoDay() {
         keptUndo = false; keptNext = false; keptLine = "";
-        callDay(["undo"], null, "Couldn't undo that.", r => { kept = r.ok ? ["Everything is back as it was."].concat(r.failed).join(" ") : r.error; day = null; refresh(); readCaught() });
+        callDay(["undo"], null, "Couldn't undo that.", r => { kept = r.ok ? ["Everything is back as it was."].concat(r.failed).join(" ") : r.error; dropDraft(); refresh(); readCaught() });
     }
-    function planNext() { openPlan(eveningView.day.next !== Days.iso(Days.dayAt(0))) }
+    function readCaught() { caughtSection.read() }
+    function dropDraft() { planView.day = null }
+    function planNext() { planView.open(eveningView.day.next !== Days.iso(Days.dayAt(0))) }
     // projects: the whole new list; null = this heading is not a goal.
     function linkGoal(name, projects) {
         if (linking) return;
         linking = true;
         callDay(projects ? ["link", "--", name].concat(projects) : ["link", "--not-a-goal", "--", name], null, "Couldn't save that. Try again.", r => {
             linking = false;
-            if (!r.ok) { if (planning) planSay = r.error; else say(r.error); return }
-            if (day) day = Object.assign({}, day, {goals:day.goals.filter(g => projects || g.name !== name).map(g => g.name === name ? Object.assign({}, g, {ask:false, projects:projects}) : g)});
-            refresh();
+            if (r.ok) { planView.goalLinked(name, projects); refresh() }
+            else if (planning) planView.say = r.error;
+            else say(r.error);
         });
-    }
-    function toggleProject(goal, project) {
-        linkGoal(goal.name, goal.projects.includes(project) ? goal.projects.filter(p => p !== project) : goal.projects.concat([project]));
-    }
-    function planViewKey(event) {
-        let i = planIndex(), typed = event.text;
-        if (event.key === Qt.Key_Escape) showing = "home";
-        else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) { if (planItems.length) planPicked = planItems[Math.max(0, Math.min(planItems.length - 1, i + (event.key === Qt.Key_Down ? 1 : -1)))].id }
-        else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) shiftPicked(event.key === Qt.Key_Right ? hours.step : -hours.step);
-        else if (typed === "x") { if (i >= 0) dropItem(planItems[i]) }
-        else if (typed === "+") planAdding = !planAdding;
-        else if (typed === "w") wordsField.start();
-        else if (typed === "k") keepDay();
-        else return;
-        event.accepted = true;
     }
     // Runs an engine, with `input` as JSON or, for a string, as it is. `done` gets its answer: {ok:true, …}, or {ok:false, error}
     // with what to tell the user; `fallback` is told when the engine said nothing.
@@ -581,68 +457,6 @@ ShellRoot {
         listenProcess.running = true;
     }
     function stopListening() { listenNext = ""; listening = ""; listenProcess.running = false }
-    // Catch: the engine owns the files; the panel shows them and passes on what was pressed.
-    function readCaught() {
-        if (catcher === "") return;
-        if (caughtProcess.running) { catchUnread = true; return }
-        caughtProcess.running = true;
-    }
-    function openCaught(row) {
-        deleting = ""; planFor = "";
-        caughtOpen = caughtOpen === row.id ? "" : row.id;
-        if (row.plan) draftPlan(row);
-        if (row.state === "ready" || (row.state === "plan" && caughtOpen === row.id)) catchAction(["read", row.id]);
-        // Closing a read thought folds it into "earlier"; keep the selection on something that exists.
-        Qt.callLater(() => { let i = entries().findIndex(e => e.kind === "caught" && e.row.id === row.id); selection = Math.max(0, i) });
-    }
-    function deleteCaught(row) {
-        if (deleting !== row.id) { deleting = row.id; return }
-        deleting = ""; caughtOpen = ""; catchAction(["delete", row.id]);
-    }
-    function choosing(row) { return row.state === "plan" || (planFor === row.id && ["ready", "read"].includes(row.state)) }
-    function pickDay(day) { planDay = day; if (day.length === 10) planWeek = Math.floor(Days.daysTo(day) / 7) * 7 }
-    function draftPlan(row) { planTime = row.plan.time; planWeek = 0; pickDay(row.plan.day !== "" && Days.daysTo(row.plan.day) < 0 ? "?" : row.plan.day) }
-    function addPlan(row) {
-        if (planDay === "?" || (planDay !== "" && Days.daysTo(planDay) < 0)) { say("Pick a day first."); return }
-        catchAction(["plan", row.id, planDay === "" ? "someday" : planDay + (planTime ? "T" + planTime.replace(":", "") : "")].concat(row.clash ? ["--new"] : []));
-    }
-    // Keys on an open card: ← → day, t time, a add.
-    function planKey(event) {
-        let s = selected();
-        if (!s || s.kind !== "caught" || caughtOpen !== s.row.id || !choosing(s.row)) return false;
-        if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
-            let n = (planDay.length === 10 ? Days.daysTo(planDay) : -1) + (event.key === Qt.Key_Right ? 1 : -1);
-            pickDay(n < 0 ? "" : Days.iso(Days.dayAt(n)));
-        } else if (event.text === "t") planTime = planTimes[(planTimes.findIndex(t => t[1] === planTime) + 1) % 4][1];
-        else if (event.text === "a") addPlan(s.row);
-        else return false;
-        return true;
-    }
-    function catchAction(args, text) {
-        call([catcher].concat(args), text || "", "Couldn't save that. Try again.", r => {
-            if (!r.ok) say(r.error);
-            // The text stays in the field until it is safely stored.
-            else if (args[0] === "add") { if (field.text === text) field.text = ""; keepPrivate = false }
-            else if (args[0] === "plan") refresh();
-            readCaught();
-        });
-    }
-    function addCaught(text) { if (text.trim() !== "") catchAction(keepPrivate ? ["add", "--private"] : ["add"], text) }
-    Timer { interval: 3000; repeat: true; running: root.shown && !!root.caught && root.caught.rows.some(r => ["waiting", "adding"].includes(r.state)); onTriggered: root.readCaught() }
-    Process {
-        id: caughtProcess
-        property string line: ""
-        property string shownLine: ""  // an unchanged view is not assigned again, so rows are not rebuilt under the pointer
-        command: [root.catcher, "view"]
-        stdout: SplitParser { onRead: data => { caughtProcess.line = data } }
-        onStarted: line = ""
-        onExited: (code, status) => {
-            let found = null; try { found = JSON.parse(line) } catch (e) {}
-            if (code !== 0 || !found || found.version !== 1) root.say(found && found.error ? found.error : "Couldn't read your caught thoughts.");
-            else if (line !== shownLine) { shownLine = line; root.caught = found }
-            if (root.catchUnread) { root.catchUnread = false; Qt.callLater(() => root.readCaught()) }
-        }
-    }
     IpcHandler {
         target: "perseverance"
         function toggle(): void { if (root.shown) root.hidePanel(); else root.showPanel() }
@@ -663,7 +477,7 @@ ShellRoot {
         target: "perseverance-check"
         enabled: Quickshell.env("PERSEVERANCE_CHECK") === "1"
         function idle(): bool {
-            return !root.reading && !root.refreshPending && root.working === 0 && Object.keys(root.inflight).length === 0 && !caughtProcess.running && !root.catchUnread && !momentsProcess.running;
+            return !root.reading && !root.refreshPending && root.working === 0 && Object.keys(root.inflight).length === 0 && caughtSection.idle && !momentsProcess.running;
         }
         // The centre of the NTH (from 1) button with this label, else of the NTH text that starts with it; "" = not there.
         function find(label: string, nth: int): string {
@@ -749,116 +563,6 @@ ShellRoot {
             }
         }
     }
-    component PlanCard: Column {
-        id: card
-        property var row
-        readonly property bool dated: root.planDay.length === 10
-        width: parent ? parent.width : 0; spacing: 9
-        Glow { width: parent.width; wrapMode: Text.Wrap; text: card.row.plan.title; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 26); color: Theme.p.hi }
-        Small { color: Theme.p.read; font.pixelSize: 13; text: root.planDay === "?" ? "That was for " + Days.longWhen(card.row.plan.day) + ". Pick a new day." : card.dated ? Days.longWhen(root.planDay) : "Which day?" }
-        Row {
-            spacing: 4
-            Key { height: 42; label: "◂"; onPressed: root.planWeek = Math.max(0, root.planWeek - 7) }
-            Repeater {
-                model: 7
-                Rectangle {
-                    id: cell; required property int index
-                    readonly property var date: Days.dayAt(root.planWeek + index)
-                    readonly property bool picked: root.planDay === Days.iso(date)
-                    width: 48; height: 42; radius: 2; color: picked ? Theme.p.line : cellMouse.containsMouse ? Theme.p.selected : "transparent"; border.color: picked || cellMouse.containsMouse ? Theme.p.hi : Theme.p.border
-                    Small { anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 5 } font.pixelSize: 9; text: cell.date.toLocaleDateString(Qt.locale("en_GB"), "ddd").toUpperCase(); color: cell.picked ? Theme.p.hi : Theme.p.muted }
-                    Small { anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 4 } font.pixelSize: 14; text: cell.date.getDate(); color: cell.picked ? Theme.p.hi : Theme.p.read }
-                    MouseArea { id: cellMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.planDay = Days.iso(cell.date); root.focusKeys() } }
-                }
-            }
-            Key { height: 42; label: "▸"; onPressed: root.planWeek += 7 }
-            Key { height: 42; label: "NO DAY"; picked: root.planDay === ""; onPressed: root.planDay = "" }
-        }
-        Small { visible: card.dated; color: Theme.p.read; font.pixelSize: 13; text: root.planTime ? "At " + root.planTime : "What time?" }
-        Row {
-            visible: card.dated; spacing: 4
-            Repeater { model: root.planTimes; Key { required property var modelData; label: modelData[0]; picked: root.planTime === modelData[1]; onPressed: root.planTime = modelData[1] } }
-            Rectangle {
-                readonly property bool own: !root.planTimes.some(t => t[1] === root.planTime)
-                width: 66; height: 26; radius: 2; color: own ? Theme.p.line : Theme.p.surface; border.color: own || timeField.activeFocus ? Theme.p.hi : Theme.p.control
-                TextInput {
-                    id: timeField
-                    function typed() { let t = /^([01]?\d|2[0-3])[:.]?([0-5]\d)$/.exec(text); return t && text.length > 3 ? t[1].padStart(2, "0") + ":" + t[2] : "" }
-                    function follow() { if (typed() !== root.planTime || root.planTime === "") text = root.planTimes.some(t => t[1] === root.planTime) ? "" : root.planTime }
-                    anchors.fill: parent; horizontalAlignment: TextInput.AlignHCenter; verticalAlignment: TextInput.AlignVCenter
-                    color: Theme.p.hi; font.family: Theme.mono; font.pixelSize: 11; maximumLength: 5; selectByMouse: true
-                    Component.onCompleted: follow()
-                    onTextEdited: if (typed() !== "") root.planTime = typed()
-                    Connections { target: root; function onPlanTimeChanged() { timeField.follow() } }
-                    Keys.onPressed: event => { if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape].includes(event.key)) { root.focusKeys(); event.accepted = true } }
-                    Small { visible: timeField.text === ""; anchors.centerIn: parent; text: "10:30…" }
-                }
-            }
-        }
-        Small { visible: card.row.clash !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.p.read; text: "You already have a task called “" + card.row.clash + "”. Add this one with its date in the name?" }
-        Small { text: "← → day   t time   a add" }
-    }
-    // The task that was started, or the place where one was left (change 0023).
-    component PlaceCard: Rectangle {
-        id: card
-        property bool quiet: false
-        readonly property var row: root.onTask || root.placeTask || ({id:"", title:"", line:"", when:"", since:"", opens:""})
-        readonly property bool running: root.onTask !== null
-        implicitHeight: cardBody.implicitHeight + 28; radius: 2; color: quiet ? "transparent" : Theme.p.selected; border.color: Theme.p.line; opacity: root.reading ? 0.7 : 1
-        Rectangle { width: 3; height: parent.height; color: card.quiet ? Theme.p.line : Theme.p.hi }
-        Connections { target: root; function onAskingChanged() { if (root.asking !== "") { placeField.text = card.row.line; placeField.start() } else root.focusKeys() } }
-        ColumnLayout {
-            id: cardBody; anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14; leftMargin: 23 } spacing: 10
-            RowLayout {
-                Layout.fillWidth: true; spacing: 8
-                ColumnLayout {
-                    Layout.fillWidth: true; spacing: 5
-                    Small { text: card.running ? "YOU STARTED THIS AT " + card.row.since : (card.row.started ? "YOU STARTED THIS · " : "YOU STOPPED HERE · ") + card.row.when.toUpperCase() }
-                    Glow { Layout.fillWidth: true; text: card.row.title; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 34); color: Theme.p.hi }
-                    Line { visible: card.row.line !== ""; text: card.row.line }
-                    Small { visible: text !== ""; color: Theme.p.hi; text: root.readyLine(card.row) }
-                    OpensLine { Layout.fillWidth: true; visible: card.row.id !== ""; row: card.row; verb: card.running ? "START" : "CONTINUE" }
-                    Small { visible: card.row.old === true; Layout.topMargin: 3; font.pixelSize: 13; color: Theme.p.read; text: "It's been a while. Is this still the right next step?" }
-                }
-                Key { big: true; filled: !card.quiet; label: card.running && card.row.back ? "BACK TO IT" : "▶ CONTINUE"; onPressed: root.carryOn() }
-                Key { visible: card.running; big: true; label: "STOP HERE"; onPressed: root.stopHere() }
-            }
-            RowLayout {
-                visible: root.asking === ""; Layout.fillWidth: true; spacing: 8
-                Key { visible: !card.running; label: card.row.line !== "" ? "CHANGE THE LINE" : "ADD A LINE"; onPressed: root.asking = "line" }
-                Key { visible: !card.running; label: "FORGET THIS PLACE"; onPressed: root.setPlace(["forget", card.row.id], null, "Forgotten. “" + card.row.title + "” itself stays in your tasks.", true) }
-                Key { label: "NOTE"; onPressed: root.action("open", card.row) }
-                Item { Layout.fillWidth: true }
-                Key { visible: root.nowHidden && root.dayer !== ""; label: root.viewData && root.viewData.state === "empty" ? "PLAN" : "CHANGE THE DAY"; onPressed: root.plan() }
-            }
-            ColumnLayout {
-                visible: root.asking !== ""; Layout.fillWidth: true; spacing: 9
-                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.p.line }
-                Small { font.pixelSize: 13; color: Theme.p.read; text: root.asking === "stop" ? "What comes first when you return? One line is enough, or none." : "Change your line, or leave it empty." }
-                CardField {
-                    id: placeField
-                    Layout.fillWidth: true; implicitHeight: 34; eager: false; hint: "For example: check the date, then write the last sentence"
-                    onEntered: root.saveLine(text)
-                    onLeave: root.asking = ""
-                }
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 8
-                    Key { filled: true; label: root.asking === "stop" ? "SAVE MY PLACE" : "SAVE"; onPressed: root.saveLine(placeField.text) }
-                    Key { visible: root.asking === "stop"; label: "IT'S FINISHED"; onPressed: root.finishTask() }
-                    Item { Layout.fillWidth: true }
-                    Key { label: "BACK"; onPressed: root.asking = "" }
-                }
-            }
-        }
-    }
-    // What START opens for a task. Pressing it opens the choice.
-    component OpensLine: Small {
-        property var row
-        property string verb: "START"
-        elide: Text.ElideRight; color: opensMouse.containsMouse ? Theme.p.hi : Theme.p.muted
-        text: (root.learning && root.learning.id === row.id ? "▾ " : "▸ ") + (row.opens ? verb + " OPENS  " + row.opens : row.kit ? verb + " OPENS NOTHING" : "OPENS NOTHING YET. IT LEARNS WHAT YOU USE") + (row.kit && row.kit.workspace ? "  · ON WORKSPACE " + row.kit.workspace : "") + (row.kit && !row.kit.all && row.scope ? "  · ONLY FOR THIS TASK" : "")
-        MouseArea { id: opensMouse; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.focusKeys(); if (root.learning && root.learning.id === parent.row.id) root.learning = null; else root.editOpens(parent.row) } }
-    }
     component CoachWindow: PanelWindow {
         screen: root.coachScreen
         anchors { right: true; bottom: true }
@@ -907,9 +611,9 @@ ShellRoot {
             id: keys
             anchors.fill: parent; focus: true
             Keys.onPressed: event => {
-                if (root.planning) { root.planViewKey(event); return }
+                if (root.planning) { planView.key(event); return }
                 if (root.closing) { eveningView.key(event); return }
-                if (root.planKey(event)) { event.accepted = true; return }
+                if (caughtSection.key(event)) { event.accepted = true; return }
                 if (root.learnKey(event)) { event.accepted = true; return }
                 if (event.key === Qt.Key_Escape) root.hidePanel();
                 else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
@@ -926,7 +630,7 @@ ShellRoot {
                 else if (event.text === "p") root.plan();
                 else if (event.text === "e" && root.dayer !== "") eveningView.open();
                 else if (event.text === "g") root.action("open-goals", null);
-                else if (event.text === "c" && root.catcher !== "") field.start();
+                else if (event.text === "c" && root.catcher !== "") caughtSection.write();
                 else if ("1230".includes(event.text) && event.text !== "") root.fit = ({"1":5,"2":15,"3":45,"0":0})[event.text];
                 else return;
                 event.accepted = true;
@@ -946,120 +650,7 @@ ShellRoot {
                     id: scroller
                     anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom; leftMargin: 44; rightMargin: 44; topMargin: 42; bottomMargin: 34 }
                     contentHeight: root.page.implicitHeight; clip: true; boundsBehavior: Flickable.StopAtBounds
-                    ColumnLayout {
-                        id: planBody; visible: root.planning; width: parent.width; spacing: 10
-                        RowLayout {
-                            Layout.fillWidth: true; spacing: 10
-                            Glow { text: root.day ? "YOUR " + Days.fromIso(root.day.day).toLocaleDateString(Qt.locale("en_GB"), "dddd").toUpperCase() : "READING…"; font.family: Theme.crt; font.pixelSize: 22; font.letterSpacing: 2; color: Theme.p.hi }
-                            Rectangle { Layout.fillWidth: true; height: 1; color: Theme.p.border }
-                            Key { label: "TODAY"; picked: !!root.day && !root.day.tomorrow; onPressed: root.openPlan(false) }
-                            Key { label: "TOMORROW"; picked: !!root.day && root.day.tomorrow; onPressed: root.openPlan(true) }
-                        }
-                        Landscape {
-                            hours: root.hours
-                            Layout.fillWidth: true; editable: true
-                            now: root.planNow; ahead: !root.day || root.day.tomorrow
-                            readonly property var shownItems: root.planItems.map((i, k) => ({item:i, n:k + 1})).filter(e => e.item.at !== "")
-                            flags: shownItems.map(e => ({at:Days.minutesOf(e.item.at), dur:e.item.dur, n:e.n, mine:e.item.mine, picked:e.item.id === root.planPicked, past:!ahead && Days.minutesOf(e.item.at) + (e.item.dur || 15) < root.planNow}))
-                            onPick: index => { root.planPicked = shownItems[index].item.id; root.focusKeys() }
-                            onMove: minutes => root.movePicked(minutes)
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true; spacing: 6
-                            Small { text: "TIME YOU HAVE" }
-                            Repeater { model: [["1h", 60], ["2h", 120], ["4h", 240], ["ALL DAY", 0]]; Key { required property var modelData; label: modelData[0]; picked: root.planHave === modelData[1]; onPressed: root.planHave = modelData[1] } }
-                            Item { Layout.fillWidth: true }
-                            Small {
-                                readonly property int unknown: root.planItems.filter(i => !i.dur).length
-                                color: root.planOver ? Theme.p.glow : Theme.p.muted
-                                text: Days.lengthOf(root.planTotal) + " planned" + (unknown ? " + " + unknown + " without a length" : "") + (root.planOver ? " · " + Days.lengthOf(root.planTotal - root.planHave) + " too much" : root.planHave ? " · fits" : "")
-                            }
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true; spacing: 0
-                            Repeater {
-                                model: root.planItems
-                                Rectangle {
-                                    id: planRow; required property var modelData; required property int index
-                                    onPickedChanged: if (picked) root.reveal(planRow)
-                                    readonly property bool picked: root.planPicked === modelData.id
-                                    Layout.fillWidth: true; implicitHeight: planColumn.implicitHeight + 14; color: picked || planHover.hovered ? Theme.p.selected : "transparent"
-                                    HoverHandler { id: planHover }
-                                    MouseArea { anchors.fill: parent; onClicked: { root.planPicked = planRow.modelData.id; root.focusKeys() } }
-                                    Rectangle { visible: planRow.index > 0; width: parent.width; height: 1; color: Theme.p.border }
-                                    ColumnLayout {
-                                        id: planColumn; anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 7; leftMargin: 10; rightMargin: 10 } spacing: 4
-                                        RowLayout {
-                                            Layout.fillWidth: true; spacing: 10
-                                            Small { Layout.preferredWidth: 46; text: planRow.modelData.at || "—"; font.pixelSize: 13; color: Theme.p.read }
-                                            Flag { n: planRow.index + 1; mine: planRow.modelData.mine }
-                                            Glow { Layout.fillWidth: true; text: planRow.modelData.title; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 23); color: Theme.p.hi }
-                                            Small { text: (planRow.modelData.dur ? Days.lengthOf(planRow.modelData.dur) : "how long?") + " · " + (planRow.modelData.fixed ? "repeats" : planRow.modelData.mine ? "yours" : "suggested") }
-                                            Key { visible: !planRow.modelData.fixed && (planRow.picked || root.planOver); label: !planRow.modelData.mine ? "LEAVE OUT" : root.day && root.day.tomorrow ? "NOT TOMORROW" : "NOT TODAY"; onPressed: root.dropItem(planRow.modelData) }
-                                        }
-                                        Text { visible: text !== ""; Layout.leftMargin: 86; Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: planRow.modelData.why; font.family: Theme.mono; font.pixelSize: 12; color: Theme.p.read }
-                                        RowLayout {
-                                            visible: planRow.picked && !planRow.modelData.fixed; Layout.leftMargin: 86; spacing: 5
-                                            Key { label: "◂ EARLIER"; onPressed: root.shiftPicked(-root.hours.step) }
-                                            Key { label: "LATER ▸"; onPressed: root.shiftPicked(root.hours.step) }
-                                            Key { label: "NO TIME"; picked: planRow.modelData.at === ""; onPressed: root.changePicked({at:""}) }
-                                            Small { text: " takes" }
-                                            Repeater { model: [5, 15, 30, 60, 90]; Key { required property int modelData; label: Days.lengthOf(modelData); picked: planRow.modelData.dur === modelData; onPressed: root.changePicked({dur:modelData}) } }
-                                        }
-                                    }
-                                }
-                            }
-                            Glow { visible: !!root.day && root.planItems.length === 0; Layout.topMargin: 6; text: root.planBusy === "drafting" ? "Nothing here yet." : "An open day. That's allowed."; font.family: Theme.crt; font.pixelSize: 25 }
-                        }
-                        ColumnLayout {
-                            visible: root.planAdding; Layout.fillWidth: true; spacing: 2
-                            Kicker { label: "ADD"; side: "loose ends and caught plans" }
-                            Repeater {
-                                model: root.planLoose.slice(0, 10)
-                                Rectangle {
-                                    id: addRow; required property var modelData; Layout.fillWidth: true; implicitHeight: 32; color: addMouse.containsMouse ? Theme.p.selected : "transparent"
-                                    RowLayout { anchors { fill: parent; leftMargin: 10; rightMargin: 10 } spacing: 10
-                                        Rectangle { implicitWidth: 40; implicitHeight: 20; color: "transparent"; border.color: Theme.p.control; Small { anchors.centerIn: parent; text: addRow.modelData.dur ? Days.lengthOf(addRow.modelData.dur) : "?" } }
-                                        Glow { Layout.fillWidth: true; text: addRow.modelData.title; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 21) }
-                                        Small { text: addRow.modelData.id.startsWith("caught:") ? "caught" : addRow.modelData.since ? "from " + addRow.modelData.since : addRow.modelData.project || "" }
-                                    }
-                                    MouseArea { id: addMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.focusKeys(); root.addItem(addRow.modelData) } }
-                                }
-                            }
-                            Small { visible: root.planLoose.length === 0; text: "No loose ends." }
-                            Small { visible: root.planLoose.length > 10; Layout.leftMargin: 10; text: (root.planLoose.length - 10) + " more in TaskNotes" }
-                        }
-                        Text {
-                            Layout.fillWidth: true; Layout.topMargin: 4; wrapMode: Text.Wrap; textFormat: Text.PlainText; font.family: Theme.mono; font.pixelSize: 13; color: Theme.p.read
-                            text: ({reading:"Reading your tasks…", drafting:"The Council is drafting. You can already change your own things.", keeping:"Keeping this day…"})[root.planBusy] || root.planSay
-                            opacity: root.planBusy !== "" ? 0.7 : 1
-                        }
-                        Key { visible: root.planFailed; label: "RETRY"; onPressed: root.openPlan(root.lateNow()) }
-                        ColumnLayout {
-                            visible: root.planGoal !== null; Layout.fillWidth: true; spacing: 6
-                            Small { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.p.read; text: root.planGoal ? "Which project belongs to your goal “" + root.planGoal.name + "”?" : "" }
-                            Flow {
-                                Layout.fillWidth: true; spacing: 6
-                                Repeater { model: root.planGoal ? root.day.projects : []; Key { required property string modelData; label: modelData; onPressed: root.linkGoal(root.planGoal.name, [modelData]) } }
-                                Key { label: "NO PROJECT YET"; onPressed: root.linkGoal(root.planGoal.name, []) }
-                                Key { label: "NOT A GOAL"; onPressed: root.linkGoal(root.planGoal.name, null) }
-                            }
-                        }
-                        CardField {
-                            id: wordsField
-                            Layout.fillWidth: true; implicitHeight: 34; eager: false; maximumLength: 500; hint: "What's different this day? Say it in your words"
-                            onEntered: if (text.trim() !== "" && root.planBusy === "" && root.day) { root.draft(text.trim()); text = "" }
-                            onLeave: root.focusKeys()
-                        }
-                        Row { spacing: 6; opacity: root.planBusy === "" && root.day ? 1 : 0.4; Repeater { model: ["less", "only the evening", "I'm tired", "something else"]; Key { required property string modelData; label: modelData; onPressed: root.draft(modelData) } } }
-                        RowLayout {
-                            Layout.fillWidth: true; Layout.topMargin: 6; spacing: 8
-                            Key { big: true; filled: true; label: "KEEP THIS DAY"; onPressed: root.keepDay() }
-                            Item { Layout.fillWidth: true }
-                            Key { label: root.planAdding ? "CLOSE" : "+ ADD SOMETHING"; onPressed: root.planAdding = !root.planAdding }
-                            Key { visible: root.planItems.some(i => !i.mine); label: "CLEAR SUGGESTIONS"; onPressed: root.clearSuggestions() }
-                        }
-                    }
+                    PlanView { id: planView; panel: root; visible: root.planning; width: parent.width }
                     EveningView { id: eveningView; panel: root; visible: root.closing; width: parent.width }
                     ColumnLayout {
                         id: body; visible: !root.planning && !root.closing; width: parent.width; spacing: 15
@@ -1074,7 +665,7 @@ ShellRoot {
                             fire: !root.placeTask ? -1 : root.placeTask.at ? Days.minutesOf(root.placeTask.at) : root.homeNow - 20
                             flags: !root.viewData ? [] : root.viewData.today.rows.map((r, k) => ({at:Days.minutesOf(r.time === "—" ? "" : r.time), dur:r.estimate, n:k + 1, mine:true, picked:false, past:r.status === "done" || Days.minutesOf(r.time) + (r.estimate || 15) < root.homeNow})).filter(f => f.at >= 0)
                         }
-                        Loader { active: root.placeTop; visible: active; Layout.fillWidth: true; sourceComponent: Component { PlaceCard {} } }
+                        Loader { active: root.placeTop; visible: active; Layout.fillWidth: true; sourceComponent: Component { PlaceCard { panel: root } } }
                         Small { visible: !!root.viewData && root.viewData.odd !== "" && !root.crashed; Layout.fillWidth: true; wrapMode: Text.Wrap; text: root.viewData ? root.viewData.odd : "" }
                         Rectangle {
                             visible: !root.nowHidden
@@ -1105,7 +696,7 @@ ShellRoot {
                                             Glow { Layout.fillWidth: true; text: nowRow.modelData.title; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 34); color: Theme.p.hi }
                                             Small { text: [nowRow.modelData.when, nowRow.modelData.project, nowRow.modelData.estimate !== null ? nowRow.modelData.estimate + " MIN" : null, nowRow.modelData.finished ? "FINISHED" : null].filter(x => x).join(" · ") }
                                             Small { visible: text !== ""; color: Theme.p.hi; text: root.readyLine(nowRow.modelData) }
-                                            OpensLine { Layout.fillWidth: true; visible: nowRow.modelData.action === "start" && !nowRow.modelData.finished; row: nowRow.modelData }
+                                            OpensLine { panel: root; Layout.fillWidth: true; visible: nowRow.modelData.action === "start" && !nowRow.modelData.finished; row: nowRow.modelData }
                                         }
                                         Key { visible: !nowRow.modelData.finished; big: true; filled: root.isSelected("now", nowRow.modelData.id) && (root.viewData.state !== "choose" || root.choosePicked); label: nowRow.modelData.action === "start" ? "▶ START" : "OPEN"; onPressed: { root.select("now", nowRow.index); root.activate(false) } }
                                         Key { visible: nowRow.modelData.action === "start"; label: "NOTE"; onPressed: { root.select("now", nowRow.index); root.activate(true) } }
@@ -1121,7 +712,7 @@ ShellRoot {
                                 }
                             }
                         }
-                        Loader { active: root.placeBelow; visible: active; Layout.fillWidth: true; sourceComponent: Component { PlaceCard { quiet: true } } }
+                        Loader { active: root.placeBelow; visible: active; Layout.fillWidth: true; sourceComponent: Component { PlaceCard { panel: root; quiet: true } } }
                         RowLayout {
                             visible: root.placeSay !== ""; Layout.fillWidth: true
                             Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; text: root.placeSay; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 22); color: Theme.p.hi }
@@ -1188,95 +779,7 @@ ShellRoot {
                             }
                             Small { visible: root.viewData && root.viewData.today.more > 0; Layout.leftMargin: 10; text: root.viewData ? root.viewData.today.more + " more in TaskNotes" : "" }
                         }
-                        ColumnLayout {
-                            visible: root.catcher !== ""; Layout.fillWidth: true; spacing: 4
-                            Kicker {
-                                readonly property int ready: root.caught ? root.caught.rows.filter(r => r.state === "ready").length : 0
-                                readonly property int waiting: root.caught ? root.caught.rows.filter(r => r.state === "waiting").length : 0
-                                readonly property int plans: root.caught ? root.caught.rows.filter(r => r.state === "plan").length : 0
-                                label: "CAUGHT"
-                                side: [plans ? plans + (plans === 1 ? " plan to check" : " plans to check") : "", ready ? ready + (ready === 1 ? " answer ready" : " answers ready") : "", waiting ? waiting + " on the way" : ""].filter(x => x).join(" · ")
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true; Layout.topMargin: 4; Layout.bottomMargin: 2; spacing: 8
-                                CardField {
-                                    id: field
-                                    Layout.fillWidth: true; eager: false; downLeaves: true; maximumLength: 8000; hint: "What crossed your mind?"
-                                    onEntered: root.addCaught(text)
-                                    onLeave: root.focusKeys()  // the text stays; Esc again closes the panel
-                                }
-                                Item {
-                                    implicitWidth: privateRow.implicitWidth; implicitHeight: 32
-                                    Row {
-                                        id: privateRow; anchors.verticalCenter: parent.verticalCenter; spacing: 7
-                                        Rectangle { width: 13; height: 13; anchors.verticalCenter: parent.verticalCenter; color: "transparent"; border.color: Theme.p.control; Rectangle { visible: root.keepPrivate; anchors.fill: parent; anchors.margins: 3; color: Theme.p.hi } }
-                                        Small { text: "private"; color: root.keepPrivate ? Theme.p.hi : Theme.p.muted }
-                                    }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.keepPrivate = !root.keepPrivate }
-                                }
-                                Key { implicitHeight: 32; label: "CATCH"; onPressed: root.addCaught(field.text) }
-                            }
-                            Small { visible: !!root.caught && !!root.caught.problem; text: root.caught && root.caught.problem ? root.caught.problem : ""; color: Theme.p.read; Layout.leftMargin: 10 }
-                            Repeater {
-                                model: root.caughtRows
-                                Rectangle {
-                                    id: thought; required property var modelData; required property int index
-                                    readonly property bool picked: !!root.isSelected("caught", modelData.id)
-                                    onPickedChanged: if (picked) root.reveal(thought)
-                                    readonly property bool open: root.caughtOpen === modelData.id
-                                    readonly property bool fresh: modelData.state === "ready" || modelData.state === "plan"
-                                    readonly property bool choosing: root.choosing(modelData)
-                                    readonly property bool planned: modelData.state === "adding" || modelData.state === "added"
-                                    Layout.fillWidth: true; implicitHeight: thoughtColumn.implicitHeight
-                                    color: open || thoughtHover.hovered || root.isSelected("caught", modelData.id) ? Theme.p.selected : "transparent"
-                                    HoverHandler { id: thoughtHover }
-                                    Column {
-                                        id: thoughtColumn; width: parent.width
-                                        Item {
-                                            width: parent.width; height: thought.open ? Math.max(34, title.implicitHeight + 10) : 34
-                                            Rectangle { id: dot; x: 10; y: 13; width: 9; height: 9; color: thought.fresh ? Theme.p.hi : "transparent"; border.color: thought.fresh ? Theme.p.hi : Theme.p.control }
-                                            Glow {
-                                                id: title; anchors { left: dot.right; leftMargin: 12; right: status.left; rightMargin: 14; top: parent.top; topMargin: 5 }
-                                                text: thought.open ? thought.modelData.text : thought.modelData.text.replace(/\s+/g, " ")
-                                                wrapMode: thought.open ? Text.Wrap : Text.NoWrap; elide: thought.open ? Text.ElideNone : Text.ElideRight
-                                                font.family: Theme.face(text); font.pixelSize: Theme.px(text, 22); color: thought.fresh ? Theme.p.hi : Theme.p.text; glowing: thought.fresh
-                                            }
-                                            Small {
-                                                id: status; anchors { right: parent.right; rightMargin: 10; top: parent.top; topMargin: 10 }
-                                                text: ({plan: "a plan? · " + (thought.modelData.plan ? Days.shortWhen(thought.modelData.plan.day) : ""), adding: "being added to your plan", added: "in your plan · " + (thought.modelData.task ? Days.shortWhen(thought.modelData.task.scheduled) : ""), ready: thought.modelData.from + " · " + thought.modelData.when, waiting: "the Council is looking into it", failed: "no answer came", read: thought.modelData.when, private: thought.modelData.when + " · private, never sent"})[thought.modelData.state]
-                                            }
-                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.focusKeys(); root.openCaught(thought.modelData) } }
-                                        }
-                                        Column {
-                                            visible: thought.open; x: 31; width: parent.width - 45; spacing: 8; bottomPadding: 14
-                                            Loader { active: thought.open && thought.choosing; visible: active; width: parent.width; sourceComponent: Component { PlanCard { row: thought.modelData } } }
-                                            Glow { visible: !!thought.modelData.task; text: thought.modelData.task ? Days.longWhen(thought.modelData.task.scheduled) : ""; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 26); color: Theme.p.hi }
-                                            Glow { visible: thought.modelData.lead !== "" && !thought.choosing && !thought.planned; width: parent.width; wrapMode: Text.Wrap; text: thought.modelData.lead; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 26); color: Theme.p.hi }
-                                            Text {
-                                                width: Math.min(parent.width, 640); wrapMode: Text.Wrap; textFormat: Text.PlainText; font.family: Theme.mono; font.pixelSize: 13; lineHeight: 1.35; color: Theme.p.read; visible: text !== "" && !thought.choosing
-                                                text: ({waiting: "Not answered yet.", failed: "The Council couldn't answer this one. Your thought is safe.", private: "Private. No model has seen this.", adding: "Being added to your plan.", added: thought.modelData.task ? "Task: " + thought.modelData.task.title : ""})[thought.modelData.state] || thought.modelData.why
-                                            }
-                                            Row {
-                                                spacing: 8; topPadding: 4
-                                                Key { visible: ["ready", "read", "added"].includes(thought.modelData.state) && !thought.choosing; label: "GOT IT"; onPressed: root.openCaught(thought.modelData) }
-                                                Key { visible: !!thought.modelData.plan && ["ready", "read"].includes(thought.modelData.state) && !thought.choosing; label: "ADD TO PLAN"; onPressed: { root.draftPlan(thought.modelData); root.planFor = thought.modelData.id } }
-                                                Key { visible: !!thought.modelData.task && thought.modelData.task.uri !== ""; label: "OPEN TASK"; onPressed: { Qt.openUrlExternally(thought.modelData.task.uri); root.hidePanel() } }
-                                                Key { visible: thought.choosing; filled: true; label: thought.modelData.clash ? "ADD WITH ITS DATE" : "ADD TO PLAN"; onPressed: root.addPlan(thought.modelData) }
-                                                Key { visible: thought.choosing; label: "JUST A THOUGHT"; onPressed: { root.planFor = ""; root.catchAction(["thought", thought.modelData.id]) } }
-                                                Key { visible: thought.modelData.state === "failed"; label: "TRY AGAIN"; onPressed: root.catchAction(["retry", thought.modelData.id]) }
-                                                Key { label: root.deleting === thought.modelData.id ? "DELETE ON BOTH?" : "DELETE"; onPressed: root.deleteCaught(thought.modelData) }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            Small {
-                                readonly property int folded: !root.caught ? 0 : root.caught.earlier_total - (root.earlierShown ? 0 : root.caught.earlier.filter(r => r.id === root.caughtOpen).length)
-                                visible: folded > 0; Layout.leftMargin: 10; Layout.topMargin: 2
-                                text: root.earlierShown ? "hide earlier ▴" : folded + " earlier ▸"
-                                MouseArea { anchors.fill: parent; anchors.margins: -5; cursorShape: Qt.PointingHandCursor; onClicked: { root.earlierShown = !root.earlierShown; root.focusKeys() } }
-                            }
-                        }
+                        CaughtSection { id: caughtSection; panel: root; visible: root.catcher !== ""; Layout.fillWidth: true }
                         RowLayout {
                             visible: root.moments.length > 0; Layout.fillWidth: true; spacing: 8
                             Small { text: "LISTEN" }
@@ -1318,69 +821,7 @@ ShellRoot {
                                 visible: more > 0; text: more + " more"
                             }
                         }
-                        Kicker { label: "GOALS"; side: "glow = recent progress · track = your milestones" }
-                        RowLayout { visible: root.viewData && !root.viewData.goals.note; Glow { text: "No goals yet"; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 25) } Key { label: "PLAN"; onPressed: root.askPlanner() } }
-                        ColumnLayout {
-                            visible: root.noGoals; Layout.fillWidth: true; spacing: 8
-                            Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Your goals note has no goals the panel can read."; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 25) }
-                            Small { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Give each goal its own ## heading, with - [ ] milestones under it. Put everything else below a second # heading." }
-                            Row { spacing: 8; Key { label: "OPEN GOALS"; onPressed: root.action("open-goals", null) } Key { label: "ASK THE PLANNER"; onPressed: root.askPlanner() } }
-                        }
-                        Repeater {
-                            model: root.viewData ? root.viewData.goals.rows : []
-                            ColumnLayout {
-                                id: goalRow; required property var modelData; Layout.fillWidth: true; spacing: 0
-                                Item {
-                                    id: goal; readonly property var modelData: goalRow.modelData; Layout.fillWidth: true
-                                    implicitHeight: Math.max(58, nameColumn.implicitHeight, trackColumn.implicitHeight, nextColumn.implicitHeight) + 12
-                                    opacity: root.reading || (root.viewData && root.viewData.state === "incomplete") ? 0.5 : 1
-                                    readonly property int nextIndex: modelData.milestones.findIndex(m => !m.done)
-                                    Column { id: nameColumn; width: 175; anchors.verticalCenter: parent.verticalCenter
-                                        Glow { width: parent.width; elide: Text.ElideRight; text: goal.modelData.name; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 28); color: ["lit","warm"].includes(goal.modelData.recency) ? Theme.p.hi : goal.modelData.recency === "cooling" ? Theme.p.text : goal.modelData.recency === "dim" ? Theme.p.muted : Theme.p.faint; glow: goal.modelData.recency === "lit" ? 1 : goal.modelData.recency === "warm" ? 0.7 : goal.modelData.recency === "cooling" ? 0.3 : 0.1; glowing: !["cold","none"].includes(goal.modelData.recency) }
-                                        Small { text: goal.modelData.label; color: Theme.p.muted }
-                                        Small {
-                                            visible: root.dayer !== ""; width: parent.width; elide: Text.ElideRight
-                                            text: (root.goalOpen === goal.modelData.name ? "▾ " : "▸ ") + (goal.modelData.projects.join(", ") || "choose a project")
-                                            color: projectMouse.containsMouse || root.goalOpen === goal.modelData.name ? Theme.p.hi : Theme.p.muted
-                                            MouseArea { id: projectMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.focusKeys(); root.goalOpen = root.goalOpen === goal.modelData.name ? "" : goal.modelData.name } }
-                                        }
-                                    }
-                                    Column { id: trackColumn; x: 190; width: 315; anchors.verticalCenter: parent.verticalCenter; spacing: 3
-                                        Item { width: parent.width; height: 38; visible: goal.modelData.milestones.length > 0
-                                            Rectangle { x: 5; y: 8; width: parent.width - 10; height: 1; color: Theme.p.line }
-                                            Repeater { model: goal.modelData.milestones
-                                                Item { id: stone; required property var modelData; required property int index; x: index * (parent.width - 12) / Math.max(1, goal.modelData.milestones.length - 1); width: 12; height: 18
-                                                    Rectangle { width: 12; height: 12; y: 2; color: stone.modelData.done ? Theme.p.hi : Theme.p.bg; border.color: stone.index === goal.nextIndex ? Theme.p.hi : Theme.p.line; border.width: stone.index === goal.nextIndex ? 2 : 1; property real pulse: 1; opacity: stone.index === goal.nextIndex ? pulse : 1
-                                                        SequentialAnimation on pulse { running: stone.index === goal.nextIndex && !Theme.reducedMotion; loops: Animation.Infinite; NumberAnimation { to: 0.4; duration: 450 } NumberAnimation { to: 1; duration: 450 } }
-                                                    }
-                                                    HoverHandler { id: stoneHover }
-                                                    Rectangle { visible: stoneHover.hovered; z: 5; y: -25; width: tip.implicitWidth + 12; height: 22; color: Theme.p.selected; border.color: Theme.p.line; Small { id: tip; anchors.centerIn: parent; text: stone.modelData.text; color: Theme.p.hi } }
-                                                }
-                                            }
-                                            Small { y: 22; text: goal.nextIndex >= 0 ? goal.modelData.milestones[goal.nextIndex].text : ""; color: Theme.p.hi }
-                                        }
-                                        Key { visible: goal.modelData.milestones.length === 0; label: "+ ADD MILESTONES"; onPressed: root.action("open-goals", {id:goal.modelData.name}) }
-                                        Small { visible: !goal.modelData.matched && goal.modelData.projects.length > 0; width: parent.width; elide: Text.ElideRight; text: "no tasks in this project yet" }
-                                    }
-                                    Column { id: nextColumn; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: Math.max(100, parent.width - 535); spacing: 4
-                                        Small { text: "NEXT STEP" }
-                                        Glow { visible: goal.modelData.next !== null; width: parent.width; text: goal.modelData.next ? goal.modelData.next.title + (goal.modelData.next.when ? " · " + goal.modelData.next.when : "") : ""; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 22) }
-                                        Row { visible: goal.modelData.next === null; spacing: 8; Small { text: "no next step"; anchors.verticalCenter: parent.verticalCenter } Key { label: "PLAN"; onPressed: root.plan() } }
-                                    }
-                                }
-                                Flow {
-                                    visible: root.goalOpen === goalRow.modelData.name; Layout.fillWidth: true; Layout.bottomMargin: 12; spacing: 6
-                                    Small { height: 26; verticalAlignment: Text.AlignVCenter; color: Theme.p.read; text: "Finished tasks count from" }
-                                    Repeater { model: root.viewData ? root.viewData.goals.projects : []; Key { required property string modelData; label: modelData; picked: goalRow.modelData.projects.includes(modelData); onPressed: root.toggleProject(goalRow.modelData, modelData) } }
-                                    Key { label: "NOT A GOAL"; onPressed: root.linkGoal(goalRow.modelData.name, null) }
-                                }
-                            }
-                        }
-                        Flow {
-                            visible: root.dayer !== "" && !!root.viewData && root.viewData.goals.not_goals.length > 0; Layout.fillWidth: true; spacing: 6
-                            Small { height: 26; verticalAlignment: Text.AlignVCenter; text: "Not goals. Press one to bring it back:" }
-                            Repeater { model: root.viewData ? root.viewData.goals.not_goals : []; Key { required property string modelData; label: modelData; onPressed: { root.goalOpen = modelData; root.linkGoal(modelData, []) } } }
-                        }
+                        GoalsSection { id: goalsSection; panel: root; Layout.fillWidth: true }
                     }
                 }
                 Rectangle { x: 34; y: -5; width: heading.implicitWidth + 16; height: 30; color: Theme.p.bg; Glow { id: heading; anchors.centerIn: parent; text: "PERSEVERANCE"; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 28); font.letterSpacing: 3; color: Theme.p.hi; glow: 0.7 } }
