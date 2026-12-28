@@ -9,7 +9,7 @@
     in {
       packages = nixpkgs.lib.genAttrs systems (system:
         let
-          # claude-code is unfree; allow exactly that package for the planner bundle.
+          # claude-code is unfree; allow exactly that package.
           pkgs = import nixpkgs {
             inherit system;
             config.allowUnfreePredicate = pkg: nixpkgs.lib.getName pkg == "claude-code";
@@ -26,14 +26,21 @@
               exec ${pkgs.python3.withPackages (ps: [ ps.pygobject3 ps.tzdata ])}/bin/python3 -m ai_system.${module} "$@"
             '';
           };
-          mkHome = engine { name = "home"; tools = [ mtn pkgs.bubblewrap pkgs.libnotify ]; };
+          mkHome = engine { name = "home"; tools = [ mtn pkgs.bubblewrap ]; };
           mkListen = engine { name = "listen"; tools = [ pkgs.ffmpeg-headless pkgs.pipewire ]; };  # plays one approved clip
           mkCatch = engine { name = "catch"; tools = [ pkgs.codex pkgs.bubblewrap ]; };
-          mkDay = engine { name = "day"; tools = [ mtn pkgs.codex pkgs.bubblewrap ]; };
-          plan = engine {
-            name = "plan"; module = "planning_cli";
-            tools = [ mtn pkgs.codex pkgs.claude-code pkgs.bubblewrap pkgs.libnotify ];
-          } ./python;
+          mkDay = engine { name = "day"; tools = [ mtn pkgs.codex pkgs.claude-code pkgs.bubblewrap ]; };
+          remind = engine { name = "remind"; module = "reminders"; tools = [ pkgs.libnotify ]; } ./python;
+          # Signs in with the Claude subscription, where the conversation looks for it. The default, so that
+          # `nix run ~/perseverance-ai` is all there is to type.
+          login-claude = pkgs.writeShellApplication {
+            name = "perseverance-login-claude";
+            text = ''
+              export CLAUDE_CONFIG_DIR="$HOME/.claude"
+              [ -d "$CLAUDE_CONFIG_DIR" ] || mkdir -m 700 "$CLAUDE_CONFIG_DIR"
+              exec ${pkgs.claude-code}/bin/claude auth login --claudeai
+            '';
+          };
           home = mkHome ./python;
           listen = mkListen ./python;
           catch = mkCatch ./python;
@@ -91,7 +98,7 @@
               exec "$@"
             '';
           };
-        in { inherit mtn plan home listen catch day panel preview-env; default = plan; });
+        in { inherit mtn remind login-claude home listen catch day panel preview-env; default = login-claude; });
       devShells = nixpkgs.lib.genAttrs systems (system:
         let
           pkgs = import nixpkgs { inherit system; };

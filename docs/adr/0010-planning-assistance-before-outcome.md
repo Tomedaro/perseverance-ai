@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-11-29, by the user.
+Accepted, 2026-11-29, by the user. The terminal conversation it describes was removed on 2026-12-28 at his request; [ADR 0015](0015-keeping-a-day.md) and [ADR 0020](0020-goals-conversation.md) replace it. The sandbox and "nothing is written until he accepts it" still hold.
 
 ## Context
 

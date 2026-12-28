@@ -9,7 +9,7 @@ from typing import Any, Callable
 
 from . import home, tasks
 from .files import Refused, Told, read_json, write_state
-from .model import DAILY_CALLS, Question
+from .model import CHATGPT, DAILY_CALLS, Question
 from .notes import resolve_note
 from .reminders import marked_days
 from .tasknotes_reader import read_snapshot
@@ -65,11 +65,11 @@ def read_rows(vault: Path, now: datetime) -> tuple[dict[str, Any], Any]:
     return snapshot, row
 
 
-def ask(question: Question, prompt: str, check: Callable[[Any], Any], model: Any, state: State) -> Any:
+def ask(question: Question, prompt: str, check: Callable[[Any], Any], model: Any, state: State, who: str = CHATGPT) -> Any:
     """One counted question. `check` takes what is usable from the answer; without an answer the user is told why."""
     state.count_call(question)
     try:
         return check(model.propose(prompt))
     except Refused as error:
         print(f"perseverance-day: {error.code}", file=sys.stderr)
-        raise Told(question.told(error.code, error.detail)) from error
+        raise Told(question.told(error.code, error.detail, who)) from error

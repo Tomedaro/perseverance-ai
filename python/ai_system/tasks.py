@@ -185,11 +185,9 @@ def clean_title(value: Any) -> str:
 @dataclass
 class TaskProposal:
     title: str
-    scheduled: str | None
-    time_estimate: int | None
-    priority: str
-    project: str | None
-    why: str
+    scheduled: str | None = None
+    time_estimate: int | None = None
+    project: str | None = None
 
 
 def done_status(vault: Path) -> str:
@@ -252,7 +250,7 @@ def render_task(vault: Path, task: TaskProposal, *, created: datetime) -> str:
     """A new task note, as this vault's TaskNotes would write one."""
     names, settings, stamp = field_names(vault), _settings(vault), created.isoformat(timespec="milliseconds")
     lines = ["---", f"{names['title']}: {json.dumps(task.title, ensure_ascii=False)}",
-             f"{names['status']}: {settings.get('defaultTaskStatus') or 'open'}", f"{names['priority']}: {task.priority}"]
+             f"{names['status']}: {settings.get('defaultTaskStatus') or 'open'}", f"{names['priority']}: {settings.get('defaultTaskPriority') or 'none'}"]
     if task.scheduled:
         lines.append(f"{names['scheduled']}: {json.dumps(task.scheduled)}")
     if task.time_estimate:
@@ -261,7 +259,7 @@ def render_task(vault: Path, task: TaskProposal, *, created: datetime) -> str:
         lines += [f"{names['projects']}:", f"  - {json.dumps(task.project, ensure_ascii=False)}"]
     lines += [f"{names['dateCreated']}: {json.dumps(stamp)}", f"{names['dateModified']}: {json.dumps(stamp)}",
               "tags:", f"  - {str(settings.get('taskTag') or 'task').lstrip('#')}", "createdBy: perseverance-planning", "---", ""]
-    return "\n".join([*lines, task.why, ""] if task.why else lines)
+    return "\n".join(lines)
 
 
 def create_task(vault: Path, task: TaskProposal, *, created: datetime) -> Path:

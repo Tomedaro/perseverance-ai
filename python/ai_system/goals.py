@@ -13,8 +13,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
 
-from .files import Refused, read_json, replace_file, write_state
-from .notes import ensure_inside, outline
+from .files import read_json, write_state
+from .notes import outline
 
 GOALS_NOTE = "Perseverance/Goals.md"
 MAX_GOALS_BYTES = 32 * 1024
@@ -101,15 +101,6 @@ def background_lines(note: str, name: str) -> list[str]:
 def own_goals(text: str, links: Mapping[str, list[str] | None]) -> list[Goal]:
     """The goals of the note, without the headings the user said are not goals."""
     return [goal for goal in parse_goals(text) if links.get(goal.name, []) is not None]
-
-
-def write_goals_note(vault: Path, text: str, *, expected_hash: str) -> None:
-    """Replace the goals note only if it is unchanged since it was read."""
-    path = vault / GOALS_NOTE
-    ensure_inside(vault, path)
-    if read_goals_note(vault)[1] != expected_hash:
-        raise Refused("goals_note_changed", "the goals note changed since it was read")
-    replace_file(path, text)
 
 
 # --- Which projects a goal has ------------------------------------------------------

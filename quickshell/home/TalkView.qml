@@ -6,7 +6,7 @@ import QtQuick.Layouts
 Item {
     id: view
     required property var panel  // shell.qml, which holds what the views share and calls the engines
-    property var said: []         // {me, text}
+    property var said: []         // {me, text, by}; by: who answered, "" for the panel
     property var changes: []      // as the engine gave them, with state: "new", "yes" or "no"
     property var chips: []        // ready answers to what the panel itself asked
     property string asked: ""     // that question; the answers go once something was said
@@ -14,6 +14,9 @@ Item {
     property string note: ""      // a refusal, or what was left out
     property string talk: ""      // names this conversation, for UNDO
     property int turns: 0         // an answer to an older question is ignored
+    property string turned: ""    // the switch, as pressed since the panel started
+    readonly property var names: ({chatgpt:"ChatGPT", claude:"Claude"})
+    readonly property string who: turned || (panel.viewData ? panel.viewData.talk_with : "chatgpt")
     readonly property var goals: panel.viewData ? panel.viewData.goals.rows : []
     readonly property var waiting: changes.filter(c => c.state === "new")
     readonly property var visibleChanges: changes.filter(c => c.state !== "no")
@@ -46,19 +49,24 @@ Item {
         changes = changes.concat([change]); accept([change]);
     }
     readonly property var lastReached: changes.filter(c => c.kind === "milestone reached" && c.state === "yes").pop() || null
+    function turn() {
+        if (busy !== "") return;
+        turned = who === "claude" ? "chatgpt" : "claude"; note = ""; field.resume();
+        panel.callHome(["talk-with", turned], null, "", r => { if (r.ok) note = r.problem });
+    }
     function plain(list) { return list.map(c => ({id:c.id, kind:c.kind, head:c.head, old:c.old, new:c.new, more:c.more, parts:c.parts || []})) }
     function send(text) {
         text = text.trim();
         if (text === "" || busy !== "") return;
         field.resume();
-        let turn = ++turns, before = said;
+        let turn = ++turns, before = said, by = who;
         said = said.concat([{me:true, text:text}]); field.text = ""; busy = "thinking"; note = ""; if (talk === "") talk = String(Date.now());
-        panel.callDay(["talk"], {talk:talk, said:said, waiting:plain(waiting), accepted:plain(changes.filter(c => c.state === "yes")), refused:plain(changes.filter(c => c.state === "no"))},
+        panel.callDay(["talk"], {talk:talk, who:by, said:said, waiting:plain(waiting), accepted:plain(changes.filter(c => c.state === "yes")), refused:plain(changes.filter(c => c.state === "no"))},
                       "No answer came back. You can send it again.", r => {
             if (turn !== turns) return;
             busy = "";
             if (!r.ok) { said = before; field.text = text; note = r.error; return }
-            said = said.concat([{me:false, text:r.say}]); note = r.left_out;
+            said = said.concat([{me:false, text:r.say, by:names[by]}]); note = r.left_out;
             // A card that was worked on is replaced where it stands.
             let fresh = r.changes.map(c => Object.assign({state:"new"}, c)), instead = id => fresh.find(c => c.instead === id);
             changes = changes.map(c => c.state === "new" && instead(c.id) || c).filter(c => c.state !== "new" || !r.drop.includes(c.id)).concat(fresh.filter(c => c.instead === ""));
@@ -99,6 +107,7 @@ Item {
     function key(event) {
         if (event.key === Qt.Key_Escape) panel.showing = "home";
         else if (event.text === "w") field.start();
+        else if (event.text === "m") turn();
         else if (event.text === "o") panel.action("open-goals", null);
         else return;
         event.accepted = true;
@@ -127,7 +136,7 @@ Item {
                         ColumnLayout {
                             id: turn; required property var modelData
                             Layout.fillWidth: true; Layout.leftMargin: modelData.me ? 50 : 0; Layout.rightMargin: modelData.me ? 0 : 50; spacing: 3
-                            Small { Layout.alignment: turn.modelData.me ? Qt.AlignRight : Qt.AlignLeft; font.pixelSize: 10; text: turn.modelData.me ? "YOU" : "THE COUNCIL" }
+                            Small { Layout.alignment: turn.modelData.me ? Qt.AlignRight : Qt.AlignLeft; font.pixelSize: 10; text: turn.modelData.me ? "YOU" : "THE COUNCIL" + (turn.modelData.by ? " · " + turn.modelData.by.toUpperCase() : "") }
                             Told { horizontalAlignment: turn.modelData.me ? Text.AlignRight : Text.AlignLeft; font.pixelSize: 14; color: turn.modelData.me ? Theme.p.text : Theme.p.read; text: turn.modelData.text }
                         }
                     }
@@ -164,7 +173,8 @@ Item {
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.p.border }
         RowLayout {
             Layout.fillWidth: true; spacing: 8
-            Small { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Sent to ChatGPT with each message: your goals note, task names, days and lengths, and this conversation." }
+            Tumbler { opacity: view.busy === "" ? 1 : 0.4; names: [view.names.chatgpt, view.names.claude]; second: view.who === "claude"; onFlipped: view.turn() }
+            Small { Layout.fillWidth: true; Layout.leftMargin: 10; Layout.rightMargin: 6; wrapMode: Text.Wrap; text: view.names[view.who] + " gets with each message: your goals note, task names, days and lengths, and this whole conversation." }
             Key { visible: view.said.length > 1 || view.changes.length > 0; label: "START OVER"; onPressed: view.startOver() }
             Key { visible: view.goals.length > 0; label: "OPEN THE NOTE"; onPressed: view.panel.action("open-goals", null) }
             Key { label: "BACK"; onPressed: view.panel.showing = "home" }

@@ -9,7 +9,7 @@
     link     remembers which projects a goal has, or that a heading is not a goal
     smaller  one smaller step from ChatGPT for the started task
     prepare  something to say from ChatGPT for a speaking task; saved in private state, not in the vault
-    talk     one answer from ChatGPT in the conversation about goals, with changes to choose from (talk.py, ADR 0020)
+    talk     one answer from ChatGPT or Claude in the conversation about goals, with changes to choose from (talk.py, ADR 0020)
     accept   writes the changes the user accepted there; `take-back` undoes one of them
 
 Only `keep`, `close`, `undo`, `accept` and `take-back` change notes. Those, `draft`, `smaller` and `talk` read JSON on
@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 from . import catch, goals, home, prepare, resume, settings, stuck, talk, tasks
 from .daybook import State, ask, read_rows
 from .files import Refused, Told, one_line, replace_file
-from .model import COUNCIL, PROBLEMS, Question
+from .model import COUNCIL, Question, problem
 from .notes import resolve_note
 from .settings import FIRST, LAST, STEP, UNKNOWN_LENGTH
 from .tasks import TaskProposal, edit_note, read_note
@@ -300,7 +300,7 @@ def keep(vault: Path, plan: dict[str, Any], state: State, *, now: datetime, home
         if kind == "caught":
             asked.append((item, plan["day"] + (f"T{item['at'].replace(':', '')}" if item.get("at") else "")))
         elif kind == "new":
-            task = TaskProposal(rest, scheduled, length, "none", item.get("project"), "")
+            task = TaskProposal(rest, scheduled, length, item.get("project"))
             path = f"{tasks.tasks_folder(vault)}/{rest}.md"
             if tasks.TITLE_BAD.search(rest) or (vault / path).exists():
                 failed.append(f"You already have a task called “{rest}”.")
@@ -514,6 +514,10 @@ def main(argv: list[str] | None = None) -> int:
     def said() -> dict[str, Any]:
         return json.loads(sys.stdin.read(256 * 1024))
 
+    def talked() -> dict[str, Any]:
+        asked = said()
+        return talk.answer(vault, asked, talk.QUESTION.model(asked["who"]), state, **here)
+
     run: dict[str, Callable[[], dict[str, Any] | None]] = {
         "view": lambda: view(vault, day=now.date() + timedelta(days=args.tomorrow), state=state, **here),
         "draft": lambda: draft(vault, _plan_from(sys.stdin), QUESTION.model(), state),
@@ -523,7 +527,7 @@ def main(argv: list[str] | None = None) -> int:
         "evening": lambda: evening(vault, state=state, **here),
         "close": lambda: close(vault, _plan_from(sys.stdin), state, **here),
         "undo": lambda: undo(vault, state, **here),
-        "talk": lambda: talk.answer(vault, said(), talk.QUESTION.model(), state, **here),
+        "talk": talked,
         "accept": lambda: talk.accept(vault, said(), state, **here),
         "take-back": lambda: talk.take_back(vault, said(), state, home_dir=home_dir),
         "link": lambda: goals.save_link(home_dir, args.goal, None if args.not_a_goal else args.projects),
@@ -536,7 +540,7 @@ def main(argv: list[str] | None = None) -> int:
         result = {"ok": False, "error": str(error)}
     except Refused as error:  # before the question: the tool that asks is missing, or the notes folder is set up oddly
         print(f"perseverance-day: {error.code}", file=sys.stderr)
-        result = {"ok": False, "error": PROBLEMS.get(error.code, BROKEN)}
+        result = {"ok": False, "error": problem(error.code) or BROKEN}
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"perseverance-day: {type(error).__name__}", file=sys.stderr)  # its text could name a file
         result = {"ok": False, "error": BROKEN}

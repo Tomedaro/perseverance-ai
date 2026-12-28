@@ -47,7 +47,7 @@ class Talk(Scratch):
 
     def answer(self, *changes, said="French only twice a week", drop=(), **more):
         model = Model({"say": "Twice, then.", "changes": list(changes), "drop": list(drop)})
-        asked = {"talk": "1", "said": [{"me": True, "text": said}], **more}
+        asked = {"talk": "1", "who": "chatgpt", "said": [{"me": True, "text": said}], **more}
         found = talk.answer(self.vault, asked, model, self.state, now=self.now, home_dir=self.home)
         self.prompt = model.asked[0]
         self.label = {line.split(" | ")[1]: line.split(" | ")[0][2:] for line in self.prompt.splitlines() if line.startswith("- T")}
@@ -105,11 +105,19 @@ class Talk(Scratch):
             self.assertEqual((found["changes"], "didn’t fit" in found["left_out"]), ([], True), one)
         for reply in ({}, {"say": "", "changes": [], "drop": []}, []):
             with self.assertRaisesRegex(Told, "send it again"):
-                talk.answer(self.vault, {"talk": "1", "said": [{"me": True, "text": "x"}]}, Model(reply), self.state, now=self.now, home_dir=self.home)
+                talk.answer(self.vault, {"talk": "1", "who": "chatgpt", "said": [{"me": True, "text": "x"}]}, Model(reply), self.state, now=self.now, home_dir=self.home)
         with self.assertRaisesRegex(Told, "limit"):
-            talk.answer(self.vault, {"talk": "1", "said": [{"me": True, "text": "x"}]}, Model(Refused("model_usage_limit")), self.state, now=self.now, home_dir=self.home)
+            talk.answer(self.vault, {"talk": "1", "who": "chatgpt", "said": [{"me": True, "text": "x"}]}, Model(Refused("model_usage_limit")), self.state, now=self.now, home_dir=self.home)
 
     # The goals note
+
+    def test_a_refusal_names_who_was_asked(self):
+        for who, code, told in (("claude", "model_usage_limit", "Claude’s usage limit is reached. Resets 3am. "), ("chatgpt", "model_network_error", "No connection to ChatGPT. "),
+                                ("claude", "model_not_logged_in", "Claude is logged out. Run “nix run ~/perseverance-ai” in a terminal. ")):
+            asked = {"talk": "1", "who": who, "said": [{"me": True, "text": "x"}]}
+            with self.assertRaises(Told) as refused:
+                talk.answer(self.vault, asked, Model(Refused(code, "resets 3am")), self.state, now=self.now, home_dir=self.home)
+            self.assertEqual(str(refused.exception), told + talk.QUESTION.instead)
 
     def test_each_change_of_the_note(self):
         for one, old, new in (

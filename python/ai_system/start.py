@@ -3,11 +3,9 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Callable, Protocol
 
-from .kits import HINTS, Kit, Step
-from .notes import Target, note_headings, resolve_note, target_uri
+from .kits import Kit, Step
 
 WINDOW_WAIT_SECONDS = 6  # for a new browser window, before a page is opened in it
 BUSY_PASSES = 5  # settle passes before an application that opened no new window gives its latest one
@@ -30,7 +28,7 @@ class Desktop(Protocol):
 
     def focus(self, address: str) -> None: ...
 
-    def handler_for(self, scheme: str) -> str | None: ...
+    def browser(self) -> str | None: ...  # the application that opens web pages
 
     def windows(self, app_id: str) -> list[Window]: ...  # the most recently used first
 
@@ -40,22 +38,19 @@ class Desktop(Protocol):
 
     def move(self, address: str, workspace: str) -> None: ...
 
-    def open_uri(self, uri: str, app_id: str | None) -> None: ...
+    def open_uri(self, uri: str) -> None: ...
 
     def launch_app(self, app_id: str) -> None: ...
-
-    def notify(self, text: str) -> None: ...
 
 
 class Session:
     """One START of one kit.
 
     An application that is open elsewhere with one window is moved to the task. With several, they stay where they are
-    and a new one is opened (change 0024). Obsidian and applications with one main window are moved whole.
+    and a new one is opened (change 0024). Applications with one main window are moved whole.
     """
 
-    def __init__(self, vault: Path, kit: Kit, desktop: Desktop, sleep: Callable[[float], None] = time.sleep):
-        self.vault = vault
+    def __init__(self, kit: Kit, desktop: Desktop, sleep: Callable[[float], None] = time.sleep):
         self.kit = kit
         self.desktop = desktop
         self.sleep = sleep
@@ -78,7 +73,7 @@ class Session:
             return False
         return True
 
-    def _gather(self, app_id: str, *, whole: bool = False) -> str:
+    def _gather(self, app_id: str) -> str:
         """ "here": the application is on the task's workspace now; "closed": it has no window; "busy": it needs a new one."""
         windows = self.desktop.windows(app_id)
         self._known.setdefault(app_id, set()).update(w.address for w in windows)
@@ -86,7 +81,7 @@ class Session:
             return "closed"
         if any(w.workspace == self.workspace for w in windows):
             return "here"
-        if not whole and len(windows) > 1 and not self.desktop.single_window(app_id):
+        if len(windows) > 1 and not self.desktop.single_window(app_id):
             self._busy.add(app_id)
             return "busy"
         for window in windows:
@@ -130,18 +125,15 @@ class Session:
                 continue
 
     def run_steps(self, steps: tuple[Step, ...]) -> tuple[Step, ...]:
-        """Run steps (hints last); returns the failed ones so only those can be retried."""
-        self._pages = {self._browser(s) for s in steps if s.kind == "link"} - {None}
+        """Returns the failed ones, so that only those can be tried again."""
+        self._pages = {self.desktop.browser()} - {None} if any(s.kind == "link" for s in steps) else set()
         failed = []
-        for step in sorted(steps, key=lambda s: s.kind == "hint"):
+        for step in steps:
             try:
                 self._run(step)
-            except (RuntimeError, ValueError, OSError):
+            except (RuntimeError, OSError):
                 failed.append(step)
         return tuple(failed)
-
-    def _browser(self, step: Step) -> str | None:
-        return step.via or self.desktop.handler_for("https")
 
     def _use_own_window(self, app_id: str) -> None:
         """On a workspace the user chose, the browser may have been there already, and used elsewhere since."""
@@ -152,32 +144,21 @@ class Session:
 
     def _run(self, step: Step) -> None:
         desktop, workspace = self.desktop, self.workspace
-        if step.kind == "note":
-            note = resolve_note(self.vault, step.target)
-            if note is None or (step.heading and step.heading not in note_headings(note)):
-                raise ValueError("note or heading missing")
-            handler = desktop.handler_for("obsidian")
-            if handler and workspace:
-                self._gather(handler, whole=True)
-            desktop.open_uri(target_uri(self.vault, Target(step.target, step.heading)), None)
-        elif step.kind == "app":
-            if step.target in self._pages or (workspace and self._gather(step.target) == "here"):
-                return
-            desktop.launch_app(step.target)
-        elif step.kind == "link":
-            app_id = self._browser(step)
-            if app_id and workspace:
-                # A page goes to the browser's latest window, so the task's own window has to exist and be the latest.
-                if app_id in self._opening:
-                    self._await_window(app_id)
-                found = self._gather(app_id)
-                if found == "busy":
-                    desktop.launch_app(app_id)
-                    self._await_window(app_id)
-                elif found == "closed":
-                    self._opening.add(app_id)
-                else:
-                    self._use_own_window(app_id)
-            desktop.open_uri(step.target, step.via)
-        else:
-            desktop.notify(HINTS[step.target])
+        if step.kind == "app":
+            if step.target not in self._pages and not (workspace and self._gather(step.target) == "here"):
+                desktop.launch_app(step.target)
+            return
+        app_id = desktop.browser()
+        if app_id and workspace:
+            # A page goes to the browser's latest window, so the task's own window has to exist and be the latest.
+            if app_id in self._opening:
+                self._await_window(app_id)
+            found = self._gather(app_id)
+            if found == "busy":
+                desktop.launch_app(app_id)
+                self._await_window(app_id)
+            elif found == "closed":
+                self._opening.add(app_id)
+            else:
+                self._use_own_window(app_id)
+        desktop.open_uri(step.target)

@@ -9,11 +9,11 @@ import types
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "python"))
-from ai_system import home, kits, start  # noqa: E402
+from ai_system import home, kits, model, start  # noqa: E402
 
 NOW = datetime.datetime.fromisoformat(os.environ.get("FAKE_NOW", "2026-12-15T08:30") + "+00:00")
 APPS = {f"{name.lower()}.desktop": kits.DesktopApp(f"{name.lower()}.desktop", name) for name in ("Anki", "Zen", "ChatGPT", "Kiwix")}
-ANSWERS = {"enter_empty_workspace": "7", "active_workspace": "7", "classes_on": ["anki", "zen", "nobody"], "windows": [], "handler_for": "zen.desktop"}
+ANSWERS = {"enter_empty_workspace": "7", "active_workspace": "7", "classes_on": ["anki", "zen", "nobody"], "windows": [], "browser": "zen.desktop"}
 
 
 class HyprDesktop:
@@ -30,5 +30,6 @@ class HyprDesktop:
 
 desktop = types.SimpleNamespace(HyprDesktop=HyprDesktop, installed_apps=lambda: APPS, launch_uri=lambda uri: HyprDesktop().open_uri(uri))
 with mock.patch.object(home.time, "time", NOW.timestamp), mock.patch.dict(sys.modules, {"ai_system.desktop": desktop}), \
-        mock.patch.object(home, "SETTLE_PASSES", 1):
+        mock.patch.object(home, "SETTLE_PASSES", 1), \
+        mock.patch.object(model.ClaudeModel, "claude_home", pathlib.Path(os.environ["XDG_STATE_HOME"]) / "claude"):
     sys.exit(home.main(["--vault", os.environ["DAY_VAULT"], "--timezone", "UTC", *sys.argv[1:]]))

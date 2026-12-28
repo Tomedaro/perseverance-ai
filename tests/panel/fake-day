@@ -17,11 +17,14 @@ MOMENT = datetime.datetime(2026, 12, 15, HOUR, 30, tzinfo=datetime.timezone.utc)
 
 
 class Model:
+    def __init__(self, who):
+        self.who = who
+
     def propose(self, prompt):
         time.sleep(1)
         with open(os.environ["DAY_LOG"] + ".prompts", "a", encoding="utf-8") as log:
             log.write(prompt + "\n")
-        if os.environ.get("FAKE_OFFLINE"):
+        if os.environ.get("FAKE_OFFLINE") and self.who == "ChatGPT":
             raise files.Refused("model_network_error")
         if prompt.startswith("The language:"):
             again = "already had" in prompt
@@ -71,8 +74,9 @@ if verb not in ("view", "evening"):
     told = [f"{i['at'] or '-'} {i['title']}" for i in json.loads(text)["items"]] if verb == "keep" else \
         [f"{i['choice']}: {i['title']}" for i in json.loads(text)["items"]] if verb == "close" else \
         [json.loads(text)["words"]] if verb == "draft" else [json.loads(text)] if verb == "smaller" else \
-        [json.loads(text)["said"][-1]["text"]] if verb == "talk" else [c["new"] for c in json.loads(text)["changes"]] if verb == "accept" else []
+        [json.loads(text)["who"], json.loads(text)["said"][-1]["text"]] if verb == "talk" else [c["new"] for c in json.loads(text)["changes"]] if verb == "accept" else []
     with open(os.environ["DAY_LOG"], "a", encoding="utf-8") as log:
         log.write(json.dumps([*args, *told], ensure_ascii=False) + "\n")
-with mock.patch.object(day.time, "time", lambda: MOMENT), mock.patch.object(model.CodexModel, "from_path", lambda **_: Model()):
+with mock.patch.object(day.time, "time", lambda: MOMENT), mock.patch.object(model.CodexModel, "from_path", lambda **_: Model("ChatGPT")), \
+        mock.patch.object(model.ClaudeModel, "from_path", lambda **_: Model("Claude")):
     sys.exit(day.main(["--vault", os.environ["DAY_VAULT"], "--timezone", "UTC", *args]))

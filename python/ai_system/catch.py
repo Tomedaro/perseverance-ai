@@ -27,7 +27,7 @@ from typing import Any, Iterator
 
 from . import settings
 from .files import Refused, Told, one_line, read_json, write_json, write_state
-from .model import COUNCIL, DAILY_CALLS, PROBLEMS, Question
+from .model import COUNCIL, DAILY_CALLS, Question, problem
 from .notes import Target, resolve_note, target_uri
 from .tasks import TaskProposal, clean_title, create_task, tasks_folder
 
@@ -99,7 +99,7 @@ STOPS = {
 def _why_stopped(code: str | None) -> str | None:
     if code == "daily_limit":
         return f"{DAILY_CALLS} answers today is the limit. The rest continue tomorrow."
-    return f"{PROBLEMS[code]} {STOPS[code]}".strip() if code in STOPS else None
+    return f"{problem(code)} {STOPS[code]}".strip() if code in STOPS else None
 
 
 @dataclass(frozen=True)
@@ -308,7 +308,7 @@ def add_plans(store: Store, state: State) -> None:
                           "scheduled": ask.scheduled, "tried": [a.name for a in asks],
                           "created": datetime.now().astimezone().isoformat(timespec="milliseconds")}
                 write_json(path, record)
-            task = TaskProposal(record["title"], record["scheduled"], None, "none", None, "")
+            task = TaskProposal(record["title"], record["scheduled"])
             note = f"{tasks_folder(store.vault)}/{task.title}.md"
             try:
                 create_task(store.vault, task, created=datetime.fromisoformat(record["created"]))

@@ -1,4 +1,4 @@
-"""What belongs to the user and not to the code: folders, the model, the hours of his day.
+"""What belongs to the user and not to the code: folders, the models, the hours of his day.
 
 `~/NixOS` writes them to a JSON file and names it in PERSEVERANCE_SETTINGS; without it these defaults count.
 """
@@ -11,7 +11,8 @@ from .files import read_json
 
 DEFAULTS = {
     "vault": "~/Sync/Perseverance.Gu",
-    "model": "gpt-6.1-terra",
+    # Claude answers only in the conversation about goals, and only while the user has chosen it there.
+    "model": "gpt-6.1-terra", "claude_model": "sonnet",
     # The landscape and the Plan view go from `first` to `last`; the evening close is offered from `evening`, and an
     # evening ends at `night`. From `late` on, PLAN means tomorrow.
     "first": "07:00", "last": "22:45", "evening": "18:00", "late": "21:00", "night": "04:00",
@@ -27,7 +28,7 @@ def minutes(clock: str) -> int:
 
 
 VAULT = Path(_chosen["vault"]).expanduser()
-MODEL = _chosen["model"]
+MODELS = {"chatgpt": _chosen["model"], "claude": _chosen["claude_model"]}
 FIRST, LAST, EVENING, NIGHT = (minutes(_chosen[key]) for key in ("first", "last", "evening", "night"))
 PARTS = _chosen["parts"]
 STEP = 15  # minutes by which things are moved in a day

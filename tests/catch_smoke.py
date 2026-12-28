@@ -354,7 +354,6 @@ class Catch(unittest.TestCase):
         words = model.argv(self.tmp)
         for needed in ("include_environment_context=false", 'web_search="disabled"', "shell_tool"):
             self.assertIn(needed, words)
-        self.assertNotIn("include_environment_context=false", CodexModel(codex=str(tool), bwrap="b").argv(self.tmp))
 
 
 if __name__ == "__main__":

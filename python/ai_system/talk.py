@@ -552,7 +552,7 @@ def _same(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
 
 def answer(vault: Path, asked: dict[str, Any], model: Any, state: State, *, now: datetime, home_dir: Path) -> dict[str, Any]:
     known = gather(vault, now, home_dir)
-    return ask(QUESTION, build_prompt(asked, known, now), lambda raw: check(raw, asked, known, now, vault), model, state)
+    return ask(QUESTION, build_prompt(asked, known, now), lambda raw: check(raw, asked, known, now, vault), model, state, asked["who"])
 
 
 # --- Accepting and taking back --------------------------------------------------------
@@ -587,7 +587,7 @@ def _prepared(vault: Path, change: dict[str, Any], names: Mapping[str, str], now
     change = {**change, "stamp": now.isoformat(timespec="milliseconds")}
     if change["kind"] == "new task":
         title = tasks.clean_title(change["title"])
-        task = tasks.TaskProposal(title, change["scheduled"], change["minutes"] or None, "none", change["project"], "")
+        task = tasks.TaskProposal(title, change["scheduled"], change["minutes"] or None, change["project"])
         return f"{tasks.tasks_folder(vault)}/{title}.md", {**change, "written": tasks.render_task(vault, task, created=now)}
     if "task" not in change:
         return GOALS_NOTE, change

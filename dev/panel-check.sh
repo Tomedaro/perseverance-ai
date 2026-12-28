@@ -238,15 +238,20 @@ section_talk() {  # the conversation about goals: accept, undo, refuse, no conne
   stop_panel; export FAKE_OFFLINE=1
   open_at talk-offline; keys g; keys 'hello' -s 100 -k Return; shot talk-offline
   where 'No connection to ChatGPT' >/dev/null; where hello >/dev/null  # what was typed is still there
+  click Claude; where 'Claude is logged out' >/dev/null; where 'Claude gets with each message' >/dev/null; shot talk-claude
+  mkdir -p "$XDG_STATE_HOME/claude"; echo '{}' >"$XDG_STATE_HOME/claude/.credentials.json"
+  keys -k Return; where 'THE COUNCIL · CLAUDE' >/dev/null; shot talk-claude-answered
   stop_panel; unset FAKE_OFFLINE
+  open_at talk-again; keys g; where 'Claude gets' >/dev/null            # the choice outlives the panel
+  keys -k Escape -s 100 m; where 'ChatGPT gets' >/dev/null; stop_panel
   echo '{"Speak French at work": {"since": "2026-11-20", "reached": []}, "Clean up": {"since": "2026-11-20", "reached": []}}' >"$XDG_STATE_HOME/perseverance-ai/home/goal-asked.json"
   open_at talk-quiet; shot talk-quiet
   click YES; where 'Nothing finished here' >/dev/null                      # answered for the first goal; now the second
   click 'TALK ABOUT IT'; where '“Clean up” has been quiet' >/dev/null; shot talk-about
   keys -k Escape -s 100 -k Escape; ! where 'Nothing finished here' 2>/dev/null || fail "it asks again"
-  printf '%s\n' '["talk", "French only twice a week"]' '["accept", "+ Speaking twice a week, Tuesday and Thursday evening, 15 minutes."]' '["take-back"]' \
-    '["talk", "drop the photos, and Thursdays are impossible"]' \
-    '["accept", "+ Speaking twice a week, Tuesday and Thursday evening, 15 minutes.", "let go", "+ Thursdays are impossible."]' '["talk", "hello"]' >"$tmp/expected"
+  printf '%s\n' '["talk", "chatgpt", "French only twice a week"]' '["accept", "+ Speaking twice a week, Tuesday and Thursday evening, 15 minutes."]' '["take-back"]' \
+    '["talk", "chatgpt", "drop the photos, and Thursdays are impossible"]' \
+    '["accept", "+ Speaking twice a week, Tuesday and Thursday evening, 15 minutes.", "let go", "+ Thursdays are impossible."]' '["talk", "chatgpt", "hello"]' '["talk", "claude", "hello"]' >"$tmp/expected"
   same "$tmp/expected" "$DAY_LOG" "calls"
 }
 section_direction() {  # from "where am I going" to whole goals, then a milestone that is reached
@@ -364,8 +369,8 @@ sys.exit(found != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/tod
   opens '[[["French"], ["anki.desktop", "zen.desktop", "kiwix.desktop", "https://www.lemonde.fr/langue"], 4], [[], [], 2]]'
   printf '["smaller", {"title": "Describe your weekend aloud", "words": "I forgot the words", "before": []}]\n' >"$tmp/expected"
   same "$tmp/expected" "$DAY_LOG" "more than the name and the words was sent"
-  printf '%s\n' enter_empty_workspace 'classes_on 7' 'go_to 4' 'launch_app anki.desktop' 'launch_app kiwix.desktop' 'open_uri https://www.lemonde.fr/langue None' >"$tmp/expected"
-  same "$tmp/expected" <(grep -v '^windows\|^handler_for' "$HOME_LOG") "desktop calls"; unchanged
+  printf '%s\n' enter_empty_workspace 'classes_on 7' 'go_to 4' 'launch_app anki.desktop' 'launch_app kiwix.desktop' 'open_uri https://www.lemonde.fr/langue' >"$tmp/expected"
+  same "$tmp/expected" <(grep -v '^windows\|^browser' "$HOME_LOG") "desktop calls"; unchanged
 }
 
 section_prepare() {  # something to say: asked once, prepared, used on the card, put away, switched off

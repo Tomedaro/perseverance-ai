@@ -18,8 +18,6 @@ from gi.repository import Gio, GLib  # noqa: E402
 from .kits import MAX_KIT_NAME, DesktopApp  # noqa: E402
 from .start import Window  # noqa: E402
 
-APP_NAME = "Perseverance"
-
 
 def launch_uri(uri: str) -> None:
     """Open a URI with its default handler; raises RuntimeError when the desktop refuses it."""
@@ -71,8 +69,8 @@ class HyprDesktop:
     def focus(self, address: str) -> None:
         self._dispatch(f'hl.dsp.focus({{ window = "address:{address}" }})')
 
-    def handler_for(self, scheme: str) -> str | None:
-        info = Gio.AppInfo.get_default_for_uri_scheme(scheme)
+    def browser(self) -> str | None:
+        info = Gio.AppInfo.get_default_for_uri_scheme("https")
         return info.get_id() if info is not None else None
 
     def _app(self, app_id: str) -> Gio.DesktopAppInfo:
@@ -110,20 +108,11 @@ class HyprDesktop:
         self._dispatch(f'hl.dsp.window.move({{ workspace = "{int(workspace)}", follow = false, '
                        f'window = "address:{address}" }})')
 
-    def open_uri(self, uri: str, app_id: str | None) -> None:
-        if not app_id:
-            launch_uri(uri)
-            return
-        try:
-            self._app(app_id).launch_uris([uri], None)
-        except GLib.Error as error:
-            raise RuntimeError("open failed") from error
+    def open_uri(self, uri: str) -> None:
+        launch_uri(uri)
 
     def launch_app(self, app_id: str) -> None:
         try:
             self._app(app_id).launch([], None)
         except GLib.Error as error:
             raise RuntimeError("launch failed") from error
-
-    def notify(self, text: str) -> None:
-        self._run(["notify-send", f"--app-name={APP_NAME}", APP_NAME, text])

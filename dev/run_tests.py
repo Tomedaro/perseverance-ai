@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 # Slowest first, so that none of them starts last.
-FIRST = ["tests/home_smoke.py", "tests/day_smoke.py", "tests/tasknotes_reader_smoke.py", "tests/planning_smoke.py"]
+FIRST = ["tests/home_smoke.py", "tests/day_smoke.py", "tests/tasknotes_reader_smoke.py", "tests/talk_smoke.py"]
 # What a test uses without importing it: it starts a program, or runs a script of another language.
 STARTS = {
     "tests/listen_smoke.py": ["python/ai_system/listen.py"],

@@ -24,7 +24,7 @@ A home panel on the user's laptop, with a small phone part: catch a thought, pla
 |Thoughts and answers|[catch](docs/features/catch.md)|`catch.py`, `phone-catch/`|`catch`|
 |Recordings|[listen](docs/features/listen.md)|`listen.py`|`listen`|
 |Talk about the goals, milestones reached|[talk](docs/features/talk.md)|`talk.py`|`talk direction`|
-|Terminal planner, reminders|[planner](docs/features/planner.md)|`planning.py`, `planning_cli.py`, `activity.py`, `reminders.py`|none|
+|Reminders|[reminders](docs/features/reminders.md)|`reminders.py`|none|
 
 Shared, and the only place for what they do; look here before writing a helper:
 
@@ -34,8 +34,8 @@ Shared, and the only place for what they do; look here before writing a helper:
 |`notes.py`|Allowed paths, headings (`outline`), links to Obsidian|
 |`files.py`|Writing files whole, reading JSON, the two refusals: `Told` is shown to the user, `Refused` has a code|
 |`daybook.py`|What planning a day and the conversation share: private state, one counted question, rows with a revision|
-|`model.py`|`Question`: one question to ChatGPT and what the user is told without an answer|
-|`settings.py`|What belongs to the user: vault, model, the hours of his day (the panel gets them in the home view)|
+|`model.py`|`Question`: one question to ChatGPT, or to Claude where the user chose it, and what he is told without an answer|
+|`settings.py`|What belongs to the user: vault, models, the hours of his day (the panel gets them in the home view)|
 
 Tasks are read through `tasknotes_reader.py`, which runs `integrations/tasknotes/read.ts` without network or write access. The panel is `quickshell/home/`.
 

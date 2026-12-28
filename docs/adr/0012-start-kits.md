@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-14, by the user, with decision A1 (move already-open kit apps to the task workspace). [ADR 0018](0018-coach-card.md) replaces A1 for applications with several windows, and adds a way to make kits. Implemented in change 0013.
+Accepted, 2026-12-14, by the user, with decision A1 (move already-open kit apps to the task workspace). [ADR 0018](0018-coach-card.md) replaces A1 for applications with several windows, and adds a way to make kits. Implemented in change 0013. Since the terminal planner was removed on 2026-12-28, a step is an application or a page: notes, hints and pages for a named application could only be made there.
 
 ## Context
 

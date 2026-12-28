@@ -16,7 +16,7 @@ from ai_system import goals, home, kits, resume, tasks
 from ai_system.files import Told
 from same_vault import reuse_reads
 from tasknotes_reader_smoke import NOW, digest, empty_vault, use_contract
-from today_smoke import APPS, ASKED, FRENCH, PRACTICE, FakeDesktop, Launcher, note
+from today_smoke import APPS, FRENCH, FakeDesktop, Launcher, note
 
 ROOT = Path(__file__).resolve().parents[1]
 MOMENT = NOW
@@ -250,16 +250,13 @@ def test_recency_labels_at_their_boundaries():
 def test_recency_comes_only_from_recorded_completions():
     with tempfile.TemporaryDirectory() as temp:
         vault = vault_in(temp)
-        note(vault, "French/Care conversations.md", PRACTICE)
         t(vault, "spoke", status="done", projects=("french",), completed="2026-11-27")
         t(vault, "older", status="done", projects=("French",), completed="2026-11-20")
         t(vault, "later-claim", status="done", projects=("French",), completed="2026-12-30")  # future: ignored
         t(vault, "drill", scheduled="2026-11-01", projects=("Thesis",),
           extra="recurrence: 'FREQ=DAILY'\ncomplete_instances: ['2026-11-25']\n")
         t(vault, "now", scheduled="2026-11-28T12:00:00Z", projects=("Job search",), estimate=30)
-        kit, _ = kits.resolve_kit({"project": "Job search", "steps": FRENCH}, user_texts=[ASKED], vault=vault,
-                                   apps=APPS)
-        kits.save_kit(Path(temp) / "kits", kit, now=NOW)
+        kits.save_kit(Path(temp) / "kits", kits.Kit(("Job search",), FRENCH.steps), now=NOW)
         h = read(vault, temp, goals="## French\n## Thesis\n## Job search\n")
         home.start(h, "task:Tasks/now.md", desktop=FakeDesktop(), state_dir=Path(temp) / "home",
                    now=MOMENT, emit=lambda _: None, sleep=lambda _: None)  # Start is not evidence of work
@@ -347,25 +344,23 @@ def test_an_entry_that_cannot_be_shown_is_named():
 def test_start_runs_the_kit_once_then_settles_and_retry_runs_only_named_steps():
     with tempfile.TemporaryDirectory() as temp:
         vault, state = vault_in(temp), Path(temp) / "home"
-        note(vault, "French/Care conversations.md", PRACTICE)
         t(vault, "speak", scheduled="2026-11-28T12:00:00Z", estimate=30, projects=("French",))
-        kit, _ = kits.resolve_kit({"project": "French", "steps": FRENCH}, user_texts=[ASKED], vault=vault, apps=APPS)
-        kits.save_kit(Path(temp) / "kits", kit, now=NOW)
+        kits.save_kit(Path(temp) / "kits", FRENCH, now=NOW)
         h = read(vault, temp)
         assert h.view["now"][0]["action"] == "start" and h.view["today"]["rows"][0]["action"] == "start"
-        assert h.view["now"][0]["opens"] == "Care conversations › Offering help · Anki · ChatGPT · LearnHarness"
+        assert h.view["now"][0]["opens"] == "Anki · chatgpt.com · LearnHarness"
         before, lines, sleeps = digest(vault), [], []
         desktop = FakeDesktop(fail={"learnharness.desktop"})
         home.start(h, "task:Tasks/speak.md", desktop=desktop, state_dir=state, emit=lines.append,
                    sleep=sleeps.append, now=MOMENT)
-        assert lines == [{"ok": True, "failed": [{"index": 3, "label": "LearnHarness"}],
+        assert lines == [{"ok": True, "failed": [{"index": 2, "label": "LearnHarness"}],
                           "workspace_failed": False}], lines
         assert len(sleeps) == home.SETTLE_PASSES
         home.start(h, "task:Tasks/speak.md", desktop=desktop, state_dir=state, emit=lines.append,
                    sleep=sleeps.append, now=MOMENT + timedelta(seconds=5))
         assert lines[-1] == {"ok": True, "failed": [], "workspace_failed": False}
         retried = FakeDesktop()
-        home.retry(h, "task:Tasks/speak.md", [3], desktop=retried, emit=lines.append, sleep=lambda _: None)
+        home.retry(h, "task:Tasks/speak.md", [2], desktop=retried, emit=lines.append, sleep=lambda _: None)
         assert lines[-1]["failed"] == [] and ("launch", "learnharness.desktop") in retried.calls
         assert ("move", "0xnewlear0", "7") in retried.calls, retried.calls  # its window comes to the workspace the user is on
         assert not any(c[0] == "enter" for c in retried.calls)

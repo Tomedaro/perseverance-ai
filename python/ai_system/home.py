@@ -16,8 +16,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Mapping
 from zoneinfo import ZoneInfo
 
-from . import goals, kits, prepare, resume, settings, tasks, today
-from .files import Told
+from . import goals, kits, model, prepare, resume, settings, tasks, today
+from .files import Told, read_json, write_state
 from .notes import Target, note_headings, resolve_note, target_uri
 from .reminders import marked_days
 from .start import Desktop, Session
@@ -198,6 +198,7 @@ def read_home(vault: Path, now: datetime, *, kit_dir: Path, state_dir: Path) -> 
     ask = goals.attention(state_dir, found, {row["name"]: row["days"] for row in rows}, now.date()) if home.view["state"] != "incomplete" else None
     for row in rows:
         row["ask"] = {"why": ask[1], "milestone": ask[2]} if ask and ask[0] == row["name"] else None
+    home.view["talk_with"] = talk_with(state_dir)
     home.view["closed"] = resume.closing_day(now).isoformat() in marked_days(state_dir.parent, "closed")
     return home
 
@@ -224,7 +225,7 @@ def _run_steps(session: Session, steps: tuple[kits.Step, ...], entered: bool, em
 
 def start(home: Home, row_id: str, *, desktop: Desktop, state_dir: Path, now: datetime,
           emit: Callable[[dict], None], sleep: Callable[[float], None] = time.sleep) -> None:
-    session = Session(home.vault, _kit(home, row_id), desktop)
+    session = Session(_kit(home, row_id), desktop)
     on = resume.load(state_dir, now)["on"]
     if on and on["id"] == row_id and 0 <= now.timestamp() - on["at"] < START_GUARD_SECONDS:
         emit({"ok": True, "failed": [], "workspace_failed": False})
@@ -238,7 +239,7 @@ def start(home: Home, row_id: str, *, desktop: Desktop, state_dir: Path, now: da
 def retry(home: Home, row_id: str, indexes: list[int], *, desktop: Desktop,
           emit: Callable[[dict], None], sleep: Callable[[float], None] = time.sleep) -> None:
     """The steps that failed, on the workspace the user is on."""
-    session = Session(home.vault, _kit(home, row_id), desktop)
+    session = Session(_kit(home, row_id), desktop)
     if not indexes or any(not 0 <= i < len(session.kit.steps) for i in indexes):
         raise Told("Nothing to retry.")
     session.workspace = desktop.active_workspace()
@@ -298,7 +299,7 @@ def remember(home: Home, row_id: str, keep: list[Any], for_all: bool, *, workspa
         raise Told(STALE)
     kit = kits.Kit(projects, tuple(steps.values()), "" if for_all else task["path"], workspace)
     kits.save_kit(kit_dir, kit, now=now, forget_note=task["path"])
-    return [step.label for step in kit.steps if step.kind != "hint"]
+    return [step.label for step in kit.steps]
 
 
 def open_row(home: Home, row_id: str, launch: Callable[[str], None]) -> None:
@@ -310,7 +311,7 @@ def open_row(home: Home, row_id: str, launch: Callable[[str], None]) -> None:
 def open_goals(vault: Path, name: str | None, launch: Callable[[str], None]) -> None:
     note = resolve_note(vault, goals.GOALS_NOTE)
     if note is None:
-        raise Told("There is no goals note yet; Plan can write one.")
+        raise Told("There is no goals note yet. The first goal you accept here writes one.")
     if name and name not in note_headings(note):
         raise Told(f"Goals.md has no heading “{name}”.")
     launch(target_uri(vault, Target(goals.GOALS_NOTE, name or None)))
@@ -329,6 +330,12 @@ def goal_answered(vault: Path, name: str, state_dir: Path, now: datetime) -> Non
     if goal is None:
         raise Told(STALE)
     goals.answered(state_dir, goal, now.date())
+
+
+def talk_with(state_dir: Path) -> str:
+    """Who answers in the conversation about goals. Only the user changes it, never a failure."""
+    chosen = read_json(state_dir / "talk-with.json").get("who")
+    return chosen if chosen in model.NAMES else model.CHATGPT
 
 
 def undo_let_go(row_id: str, state_dir: Path) -> None:
@@ -368,6 +375,7 @@ def _parser() -> argparse.ArgumentParser:
     allow.add_argument("answer", choices=("yes", "no"))
     sub.add_parser("open-goals").add_argument("name", nargs="?")
     sub.add_parser("goal-answered").add_argument("goal")
+    sub.add_parser("talk-with").add_argument("who", choices=tuple(model.NAMES))
     return parser
 
 
@@ -412,6 +420,9 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
         times = prepare.put_away(state_dir, row)
         _done(times)
         return {"ok": True, "times": times}
+    if command == "talk-with":
+        write_state(state_dir / "talk-with.json", {"who": args.who})
+        return {"ok": True, "problem": model.missing_login(args.who)}
     if command == "finish":
         on = home().view["resume"]["on"]
         _done(on and resume.finish(state_dir, now, repeats=on["repeats"]))

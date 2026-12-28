@@ -1,4 +1,4 @@
-"""One question to ChatGPT (or, in the planner, Claude) through the user's own login, in a sandbox without his files."""
+"""One question to ChatGPT or Claude through the user's own login, in a sandbox without his files."""
 from __future__ import annotations
 
 import json
@@ -7,22 +7,14 @@ import re
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 from . import settings
 from .files import Refused, one_line
 
 DAILY_CALLS = 40  # for each engine
-
-class Model(Protocol):
-    provider: str
-    model: str | None
-
-    def propose(self, prompt: str) -> dict[str, Any]: ...
-
-    def with_model(self, slug: str | None) -> Model: ...
 
 
 def _sandbox(bwrap: str, tool: str, *, state: Path, state_target: str, work: Path,
@@ -50,12 +42,12 @@ def _run(argv: list[str], prompt: str, timeout: int) -> tuple[int, str]:
     return done.returncode, (done.stdout + done.stderr).decode("utf-8", "replace")
 
 
-def _find(name: str, override: str) -> str:
-    found = os.environ.get(override) or shutil.which(name)
+def _find(name: str) -> dict[str, str]:
+    found = shutil.which(name)
     bwrap = shutil.which("bwrap")
     if not found or not bwrap:
         raise Refused("model_tool_missing", f"{name} and bwrap must be on PATH")
-    return str(Path(found).resolve())
+    return {name: str(Path(found).resolve()), "bwrap": str(Path(bwrap).resolve())}
 
 
 # With its own instructions, Codex is a plain question-and-answer call: no date, folder, permissions, skills or
@@ -78,56 +70,38 @@ class CodexModel:
 
     codex: str
     bwrap: str
-    codex_home: Path = Path.home() / ".codex"
-    model: str | None = None
-    reasoning_effort: str = "medium"
+    model: str
+    schema: dict[str, Any]
+    instructions: str  # replaces Codex's own instructions and everything it adds
     timeout_seconds: int = 300
-    provider: str = "codex"
-    schema: dict[str, Any] = field(default_factory=dict)
-    instructions: str | None = None  # replaces Codex's own instructions and everything it adds
+    codex_home: Path = Path.home() / ".codex"
 
     @classmethod
     def from_path(cls, **kw: Any) -> CodexModel:
-        return cls(codex=_find("codex", "PERSEVERANCE_CODEX"),
-                   bwrap=str(Path(shutil.which("bwrap")).resolve()), **kw)
-
-    def with_model(self, slug: str | None) -> CodexModel:
-        return replace(self, model=slug)
+        return cls(**_find("codex"), **kw)
 
     def argv(self, work: Path) -> list[str]:
         command = [self.codex, "exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check",
-                   "-s", "read-only", "-c", f'model_reasoning_effort="{self.reasoning_effort}"',
-                   "--output-schema", "/work/schema.json", "-o", "/work/out.json"]
-        if self.model:
-            command += ["-m", self.model]
-        if self.instructions is not None:
-            command += _BARE_CODEX
+                   "-s", "read-only", "-c", 'model_reasoning_effort="medium"', "-m", self.model,
+                   "--output-schema", "/work/schema.json", "-o", "/work/out.json", *_BARE_CODEX]
         return [*_sandbox(self.bwrap, self.codex, state=self.codex_home, state_target="/home/user/.codex",
                           work=work, env={"CODEX_HOME": "/home/user/.codex"}), *command, "-"]
 
     def propose(self, prompt: str) -> dict[str, Any]:
         if not self.codex_home.is_dir():
-            raise Refused("model_not_logged_in", "no Codex home; run `codex login`")
-        with tempfile.TemporaryDirectory(prefix="perseverance-plan-") as tmp:
+            raise Refused("model_not_logged_in")
+        with tempfile.TemporaryDirectory(prefix="perseverance-") as tmp:
             work = Path(tmp)
             (work / "schema.json").write_text(json.dumps(self.schema), encoding="utf-8")
-            if self.instructions is not None:
-                (work / "instructions.md").write_text(self.instructions, encoding="utf-8")
+            (work / "instructions.md").write_text(self.instructions, encoding="utf-8")
             code, log = _run(self.argv(work), prompt, self.timeout_seconds)
             out = work / "out.json"
             if code != 0 or not out.is_file():
-                raise Refused(*_classify_failure(log, login_hint="run `codex login`"))
+                raise Refused(*_classify_failure(log))
             try:
                 return json.loads(out.read_text(encoding="utf-8"))
             except (ValueError, UnicodeDecodeError) as error:
                 raise Refused("model_invalid_output") from error
-
-
-CLAUDE_LOGIN_HINT = "run `nix run ~/perseverance-ai -- --login-claude`"
-
-
-def claude_config_dir() -> Path:
-    return Path(os.environ.get("PERSEVERANCE_CLAUDE_CONFIG") or Path.home() / ".claude")
 
 
 @dataclass(frozen=True)
@@ -136,57 +110,52 @@ class ClaudeModel:
 
     claude: str
     bwrap: str
-    config_dir: Path = field(default_factory=claude_config_dir)
-    model: str | None = "sonnet"
+    model: str
+    schema: dict[str, Any]
+    instructions: str  # replaces Claude Code's own
     timeout_seconds: int = 300
-    provider: str = "claude"
-    schema: dict[str, Any] = field(default_factory=dict)
+    claude_home: Path = Path.home() / ".claude"
 
     @classmethod
     def from_path(cls, **kw: Any) -> ClaudeModel:
-        return cls(claude=_find("claude", "PERSEVERANCE_CLAUDE"),
-                   bwrap=str(Path(shutil.which("bwrap")).resolve()), **kw)
-
-    def with_model(self, slug: str | None) -> ClaudeModel:
-        return replace(self, model=slug or "sonnet")
+        return cls(**_find("claude"), **kw)
 
     def argv(self, work: Path) -> list[str]:
         command = [self.claude, "-p", "--output-format", "json", "--json-schema", json.dumps(self.schema),
                    "--tools", "", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config",
-                   "--system-prompt", "You are the planning partner described in the user message. "
-                   "Answer only through the structured output.", "--model", self.model or "sonnet"]
-        return [*_sandbox(self.bwrap, self.claude, state=self.config_dir, state_target="/home/user/.claude",
+                   "--system-prompt", self.instructions, "--model", self.model]
+        return [*_sandbox(self.bwrap, self.claude, state=self.claude_home, state_target="/home/user/.claude",
                           work=work, env={"CLAUDE_CONFIG_DIR": "/home/user/.claude",
                                           "DISABLE_AUTOUPDATER": "1"}), *command]
 
     def propose(self, prompt: str) -> dict[str, Any]:
-        if not (self.config_dir / ".credentials.json").is_file():
-            raise Refused("model_not_logged_in", CLAUDE_LOGIN_HINT)
-        with tempfile.TemporaryDirectory(prefix="perseverance-plan-") as tmp:
+        if not (self.claude_home / ".credentials.json").is_file():
+            raise Refused("model_not_logged_in")
+        with tempfile.TemporaryDirectory(prefix="perseverance-") as tmp:
             code, log = _run(self.argv(Path(tmp)), prompt, self.timeout_seconds)
         try:
             result = json.loads(log[log.index("{"):log.rindex("}") + 1])
         except ValueError:
-            raise Refused(*_classify_failure(log, login_hint=CLAUDE_LOGIN_HINT)) from None
+            raise Refused(*_classify_failure(log)) from None
         if not isinstance(result, dict):
             raise Refused("model_invalid_output")
         if result.get("is_error") or code != 0:
-            raise Refused(*_classify_failure(str(result.get("result", "")),
-                                                         login_hint=CLAUDE_LOGIN_HINT))
+            raise Refused(*_classify_failure(str(result.get("result", ""))))
         output = result.get("structured_output")
         if not isinstance(output, dict):
             raise Refused("model_invalid_output")
         return output
 
 
-def _classify_failure(log: str, *, login_hint: str) -> tuple[str, str]:
+def _classify_failure(log: str) -> tuple[str, str]:
+    """Its code and, at a usage limit, when it ends."""
     if re.search(r"usage limit|rate limit|quota|hit your limit|limit reached", log, re.I):
         retry = re.search(r"((?:try again at|resets) [^.\n·|]+)", log, re.I)
         return "model_usage_limit", retry.group(1).strip() if retry else ""
     if re.search(r"model.{0,40}(not found|not supported|does not exist|unknown|not available)", log, re.I):
         return "model_unavailable", ""
     if re.search(r"not logged in|login|401|unauthori[sz]ed", log, re.I):
-        return "model_not_logged_in", login_hint
+        return "model_not_logged_in", ""
     if re.search(r"network|connect|dns|timed? ?out", log, re.I):
         return "model_network_error", ""
     return "model_failed", ""
@@ -198,33 +167,49 @@ COUNCIL = """\
 You are the Council: a small circle of scientists and engineers who want one person to become capable and to live \
 well. You speak with one voice: warm, exact and direct. You never flatter.
 """
-PROBLEMS = {
-    "model_usage_limit": "ChatGPT’s usage limit is reached.",
-    "model_not_logged_in": "ChatGPT is logged out. Run “codex login” in a terminal.",
-    "model_network_error": "No connection to ChatGPT.",
-    "model_unavailable": "The chosen ChatGPT model isn’t available any more. Choose another in ~/NixOS.",
+CHATGPT, CLAUDE = "chatgpt", "claude"  # which of them answers; ChatGPT, unless the user chose
+NAMES = {CHATGPT: "ChatGPT", CLAUDE: "Claude"}
+_TOOLS: dict[str, Any] = {CHATGPT: CodexModel, CLAUDE: ClaudeModel}
+_LOGIN = {CHATGPT: "codex login", CLAUDE: "nix run ~/perseverance-ai"}
+_PROBLEMS = {
+    "model_usage_limit": "{name}’s usage limit is reached.",
+    "model_not_logged_in": "{name} is logged out. Run “{login}” in a terminal.",
+    "model_network_error": "No connection to {name}.",
+    "model_unavailable": "The chosen {name} model isn’t available any more. Choose another in ~/NixOS.",
     "model_tool_missing": "The answering tool is missing. Reinstall Perseverance.",
 }
 
 
+def problem(code: str, who: str = CHATGPT) -> str | None:
+    """What the user is told, for the failures he can do something about."""
+    return _PROBLEMS[code].format(name=NAMES[who], login=_LOGIN[who]) if code in _PROBLEMS else None
+
+
+def missing_login(who: str) -> str:
+    """Known before anything is asked for Claude only: ChatGPT's login may also be kept in a keyring."""
+    ready = who != CLAUDE or (ClaudeModel.claude_home / ".credentials.json").is_file()
+    return "" if ready else problem("model_not_logged_in", who)
+
+
 @dataclass(frozen=True)
 class Question:
-    """What one feature asks ChatGPT, and what the user is told when no answer comes."""
+    """What one feature asks, and what the user is told when no answer comes."""
     instructions: str
     schema: dict[str, Any]
     seconds: int
     nothing: str  # it answered nothing useful, for no known reason
     instead: str = ""  # what he can do without an answer
 
-    def model(self) -> CodexModel:
-        return CodexModel.from_path(model=settings.MODEL, schema=self.schema, instructions=self.instructions,
-                                    timeout_seconds=self.seconds)
+    def model(self, who: str = CHATGPT) -> CodexModel | ClaudeModel:
+        return _TOOLS[who].from_path(model=settings.MODELS[who], schema=self.schema, instructions=self.instructions,
+                                     timeout_seconds=self.seconds)
 
-    def told(self, code: str, detail: str = "") -> str:
-        if code == "model_usage_limit" and detail:  # when it ends, as ChatGPT says it
-            when = one_line(detail, 60)
-            return f"{PROBLEMS[code]} {when[:1].upper()}{when[1:]}. {self.instead}"
-        return f"{PROBLEMS[code]} {self.instead}" if code in PROBLEMS else self.nothing
+    def told(self, code: str, detail: str = "", who: str = CHATGPT) -> str:
+        found = problem(code, who)
+        if found is None:
+            return self.nothing
+        when = one_line(detail, 60) if code == "model_usage_limit" else ""  # when it ends, as the model's own tool says it
+        return f"{found} {when[:1].upper()}{when[1:]}. {self.instead}" if when else f"{found} {self.instead}"
 
     def limit(self, calls: int) -> str:
         return f"{calls} questions today is the limit. {self.instead}"

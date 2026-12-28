@@ -2,10 +2,10 @@
 
 ## START
 
-- Goes to a fresh workspace, or the one chosen for the project or task, and opens what is remembered there: applications, pages and notes, up to five.
+- Goes to a fresh workspace, or the one chosen for the project or task, and opens what is remembered there: applications and pages, up to five.
 - **It learns by asking once,** after a stop, which of the applications open on that workspace to open next time. The line under a task, or OPENS…, changes it. Only the window class, workspace and address are read, never a title. [ADR 0012](../adr/0012-start-kits.md), [ADR 0018](../adr/0018-coach-card.md)
 - An application with one window is moved to the task; with several, a new window is opened there. If none appears in about five seconds, the latest one is moved after all. A page goes to the browser's latest window, so the task's own window has to exist first.
-- No shell commands and no arguments: only installed applications, https pages and vault notes.
+- No shell commands and no arguments: only installed applications and https pages.
 
 ## Coming back
 
