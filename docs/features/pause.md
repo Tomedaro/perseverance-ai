@@ -24,4 +24,4 @@ It has failed if he says it did not help, or if it nearly always runs out unansw
 
 On his Hyprland the panel was seen to recognise YouTube in Zen (2026-12-28); the sunset itself not yet. The panel check uses a stand-in window with a browser's class and title.
 
-On the phone nothing has been seen yet: neither Tasker noticing the app, nor the screen above it, nor the lock.
+On his phone **PAI Pause Try** was seen to work (2026-12-28). Not seen yet: Tasker noticing the YouTube app while something is planned, and counts coming back.

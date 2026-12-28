@@ -9,7 +9,7 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 |Where|State|
 |---|---|
 |[YouTube on the laptop](features/pause.md)|built, on trial until 18 January|
-|[The YouTube app on the phone](features/pause.md#on-the-phone)|built, not yet seen on his phone|
+|[The YouTube app on the phone](features/pause.md#on-the-phone)|built; its rehearsal works on his phone, a real plan has not been tried|
 |Comics sites in Fennec on the phone|allowed; once the app works, with the same screen, through a small add-on|
 
 ## Next, in this order
