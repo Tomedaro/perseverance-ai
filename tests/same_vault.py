@@ -13,16 +13,13 @@ from tasknotes_reader_smoke import digest
 
 
 def reuse_reads():
-    real, known = tasknotes_reader._run_bounded, {}
+    real, known = tasknotes_reader._collect, {}
 
-    def run(argv, policy):
+    def collect(argv, seconds):
         root = argv[argv.index("/tmp/collection") - 1]
-        key = (digest(Path(root)), policy, *(a for a in argv if a != root))
+        key = (digest(Path(root)), *(a for a in argv if a != root))
         if key not in known:
-            answer = real(argv, policy)
-            if answer[1] is not None:  # a failure may be the machine's
-                return answer
-            known[key] = answer
+            known[key] = real(argv, seconds)
         return known[key]
 
-    return mock.patch.object(tasknotes_reader, "_run_bounded", run)
+    return mock.patch.object(tasknotes_reader, "_collect", collect)

@@ -1,0 +1,52 @@
+"""What belongs to the user and not to the code: folders, the model, the hours of his day.
+
+`~/NixOS` writes them to a JSON file and names it in PERSEVERANCE_SETTINGS; without it these defaults count.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from .files import read_json
+
+DEFAULTS = {
+    "vault": "~/Sync/Perseverance.Gu",
+    "model": "gpt-6.1-terra",
+    # The landscape and the Plan view go from `first` to `last`; the evening close is offered from `evening`, and an
+    # evening ends at `night`. From `late` on, PLAN means tomorrow.
+    "first": "07:00", "last": "22:45", "evening": "18:00", "late": "21:00", "night": "04:00",
+    # What "in the morning" means, in a thought and on the plan cards.
+    "parts": {"morning": "09:00", "afternoon": "14:00", "evening": "19:00"},
+}
+_chosen = {**DEFAULTS, **read_json(Path(os.environ.get("PERSEVERANCE_SETTINGS") or "/nonexistent"))}
+
+
+def minutes(clock: str) -> int:
+    hour, minute = clock.split(":")
+    return int(hour) * 60 + int(minute)
+
+
+VAULT = Path(_chosen["vault"]).expanduser()
+MODEL = _chosen["model"]
+FIRST, LAST, EVENING, NIGHT = (minutes(_chosen[key]) for key in ("first", "last", "evening", "night"))
+PARTS = _chosen["parts"]
+STEP = 15  # minutes by which things are moved in a day
+UNKNOWN_LENGTH = 30  # what something without a length takes up when looking for free time
+# For the panel, in minutes since midnight, so that it never has hours of its own.
+HOURS = {"first": FIRST, "last": LAST, "evening": EVENING, "late": minutes(_chosen["late"]), "night": NIGHT, "step": STEP,
+         "unknown": UNKNOWN_LENGTH, "parts": PARTS}
+
+
+def state_dir(part: str = "") -> Path:
+    """Private to this computer. `part`: the folder of one engine."""
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "perseverance-ai" / part
+
+
+def local_zone_name() -> str:
+    tz = os.environ.get("TZ")
+    if tz and not tz.startswith(":"):
+        return tz
+    target = os.path.realpath("/etc/localtime")
+    if "zoneinfo/" in target:
+        return target.split("zoneinfo/", 1)[1]
+    return "UTC"

@@ -7,17 +7,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from .planning import PlanningUnavailable
+from .files import Refused, one_line
+from .model import COUNCIL, Question
 
 MAX_TITLE = 300
 MAX_WORDS = 500
 MAX_STEP = 160
 MAX_BEFORE = 5
 
-INSTRUCTIONS = """\
-You are the Council: a small circle of scientists and engineers who want one person to become capable and to live \
-well. You speak with one voice: warm, exact and direct. You never flatter.
-
+INSTRUCTIONS = COUNCIL + """
 They started a task and are stuck. Give the one next step that gets them moving:
 - step: one concrete thing they can do right now, in under two minutes, with what they already have. One or two short \
 sentences, at most 120 characters.
@@ -33,29 +31,20 @@ text only. Do not use tools.
 """
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["step"], "properties": {"step": {"type": "string"}}}
 
-PROBLEMS = {
-    "model_usage_limit": "ChatGPT’s usage limit is reached. Try the first two minutes anyway, or stop here.",
-    "model_not_logged_in": "ChatGPT is logged out. Run “codex login” in a terminal.",
-    "model_network_error": "No connection to ChatGPT. Try the first two minutes anyway, or stop here.",
-}
-NO_ANSWER = "No answer came back. You can ask again."
-LIMIT = "{} questions today is the limit. Try the first two minutes anyway, or stop here."
-
-
-def _line(value: Any, limit: int) -> str:
-    return " ".join(value.split())[:limit] if isinstance(value, str) else ""
+QUESTION = Question(INSTRUCTIONS, SCHEMA, seconds=60, nothing="No answer came back. You can ask again.",
+                    instead="Try the first two minutes anyway, or stop here.")
 
 
 def build_prompt(asked: dict[str, Any]) -> str:
-    before = [_line(step, MAX_STEP) for step in asked.get("before", [])][-MAX_BEFORE:]
-    lines = [f"The task: {_line(asked['title'], MAX_TITLE)}", f"They say: {_line(asked['words'], MAX_WORDS)}"]
+    before = [one_line(step, MAX_STEP) for step in asked.get("before", [])][-MAX_BEFORE:]
+    lines = [f"The task: {one_line(asked['title'], MAX_TITLE)}", f"They say: {one_line(asked['words'], MAX_WORDS)}"]
     if before:
         lines += ["", "## Steps already offered", *(f"- {step}" for step in before)]
     return "\n".join(lines)
 
 
 def check(raw: Any) -> str:
-    step = _line(raw.get("step"), MAX_STEP + 1) if isinstance(raw, dict) else ""
+    step = one_line(raw.get("step"), MAX_STEP + 1) if isinstance(raw, dict) else ""
     if not step or len(step) > MAX_STEP:
-        raise PlanningUnavailable("model_invalid_output")
+        raise Refused("model_invalid_output")
     return step

@@ -5,6 +5,7 @@ What the panel shows on Super+I. Reading only, except LET GO, which is remembere
 - **Now** holds what is planned with a time around now, else the next thing today. With two tasks at once it asks.
 - **Loose ends** are unfinished tasks from earlier days and tasks without a day. LET GO hides one until its note changes.
 - **Skipped in TaskNotes** means gone from today, for one occurrence or the whole task.
+- **A calendar entry that makes no sense** (an end before its start, for example) is left out and its note is named; the rest of the day stays. A task note that cannot be read stops the view instead, because it could be the one planned for now; the note is named too.
 - Up to 5000 task notes are read, finished ones included. Above that the panel says so instead of showing half a plan.
 
 ## Goals

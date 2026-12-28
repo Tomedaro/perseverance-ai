@@ -5,12 +5,13 @@
 # Pictures and logs land in OUTPUT_DIR. Nothing sleeps for a guess: `settled` waits until the panel has nothing under
 # way, and `click` finds a button by its label. Fixed waits are only for what the panel cannot know about.
 set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
 sections=(states walk listen catch plan close goals resume coach prepare)
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
-  exec nix shell nixpkgs#sway nixpkgs#grim nixpkgs#quickshell nixpkgs#wtype nixpkgs#wlrctl nixpkgs#bubblewrap -c bash "$0" "$@"
+  # From this repository's pinned nixpkgs, so that the panel runs in the Quickshell and Qt it is installed with.
+  exec nix shell --inputs-from "$root" nixpkgs#sway nixpkgs#grim nixpkgs#quickshell nixpkgs#wtype nixpkgs#bubblewrap -c bash "$0" "$@"
 fi
-root=$(cd "$(dirname "$0")/.." && pwd)
 out=$(mkdir -p "${1:?usage: panel-check.sh OUTPUT_DIR [SECTION…]}" && cd "$1" && pwd)
 
 if [[ -z ${PANEL_SECTION:-} ]]; then  # --- the whole check: build once, then one process for each section

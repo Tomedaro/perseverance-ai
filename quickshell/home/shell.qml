@@ -15,6 +15,8 @@ ShellRoot {
     readonly property string dayer: Quickshell.env("PERSEVERANCE_DAY_CMD") || ""
     readonly property bool noGoals: !!viewData && viewData.goals.note && viewData.goals.rows.length === 0 && !viewData.warnings.includes("goals_note_too_large")
     property var viewData: null
+    // The hours of the user's day, in minutes, as the engine has them; these count only until home is read.
+    readonly property var hours: viewData ? viewData.hours : ({first:420, last:1365, evening:1080, late:1260, night:240, step:15, unknown:30, parts:{morning:"", afternoon:"", evening:""}})
     property bool shown: false
     property bool reading: false
     property bool crashed: false
@@ -47,7 +49,7 @@ ShellRoot {
     property string planDay: ""
     property string planTime: ""
     property int planWeek: 0          // the first day shown, counted from today
-    readonly property var planTimes: [["MORNING", "09:00"], ["AFTERNOON", "14:00"], ["EVENING", "19:00"], ["NO TIME", ""]]
+    readonly property var planTimes: [["MORNING", hours.parts.morning], ["AFTERNOON", hours.parts.afternoon], ["EVENING", hours.parts.evening], ["NO TIME", ""]]
     // Plan the day (change 0020). Nothing is written before KEEP THIS DAY.
     property bool planning: false     // the Plan view is shown instead of home
     property var day: null            // the day as the engine read it; null = not read yet
@@ -114,12 +116,12 @@ ShellRoot {
     property int minute: 0            // makes the clock move while the panel stays open
     Timer { interval: 60000; repeat: true; running: root.shown; onTriggered: root.minute++ }
     function clockAfter(start, since) { minute; return Math.min(1439, start + Math.floor((Date.now() - since) / 60000)) }
-    readonly property int homeNow: viewData ? clockAfter(minutesOf(viewData.clock), viewReadAt) : 420
+    readonly property int homeNow: viewData ? clockAfter(minutesOf(viewData.clock), viewReadAt) : hours.first
     readonly property int closeNow: evening ? (evening.after_midnight ? 1440 : clockAfter(evening.now, eveningReadAt)) : homeNow
     readonly property var closeLoose: evening ? evening.loose.filter(r => !closeItems.some(i => i.id === r.id)) : []
-    readonly property bool isEvening: dayer !== "" && !!viewData && viewData.state !== "incomplete" && !viewData.closed && (homeNow >= 1080 || homeNow < 240)
+    readonly property bool isEvening: dayer !== "" && !!viewData && viewData.state !== "incomplete" && !viewData.closed && (homeNow >= hours.evening || homeNow < hours.night)
     readonly property var page: planning ? planBody : closing ? closeBody : body
-    readonly property int planNow: day ? clockAfter(day.now, dayReadAt) : 420
+    readonly property int planNow: day ? clockAfter(day.now, dayReadAt) : hours.first
     readonly property int planTotal: planItems.reduce((n, i) => n + (i.dur || 0), 0)
     readonly property bool planOver: planHave > 0 && planTotal > planHave
     readonly property var planLoose: !day ? [] : day.caught.concat(planRemoved, day.loose).filter(r => !planItems.some(i => i.id === r.id))
@@ -224,8 +226,8 @@ ShellRoot {
         else hidePanel();
     }
     function askPlanner() { Quickshell.execDetached([planner]); hidePanel() }
-    function lateNow() { return (viewData ? homeNow : new Date().getHours() * 60) >= 1260 }
-    function plan() { if (dayer === "") askPlanner(); else openPlan(lateNow()) }  // from 21:00, tomorrow
+    function lateNow() { return (viewData ? homeNow : new Date().getHours() * 60) >= hours.late }
+    function plan() { if (dayer === "") askPlanner(); else openPlan(lateNow()) }  // late in the evening, tomorrow
     // Resume (change 0023): the engine owns the places; the panel shows them and passes on what was pressed.
     function lineUnder(row) { return (onTask && onTask.id === row.id) || (placeTask && placeTask.id === row.id) ? "" : row.line }
     function carryOn() { if (onTask && onTask.back) action("back", null); else action("start", onTask || placeTask) }
@@ -492,13 +494,13 @@ ShellRoot {
     }
     function planIndex() { return planItems.findIndex(i => i.id === planPicked) }
     function changePicked(patch) { let i = planIndex(); if (i >= 0 && !planItems[i].fixed) setPlan(planItems.map((x, k) => k === i ? Object.assign({}, x, patch) : x)) }
-    function firstStart() { return day && day.tomorrow ? 420 : Math.max(420, Math.ceil(planNow / 15) * 15) }
-    function movePicked(minutes) { changePicked({at:clockOf(Math.max(firstStart(), Math.min(1365, minutes)))}) }
+    function firstStart() { return day && day.tomorrow ? hours.first : Math.max(hours.first, Math.ceil(planNow / hours.step) * hours.step) }
+    function movePicked(minutes) { changePicked({at:clockOf(Math.max(firstStart(), Math.min(hours.last, minutes)))}) }
     function shiftPicked(by) { let i = planIndex(); if (i >= 0) movePicked(planItems[i].at ? minutesOf(planItems[i].at) + by : freeTime(planItems[i].dur)) }
     function freeTime(dur) {
-        for (let t = Math.max(firstStart(), 540); t < 1350; t += 15)
-            if (!planItems.some(i => i.at && t < minutesOf(i.at) + (i.dur || 30) && t + (dur || 30) > minutesOf(i.at))) return t;
-        return Math.min(1365, firstStart());
+        for (let t = Math.max(firstStart(), minutesOf(hours.parts.morning)); t < hours.last; t += hours.step)
+            if (!planItems.some(i => i.at && t < minutesOf(i.at) + (i.dur || hours.unknown) && t + (dur || hours.unknown) > minutesOf(i.at))) return t;
+        return Math.min(hours.last, firstStart());
     }
     function dropItem(item) {
         if (item.fixed) return;
@@ -626,7 +628,7 @@ ShellRoot {
         let i = planIndex(), typed = event.text;
         if (event.key === Qt.Key_Escape) planning = false;
         else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) { if (planItems.length) planPicked = planItems[Math.max(0, Math.min(planItems.length - 1, i + (event.key === Qt.Key_Down ? 1 : -1)))].id }
-        else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) shiftPicked(event.key === Qt.Key_Right ? 15 : -15);
+        else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) shiftPicked(event.key === Qt.Key_Right ? hours.step : -hours.step);
         else if (typed === "x") { if (i >= 0) dropItem(planItems[i]) }
         else if (typed === "+") planAdding = !planAdding;
         else if (typed === "w") wordsField.forceActiveFocus();
@@ -1082,7 +1084,8 @@ ShellRoot {
                             Key { label: "TOMORROW"; picked: !!root.day && root.day.tomorrow; onPressed: root.openPlan(true) }
                         }
                         Landscape {
-                            Layout.fillWidth: true; mono: Theme.mono; crt: Theme.crt; editable: true
+                            hours: root.hours
+                            Layout.fillWidth: true; editable: true
                             now: root.planNow; ahead: !root.day || root.day.tomorrow
                             readonly property var shownItems: root.planItems.map((i, k) => ({item:i, n:k + 1})).filter(e => e.item.at !== "")
                             flags: shownItems.map(e => ({at:root.minutesOf(e.item.at), dur:e.item.dur, n:e.n, mine:e.item.mine, picked:e.item.id === root.planPicked, past:!ahead && root.minutesOf(e.item.at) + (e.item.dur || 15) < root.planNow}))
@@ -1125,8 +1128,8 @@ ShellRoot {
                                         Text { visible: text !== ""; Layout.leftMargin: 86; Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: planRow.modelData.why; font.family: Theme.mono; font.pixelSize: 12; color: Theme.p.read }
                                         RowLayout {
                                             visible: planRow.picked && !planRow.modelData.fixed; Layout.leftMargin: 86; spacing: 5
-                                            Key { label: "◂ EARLIER"; onPressed: root.shiftPicked(-15) }
-                                            Key { label: "LATER ▸"; onPressed: root.shiftPicked(15) }
+                                            Key { label: "◂ EARLIER"; onPressed: root.shiftPicked(-root.hours.step) }
+                                            Key { label: "LATER ▸"; onPressed: root.shiftPicked(root.hours.step) }
                                             Key { label: "NO TIME"; picked: planRow.modelData.at === ""; onPressed: root.changePicked({at:""}) }
                                             Small { text: " takes" }
                                             Repeater { model: [5, 15, 30, 60, 90]; Key { required property int modelData; label: root.lengthOf(modelData); picked: planRow.modelData.dur === modelData; onPressed: root.changePicked({dur:modelData}) } }
@@ -1202,7 +1205,8 @@ ShellRoot {
                             label: root.evening ? "CLOSE " + root.dayName(root.evening.day).toUpperCase() : "READING…"; side: finished ? finished + " done" : ""
                         }
                         Landscape {
-                            Layout.fillWidth: true; Layout.topMargin: -4; mono: Theme.mono; crt: Theme.crt; rows: 46; now: root.closeNow
+                            hours: root.hours
+                            Layout.fillWidth: true; Layout.topMargin: -4; rows: 46; now: root.closeNow
                             // A flag is filled once its task is done.
                             flags: root.closeItems.map((i, k) => ({at:root.minutesOf(i.at), dur:i.dur, n:k + 1, mine:i.done || i.choice === "done", picked:i.id === root.closePicked, past:["tomorrow", "let go"].includes(i.choice)})).filter(f => f.at >= 0)
                         }
@@ -1290,11 +1294,13 @@ ShellRoot {
                             side: root.viewData && root.viewData.state === "incomplete" ? "MAY BE INCOMPLETE" : ahead ? root.lengthOf(ahead) + " still planned" : ""
                         }
                         Landscape {
-                            Layout.fillWidth: true; Layout.topMargin: -6; Layout.bottomMargin: -8; mono: Theme.mono; crt: Theme.crt; rows: 46; now: root.homeNow
+                            hours: root.hours
+                            Layout.fillWidth: true; Layout.topMargin: -6; Layout.bottomMargin: -8; rows: 46; now: root.homeNow
                             fire: !root.placeTask ? -1 : root.placeTask.at ? root.minutesOf(root.placeTask.at) : root.homeNow - 20
                             flags: !root.viewData ? [] : root.viewData.today.rows.map((r, k) => ({at:root.minutesOf(r.time === "—" ? "" : r.time), dur:r.estimate, n:k + 1, mine:true, picked:false, past:r.status === "done" || root.minutesOf(r.time) + (r.estimate || 15) < root.homeNow})).filter(f => f.at >= 0)
                         }
                         Loader { active: root.placeTop; visible: active; Layout.fillWidth: true; sourceComponent: Component { PlaceCard {} } }
+                        Small { visible: !!root.viewData && root.viewData.odd !== "" && !root.crashed; Layout.fillWidth: true; wrapMode: Text.Wrap; text: root.viewData ? root.viewData.odd : "" }
                         Rectangle {
                             visible: !root.nowHidden
                             Layout.fillWidth: true; implicitHeight: nowContents.implicitHeight + 28; color: Theme.p.selected; border.color: Theme.p.line; radius: 2

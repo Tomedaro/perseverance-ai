@@ -18,14 +18,24 @@ A home panel on the user's laptop, with a small phone part: catch a thought, pla
 
 |Feature|Page|Engine (`python/ai_system/`)|Panel section|
 |---|---|---|---|
-|Home, goals, loose ends|[home](docs/features/home.md)|`home.py`, `today.py`|`states walk goals`|
+|Home, goals, loose ends|[home](docs/features/home.md)|`home.py`, `today.py` (what is planned for now), `goals.py`|`states walk goals`|
 |Plan the day, close the day|[day](docs/features/day.md)|`day.py`|`plan close`|
-|START, what it opens, coming back, the Coach card|[start](docs/features/start.md)|`today.py`, `desktop.py`, `resume.py`, `stuck.py`, `prepare.py`|`resume coach prepare`|
+|START, what it opens, coming back, the Coach card|[start](docs/features/start.md)|`start.py`, `kits.py` (what it opens), `desktop.py`, `resume.py`, `stuck.py`, `prepare.py`|`resume coach prepare`|
 |Thoughts and answers|[catch](docs/features/catch.md)|`catch.py`, `phone-catch/`|`catch`|
 |Recordings|[listen](docs/features/listen.md)|`listen.py`|`listen`|
-|Goals conversation, reminders|[planner](docs/features/planner.md)|`planning.py`, `planning_cli.py`, `reminders.py`|none|
+|Goals conversation, reminders|[planner](docs/features/planner.md)|`planning.py`, `planning_cli.py`, `activity.py`, `reminders.py`|none|
 
-All of them read tasks through `tasknotes_reader.py`, which runs `integrations/tasknotes/read.ts` without network or write access. The panel is `quickshell/home/`.
+Shared, and the only place for what they do; look here before writing a helper:
+
+|Module|Holds|
+|---|---|
+|`tasks.py`|What a row shows of a task, and every change to a task note|
+|`notes.py`|Allowed paths, headings (`outline`), links to Obsidian|
+|`files.py`|Writing files whole, reading JSON, the two refusals: `Told` is shown to the user, `Refused` has a code|
+|`model.py`|`Question`: one question to ChatGPT and what the user is told without an answer|
+|`settings.py`|What belongs to the user: vault, model, the hours of his day (the panel gets them in the home view)|
+
+Tasks are read through `tasknotes_reader.py`, which runs `integrations/tasknotes/read.ts` without network or write access. The panel is `quickshell/home/`.
 
 ## Rules
 

@@ -15,7 +15,7 @@ import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
-from .today import Window  # noqa: E402
+from .start import Window  # noqa: E402
 
 APP_NAME = "Perseverance"
 
@@ -30,7 +30,7 @@ def launch_uri(uri: str) -> None:
 
 
 class HyprDesktop:
-    """The `today.Desktop` protocol on Hyprland."""
+    """The `start.Desktop` protocol on Hyprland."""
 
     def _run(self, argv: list[str]) -> str:
         try:

@@ -9,26 +9,21 @@ import stat
 import tempfile
 from datetime import date, datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
-from ai_system.planning import (
-    GOALS_NOTE,
-    ClaudeModel,
-    CodexModel,
-    ModelChoice,
-    PlanningUnavailable,
-    Proposal,
-    TaskProposal,
-    create_task,
-    list_models,
-    validate_proposal,
-)
 from ai_system import planning_cli
+from ai_system.files import Refused
+from ai_system.goals import GOALS_NOTE
+from ai_system.kits import DesktopApp, Kit, Step, load_kits
+from ai_system.model import ClaudeModel, CodexModel
+from ai_system.planning import ModelChoice, Proposal, list_models, validate_proposal
 from ai_system.planning_cli import PlanningSession, parse_selection, run
 from ai_system.planning_cli import main as planning_main
-from ai_system.tasknotes_reader import read_tasknotes_snapshot
+from ai_system.tasknotes_reader import read_snapshot
+from ai_system.tasks import TaskProposal, create_task
 from tasknotes_reader_smoke import digest, empty_vault, task
 
-NOW = int(datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc).timestamp())
+NOW = datetime(2026, 11, 28, 8, 0, tzinfo=ZoneInfo("UTC"))
 TODAY = date(2026, 11, 28)
 
 
@@ -86,7 +81,7 @@ def _no_reads():
     def refuse(*_a, **_k):
         raise AssertionError("read before the first message")
     saved = {name: getattr(planning_cli, name)
-             for name in ("read_goals_note", "read_tasknotes_snapshot", "build_tasknotes_situation")}
+             for name in ("read_goals_note", "read_snapshot", "activity_state")}
     for name in saved:
         setattr(planning_cli, name, refuse)
     return saved
@@ -180,8 +175,8 @@ def test_usage_limit_offers_another_model_and_resends_the_same_message():
     with tempfile.TemporaryDirectory() as tmp:
         vault = empty_vault(Path(tmp) / "vault")
         before = digest(vault)
-        model, backends = two_providers(PlanningUnavailable("model_usage_limit", "try again at 2:15 AM"),
-                                        PlanningUnavailable("model_not_logged_in", "run login"),
+        model, backends = two_providers(Refused("model_usage_limit", "try again at 2:15 AM"),
+                                        Refused("model_not_logged_in", "run login"),
                                         {"reply": "Answer", "goals_note": None, "tasks": []})
         lines = []
         s = session(vault, backends["codex"].with_model("big"), backends)
@@ -193,7 +188,7 @@ def test_usage_limit_offers_another_model_and_resends_the_same_message():
         assert any("Not signed in for this model (run login)" in line for line in lines)
         assert any("Big  (limit reached)" in line for line in lines)
         assert digest(vault) == before
-        stop = FakeModel(PlanningUnavailable("model_usage_limit"))
+        stop = FakeModel(Refused("model_usage_limit"))
         assert run(session(vault, stop), models=MODELS, ask=scripted("hello", ""), show=lambda _: None) == 3
 
 
@@ -215,7 +210,6 @@ def test_replies_and_tasks_wrap_at_word_boundaries():
 
 
 def test_start_kit_is_shown_resolved_and_saved_only_on_yes():
-    from ai_system.today import DesktopApp, load_kits
     apps = {"anki.desktop": DesktopApp("anki.desktop", "Anki"),
             "chatgpt.desktop": DesktopApp("chatgpt.desktop", "ChatGPT")}
     asked = "For French speaking open Anki and https://chatgpt.com/g/g-p-1/project in ChatGPT"
@@ -256,10 +250,9 @@ def test_start_kit_is_shown_resolved_and_saved_only_on_yes():
 
 
 def test_kit_for_an_unused_project_name_says_which_projects_exist():
-    from ai_system.today import Kit, Step
     kit = Kit(("French speaking",), (Step("app", "anki.desktop", "Anki"),))
-    tasks = [{"title": "a", "projects": ["French"]}, {"title": "b", "projects": ["Anki Recovery"]},
-             {"title": "c", "projects": ["Old"], "archived": True}]
+    tasks = [{"title": "a", "path": "a.md", "projects": ["French"]}, {"title": "b", "path": "b.md", "projects": ["Anki Recovery"]},
+             {"title": "c", "path": "c.md", "projects": ["Old"], "archived": True}]
     assert planning_cli._kit_reach(kit, tasks) == \
         "No task uses project French speaking yet. Projects in use: Anki Recovery, French."
     assert planning_cli._kit_reach(Kit(("french",), kit.steps), tasks) == \
@@ -280,7 +273,7 @@ def test_model_list_comes_from_codex_cache_listing_only():
 
 
 def session(vault, model, backends=None):
-    return PlanningSession(vault=vault, model=model, timezone_name="UTC", clock=lambda: NOW,
+    return PlanningSession(vault=vault, model=model, timezone_name="UTC", clock=NOW.timestamp,
                            backends=backends or {model.provider: model})
 
 
@@ -310,7 +303,7 @@ def test_validation_keeps_only_safe_bounded_new_tasks():
     assert len(many.tasks) == 12
     try:
         validate_proposal({"tasks": []}, today=TODAY, existing_titles=set())
-    except PlanningUnavailable as error:
+    except Refused as error:
         assert error.code == "model_invalid_output"
     else:
         raise AssertionError("reply is required")
@@ -341,7 +334,7 @@ def test_intake_writes_only_what_the_user_accepts_and_reader_sees_it():
         created = vault / "Tasks/Write intro paragraph.md"
         assert created.is_file() and not (vault / "Tasks/Email supervisor.md").exists()
         assert (vault / "Notes/personal.md").read_text(encoding="utf-8") == "untouched\n"
-        snapshot = read_tasknotes_snapshot(vault, as_of_epoch=NOW, timezone_name="UTC")
+        snapshot = read_snapshot(vault, NOW)
         assert snapshot["complete"], snapshot["warnings"]
         mine = [t for t in snapshot["tasks"] if t["title"] == "Write intro paragraph"]
         assert mine and mine[0]["scheduled"] == "2026-11-28T10:00" and mine[0]["timeEstimate"] == 45, mine
@@ -368,9 +361,21 @@ def test_existing_notes_are_never_overwritten():
         proposal = TaskProposal("Write intro paragraph", None, None, "none", None, "")
         try:
             create_task(vault, proposal, created=datetime.now(timezone.utc))
-        except PlanningUnavailable as error:
+        except Refused as error:
             assert error.code == "task_exists"
         assert path.read_text(encoding="utf-8") == "mine\n"
+
+
+def test_a_saved_goals_note_keeps_its_permissions():
+    with tempfile.TemporaryDirectory() as tmp:
+        vault = empty_vault(Path(tmp) / "vault")
+        note = vault / GOALS_NOTE
+        note.parent.mkdir()
+        note.write_text("# Mine\n", encoding="utf-8")
+        note.chmod(0o640)
+        s = session(vault, FakeModel({"reply": "Update?", "goals_note": "# New\n", "tasks": []}))
+        s.apply(s.turn("change it"), accept_goals=True, task_numbers=set())
+        assert (note.read_text(encoding="utf-8"), stat.S_IMODE(note.stat().st_mode)) == ("# New\n", 0o640)
 
 
 def test_goals_note_edited_during_conversation_is_not_replaced():
@@ -391,14 +396,14 @@ def test_model_failure_keeps_history_and_vault_unchanged():
     with tempfile.TemporaryDirectory() as tmp:
         vault = empty_vault(Path(tmp) / "vault")
         before = digest(vault)
-        model = FakeModel(PlanningUnavailable("model_usage_limit", "try again at 2:15 AM"))
+        model = FakeModel(Refused("model_usage_limit", "try again at 2:15 AM"))
         lines = []
         assert run(session(vault, model), ask=scripted("hi"), show=lines.append) == 3
         assert any("out of usage (try again at 2:15 AM)" in line for line in lines) and digest(vault) == before
-        s = session(vault, FakeModel(PlanningUnavailable("model_network_error")))
+        s = session(vault, FakeModel(Refused("model_network_error")))
         try:
             s.turn("hello")
-        except PlanningUnavailable:
+        except Refused:
             pass
         assert s.history == []
 
@@ -456,7 +461,7 @@ def test_codex_failures_are_classified_without_raw_logs():
             model = CodexModel(codex=str(_fake_codex(folder, body)), bwrap=shutil.which("bwrap"), codex_home=home)
             try:
                 model.propose("x")
-            except PlanningUnavailable as error:
+            except Refused as error:
                 assert error.code == code, (code, error)
                 if code == "model_usage_limit":
                     assert "2:15 AM" in error.detail
@@ -465,7 +470,7 @@ def test_codex_failures_are_classified_without_raw_logs():
         missing = CodexModel(codex="/nonexistent", bwrap=shutil.which("bwrap"), codex_home=root / "absent")
         try:
             missing.propose("x")
-        except PlanningUnavailable as error:
+        except Refused as error:
             assert error.code == "model_not_logged_in"
 
 
@@ -501,7 +506,7 @@ def test_claude_failures_are_classified():
         logged_out = ClaudeModel(claude="/nonexistent", bwrap=shutil.which("bwrap"), config_dir=config)
         try:
             logged_out.propose("x")
-        except PlanningUnavailable as error:
+        except Refused as error:
             assert error.code == "model_not_logged_in" and "--login-claude" in error.detail
         else:
             raise AssertionError("missing credentials must not call Claude")
@@ -518,7 +523,7 @@ def test_claude_failures_are_classified():
                                 config_dir=config)
             try:
                 model.propose("x")
-            except PlanningUnavailable as error:
+            except Refused as error:
                 assert error.code == code, (code, error)
                 if code == "model_usage_limit":
                     assert error.detail == "resets 3am (Europe/Paris)", error.detail

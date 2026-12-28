@@ -5,7 +5,6 @@ Reads the catalogue made by a separate local tool; never writes it. No model, no
 import argparse
 import json
 import os
-from pathlib import Path
 import shutil
 import signal
 import sqlite3
@@ -13,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from pathlib import Path
 
 # Moment (the first comma-separated part of a clip's note) and its key in the panel, in display order.
 MOMENTS = {

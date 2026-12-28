@@ -7,11 +7,13 @@ it was kept in the Plan view. Clicking the button runs the given open command.
 """
 from __future__ import annotations
 
-import json
 import shlex
 import subprocess
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from pathlib import Path
+
+from . import settings
+from .files import read_json
 
 KINDS = {
     "morning": ("Plan your day", "A few minutes now: what matters today?", "Plan now"),
@@ -32,12 +34,9 @@ def sessions_today(log_dir: Path, now: datetime) -> list[datetime]:
 
 
 def marked_days(base: Path, what: str) -> list[str]:
-    """Days that were "kept" (change 0020) or "closed" (change 0021) in the panel."""
-    try:
-        days = json.loads((base / "day/days.json").read_text(encoding="utf-8")).get(what)
-    except (OSError, ValueError, AttributeError):
-        return []
-    return days if isinstance(days, list) else []
+    """Days that were "kept" (change 0020) or "closed" (change 0021) in the panel. `base`: its private state."""
+    days = read_json(base / "day/days.json").get(what)
+    return [day for day in days if isinstance(day, str)] if isinstance(days, list) else []
 
 
 def is_due(kind: str, now: datetime, log_dir: Path) -> bool:
@@ -46,7 +45,8 @@ def is_due(kind: str, now: datetime, log_dir: Path) -> bool:
     if kind == "morning":
         return now.hour < 12 and not started and f"{now:%Y-%m-%d}" not in kept
     if kind == "evening":
-        return now.hour >= 18 and not any(start.hour >= 18 for start in started) \
+        evening = time(*divmod(settings.EVENING, 60))
+        return now.time() >= evening and not any(start.time() >= evening for start in started) \
             and f"{now + timedelta(days=1):%Y-%m-%d}" not in kept \
             and f"{now:%Y-%m-%d}" not in marked_days(log_dir.parent, "closed")
     raise ValueError(f"unknown reminder {kind}")

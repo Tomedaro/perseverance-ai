@@ -8,7 +8,6 @@ import json
 import os
 import shutil
 import stat
-import sys
 import tempfile
 import unittest
 import uuid
@@ -17,7 +16,8 @@ from pathlib import Path
 from unittest import mock
 
 from ai_system import catch
-from ai_system.planning import CodexModel, PlanningUnavailable
+from ai_system.files import Refused
+from ai_system.model import CodexModel
 
 GOOD = {"lead": "Say « j’ai bien mangé ».", "why": "It is what people say."}
 
@@ -104,7 +104,7 @@ class Catch(unittest.TestCase):
 
     def test_only_the_text_is_sent_and_never_logged(self):
         self.phone("just this text")
-        model = Model(PlanningUnavailable("model_failed", "x"))
+        model = Model(Refused("model_failed", "x"))
         self.answer(model)
         self.assertEqual(model.asked, ["just this text"])
         kept = self.errors.getvalue() + "".join(p.read_text() for p in (self.tmp / "state").iterdir())
@@ -164,14 +164,14 @@ class Catch(unittest.TestCase):
     def test_one_bad_thought_does_not_block_the_next(self):
         self.phone("bad", minutes=5)
         self.phone("good")
-        self.assertEqual(self.answer(Model(PlanningUnavailable("model_timeout"))), 1)
+        self.assertEqual(self.answer(Model(Refused("model_timeout"))), 1)
         self.assertEqual([r["state"] for r in self.view()["rows"]], ["ready", "waiting"])
 
     def test_limits_and_lost_connection_stop_without_blaming_the_thought(self):
         self.phone("a")
         self.phone("b")
         for _ in range(5):
-            model = Model(PlanningUnavailable("model_usage_limit"))
+            model = Model(Refused("model_usage_limit"))
             self.answer(model)
             self.assertEqual(len(model.asked), 1)
         self.assertEqual({r["state"] for r in self.view()["rows"]}, {"waiting"})

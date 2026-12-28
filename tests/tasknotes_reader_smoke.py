@@ -3,21 +3,18 @@
 from __future__ import annotations
 
 import hashlib
-import json
-import os
 import shutil
-import subprocess
-import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
-from ai_system.current_situation import build_tasknotes_situation
-from ai_system.tasknotes_reader import TaskNotesReadPolicy, read_tasknotes_snapshot
+from ai_system.tasknotes_reader import read_snapshot
+from ai_system.today import choose_view
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "integrations/tasknotes/fixtures/vault"
-NOW = int(datetime(2026, 11, 28, 12, 15, tzinfo=timezone.utc).timestamp())
+NOW = datetime(2026, 11, 28, 12, 15, tzinfo=ZoneInfo("UTC"))
 
 
 def digest(root: Path) -> str:
@@ -52,8 +49,14 @@ def task(vault: Path, name: str, *, scheduled: str = "2026-11-28T12:00:00Z",
         f"{extra}---\n", encoding="utf-8")
 
 
-def read(vault: Path, **kw):
-    return read_tasknotes_snapshot(vault, as_of_epoch=NOW, timezone_name="UTC", **kw)
+def read(vault: Path, now: datetime = NOW, **kw) -> dict:
+    return read_snapshot(vault, now, **kw)
+
+
+def planned(vault: Path, now: datetime = NOW) -> tuple[str, list[str]]:
+    """What the panel would say is planned for now."""
+    view = choose_view(read(vault, now), now)
+    return view.state, [row.label for row in view.rows]
 
 
 def test_real_reader_and_current_situation_are_read_only_and_resolve_timed_task():
@@ -61,10 +64,7 @@ def test_real_reader_and_current_situation_are_read_only_and_resolve_timed_task(
         vault = empty_vault(Path(temp) / "vault")
         task(vault, "write-report")
         before = digest(vault)
-        result = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC")
-        assert result["planning_source"]["complete"], result["warnings"]
-        assert result["declared_intent"]["resolution_status"] == "resolved", result
-        assert result["declared_intent"]["label"] == "write-report"
+        assert planned(vault) == ("now", ["write-report"])
         assert digest(vault) == before
         assert not (vault / ".mdbase").exists()
 
@@ -81,13 +81,12 @@ def test_newer_known_contract_reads_zoneless_times_in_the_local_zone_and_unknown
     with tempfile.TemporaryDirectory() as temp:
         vault = empty_vault(Path(temp) / "vault")
         task(vault, "one", scheduled="2026-11-28T13:00")  # 12:00Z in Paris; now is 12:15Z
-        old = read_tasknotes_snapshot(vault, as_of_epoch=NOW, timezone_name="Europe/Paris")
+        paris = NOW.astimezone(ZoneInfo("Europe/Paris"))
+        old = read(vault, paris)
         use_contract(vault, "0.3.0-rc.7")
-        new = read_tasknotes_snapshot(vault, as_of_epoch=NOW, timezone_name="Europe/Paris")
+        new = read(vault, paris)
         assert new["complete"] and new["tasks"] == old["tasks"] and new["entries"] == old["entries"], new
-        for zone, status in (("Europe/Paris", "resolved"), ("UTC", "unresolved")):
-            situation = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name=zone)
-            assert situation["declared_intent"]["resolution_status"] == status, (zone, situation)
+        assert planned(vault, paris) == ("now", ["one"]) and planned(vault)[0] == "today"
     with tempfile.TemporaryDirectory() as temp:
         vault = empty_vault(Path(temp) / "vault")
         task(vault, "one")
@@ -102,9 +101,7 @@ def test_overlapping_real_tasks_do_not_choose_arbitrary_task():
         vault = empty_vault(Path(temp) / "vault")
         task(vault, "one")
         task(vault, "two")
-        result = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC")
-        assert result["planning_source"]["complete"], result["warnings"]
-        assert result["declared_intent"]["resolution_status"] == "ambiguous"
+        assert planned(vault) == ("choose", ["one", "two"])
 
 
 def test_real_source_overflow_and_malformed_record_fail_closed():
@@ -112,12 +109,12 @@ def test_real_source_overflow_and_malformed_record_fail_closed():
         vault = empty_vault(Path(temp) / "vault")
         task(vault, "one")
         task(vault, "two")
-        result = read(vault, policy=TaskNotesReadPolicy(max_records=1))
+        result = read(vault, max_tasks=1)
         assert result["complete"] is False, result
         (vault / "Tasks/two.md").write_text("---\ntitle: [broken\n---\n", encoding="utf-8")
         result = read(vault)
         assert result["complete"] is False, result
-        assert "possible_task_unreadable" in result["warnings"], result
+        assert "possible_task_unreadable" in result["warnings"] and result["odd"] == ["Tasks/two.md"], result
 
 
 def test_unrelated_malformed_notes_do_not_block_task_discovery():
@@ -129,9 +126,7 @@ def test_unrelated_malformed_notes_do_not_block_task_discovery():
         (other / "ordinary.md").write_text("---\ntitle: [bad\n---\nAn ordinary note about a task.\n", encoding="utf-8")
         (other / "template.md").write_text("---\ndate: <% tp.date.now() %>\n---\nTemplate.\n", encoding="utf-8")
         before = digest(vault)
-        result = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC")
-        assert result["planning_source"]["complete"], result
-        assert result["declared_intent"]["label"] == "one", result
+        assert planned(vault) == ("now", ["one"])
         assert digest(vault) == before
 
 
@@ -148,12 +143,7 @@ def test_tagged_task_notes_outside_primary_folder_are_discovered():
             "---\nid: elsewhere-body\ntitle: Body task\nstatus: open\n"
             "planned: '2026-11-28T12:00:00Z'\nestimate: 30\n"
             "dateCreated: '2026-11-20T10:00:00Z'\n---\n#task\n", encoding="utf-8")
-        result = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC")
-        assert result["planning_source"]["complete"], result
-        assert result["declared_intent"]["resolution_status"] == "ambiguous", result
-        assert {item["task_id"] for item in result["declared_intent"]["candidates"]} == {
-            "elsewhere-front", "elsewhere-body"
-        }, result
+        assert planned(vault) == ("choose", ["Body task", "Frontmatter task"])
 
 
 def test_ambiguous_or_tagged_malformed_notes_remain_incomplete():
@@ -169,9 +159,7 @@ def test_ambiguous_or_tagged_malformed_notes_remain_incomplete():
             "---\ntags: [\"\\\\u0074ask\"\n---\n",
         ):
             malformed.write_text(raw, encoding="utf-8")
-            result = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC")
-            assert result["planning_source"]["complete"] is False, result
-            assert result["declared_intent"]["resolution_status"] != "resolved", result
+            assert planned(vault) == ("incomplete", []) and read(vault)["odd"] == ["Elsewhere/possible.md"]
 
 
 def test_malformed_active_daily_note_remains_incomplete():
@@ -181,9 +169,7 @@ def test_malformed_active_daily_note_remains_incomplete():
         (vault / "Daily/2026-11-28.md").write_text(
             "---\ntimeblocks: [broken\n---\n", encoding="utf-8"
         )
-        result = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC")
-        assert result["planning_source"]["complete"] is False, result
-        assert result["declared_intent"]["resolution_status"] != "resolved", result
+        assert planned(vault) == ("incomplete", []) and read(vault)["odd"] == ["Daily/2026-11-28.md"]
 
 
 def test_recovery_state_is_not_replayed_or_hidden():
@@ -206,33 +192,30 @@ def test_existing_invalid_cache_is_neither_read_nor_rewritten():
         cache.parent.mkdir()
         cache.write_bytes(b"invalid stale cache must not become authority")
         before = digest(vault)
-        result = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC")
-        assert result["planning_source"]["complete"], result["warnings"]
-        assert result["declared_intent"]["label"] == "one"
+        assert planned(vault) == ("now", ["one"])
         assert digest(vault) == before
 
 
-def test_missing_vault_bad_metadata_and_invalid_zone_are_unknown():
+def test_missing_vault_a_link_and_unusual_daily_notes_are_not_read():
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         assert read(root / "missing")["complete"] is False
         vault = empty_vault(root / "vault")
-        assert read_tasknotes_snapshot(vault, as_of_epoch=NOW, timezone_name="Not/AZone")["complete"] is False
-        metadata = vault / ".obsidian/daily-notes.json"
-        metadata.write_text('{"folder":"../outside","format":"YYYY-MM-DD"}', encoding="utf-8")
-        assert read(vault)["complete"] is False
+        (root / "link").symlink_to(vault)
+        assert read(root / "link")["complete"] is False
+        settings = vault / ".obsidian/daily-notes.json"
+        for odd in ('{"folder":"../outside","format":"YYYY-MM-DD"}', '{"format":"DD.MM.YYYY"}'):
+            settings.write_text(odd, encoding="utf-8")
+            assert read(vault)["complete"] is False
+        settings.unlink()  # Obsidian's own defaults
+        assert read(vault)["complete"] is True
 
 
-def test_output_and_timeout_limits_do_not_escape_partial_results():
+def test_a_reader_that_takes_too_long_is_an_incomplete_read():
     with tempfile.TemporaryDirectory() as temp:
         vault = empty_vault(Path(temp) / "vault")
         task(vault, "one")
-        result = read(vault, policy=TaskNotesReadPolicy(max_output_bytes=8))
-        assert result["complete"] is False
-        assert "tasknotes_reader_output_limit" in result["warnings"]
-        result = read(vault, policy=TaskNotesReadPolicy(timeout_seconds=0.000001))
-        assert result["complete"] is False
-        assert "tasknotes_reader_timeout" in result["warnings"]
+        assert read(vault, seconds=0.000001)["warnings"] == ["tasknotes_reader_timeout"]
 
 
 def test_real_native_linked_and_unlinked_timeblocks_reach_intent():
@@ -243,30 +226,22 @@ def test_real_native_linked_and_unlinked_timeblocks_reach_intent():
         day.write_text("---\ntimeblocks:\n  - id: block-one\n    title: Linked block\n"
                        "    startTime: '12:00'\n    endTime: '12:30'\n"
                        "    attachments: ['[[Tasks/linked.md]]']\n---\n", encoding="utf-8")
-        linked = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC")
-        assert linked["planning_source"]["complete"], linked["warnings"]
-        assert linked["declared_intent"]["resolution_status"] == "resolved", linked
+        assert planned(vault) == ("now", ["Linked block"])
         day.write_text("---\ntimeblocks:\n  - id: block-two\n    title: Independent block\n"
                        "    startTime: '12:00'\n    endTime: '12:30'\n---\n", encoding="utf-8")
-        unlinked = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC")
-        assert unlinked["planning_source"]["complete"], unlinked["warnings"]
-        assert unlinked["declared_intent"]["resolution_status"] == "ambiguous", unlinked
+        assert planned(vault) == ("choose", ["Independent block", "linked"])
+
 
 def test_upstream_recurrence_expands_and_completed_occurrence_is_not_current():
     with tempfile.TemporaryDirectory() as temp:
         vault = Path(temp) / "vault"
         shutil.copytree(FIXTURE, vault)
-        today = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC")
-        assert today["planning_source"]["complete"], today["warnings"]
-        assert today["declared_intent"]["resolution_status"] == "ambiguous", today
-        assert any(candidate.get("task_id") == "recurring"
-                   for candidate in today["declared_intent"]["candidates"]), today
-        tomorrow = build_tasknotes_situation(vault, as_of_epoch=NOW + 86400, timezone_name="UTC")
-        assert tomorrow["planning_source"]["complete"], tomorrow["warnings"]
-        assert tomorrow["declared_intent"]["resolution_status"] == "unresolved", tomorrow
+        state, labels = planned(vault)
+        assert state == "choose" and "Recurring example" in labels, labels
+        assert planned(vault, NOW + timedelta(days=1))[0] != "now"
 
 
-def test_task_projects_are_exposed_as_bounded_names_and_never_reach_intent():
+def test_task_projects_are_exposed_as_bounded_names():
     with tempfile.TemporaryDirectory() as temp:
         vault = empty_vault(Path(temp) / "vault")
         task(vault, "one", extra='projects:\n  - "French speaking"\n  - "[[Areas/Languages|Langs]]"\n'
@@ -276,8 +251,6 @@ def test_task_projects_are_exposed_as_bounded_names_and_never_reach_intent():
         assert snapshot["complete"], snapshot["warnings"]
         projects = {t["title"]: t.get("projects") for t in snapshot["tasks"]}
         assert projects == {"one": ["French speaking", "Langs", "Thesis"], "two": None}, projects
-        situation = build_tasknotes_situation(vault, as_of_epoch=NOW, timezone_name="UTC", snapshot=snapshot)
-        assert "French speaking" not in json.dumps(situation), situation
 
 def test_completion_facts_are_exposed_and_malformed_dates_are_dropped():
     with tempfile.TemporaryDirectory() as temp:

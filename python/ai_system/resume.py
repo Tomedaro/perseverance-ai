@@ -10,23 +10,21 @@ A start is what the user pressed, not evidence of work.
 """
 from __future__ import annotations
 
-import json
-import os
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Mapping
 
-from .io_utils import atomic_write_json
+from . import settings
+from .files import one_line, read_json, write_state
 
-MAX_BYTES = 256 * 1024
 MAX_LINE = 300
 MAX_PLACES = 100
 STALE_DAYS = 7
 
 
 def closing_day(now: datetime) -> date:
-    """The day an evening belongs to: until four in the morning it is still the one before."""
-    return (now - timedelta(hours=4)).date()
+    """The day an evening belongs to: for some hours after midnight it is still the one before."""
+    return (now - timedelta(minutes=settings.NIGHT)).date()
 
 
 def _number(value: Any) -> bool:
@@ -47,12 +45,14 @@ def _valid(data: Any) -> dict[str, Any]:
 
 
 def _read(state_dir: Path) -> dict[str, Any]:
-    try:
-        with open(Path(state_dir) / "resume.json", "rb") as stream:
-            data = json.loads(stream.read(MAX_BYTES))
-    except (OSError, ValueError):
-        data = {}
-    return {**_valid(data), "before": data.get("before") if isinstance(data, dict) else None}
+    data = read_json(state_dir / "resume.json")
+    return {**_valid(data), "before": data.get("before")}
+
+
+def _save(state_dir: Path, state: dict[str, Any], before: dict[str, Any] | None = None) -> None:
+    latest = sorted(state["places"].items(), key=lambda item: item[1]["at"])[-MAX_PLACES:]
+    write_state(state_dir / "resume.json", {"on": state["on"], "places": dict(latest), "finished": state["finished"],
+                                            "before": before and {k: before[k] for k in ("on", "places", "finished")}})
 
 
 def load(state_dir: Path, now: datetime) -> dict[str, Any]:
@@ -74,21 +74,9 @@ def _leave(state: dict[str, Any], at: float, *, started: bool) -> None:
         state["places"][on["id"]] = {"line": old["line"] if old else "", "at": at, "started": started}
 
 
-def _save(state_dir: Path, state: dict[str, Any], before: dict[str, Any] | None = None) -> None:
-    folder = Path(state_dir)
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    latest = sorted(state["places"].items(), key=lambda item: item[1]["at"])[-MAX_PLACES:]
-    path = folder / "resume.json"
-    if not path.exists():
-        path.touch(mode=0o600)
-    atomic_write_json(path, {"on": state["on"], "places": dict(latest), "finished": state["finished"],
-                             "before": before and {k: before[k] for k in ("on", "places", "finished")}})
-    os.chmod(path, 0o600)
-
-
 def clean(line: Any) -> str:
     text = line if isinstance(line, str) else ""
-    return " ".join("".join(c if c.isprintable() else " " for c in text).split())[:MAX_LINE]
+    return one_line("".join(c if c.isprintable() else " " for c in text), MAX_LINE)
 
 
 # --- What the user presses ---------------------------------------------------------

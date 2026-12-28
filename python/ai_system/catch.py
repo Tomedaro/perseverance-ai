@@ -17,28 +17,26 @@ import argparse
 import contextlib
 import fcntl
 import json
-import os
 import re
 import sys
-import tempfile
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterator
 
-from .planning import _TITLE_BAD, CodexModel, PlanningUnavailable, TaskProposal, create_task, tasks_folder
-from .planning_cli import DEFAULT_VAULT
-from .today import Target, resolve_note, target_uri
+from . import settings
+from .files import Refused, Told, one_line, read_json, write_json, write_state
+from .model import COUNCIL, DAILY_CALLS, PROBLEMS, Question
+from .notes import Target, resolve_note, target_uri
+from .tasks import TaskProposal, clean_title, create_task, tasks_folder
 
 FOLDER = "Perseverance/Catch"
 DEVICE = "laptop"
 MAX_TEXT = 8_000
-MAX_FILE = 64 * 1024
-DAILY_CALLS = 40
+MAX_LEAD, MAX_WHY = 300, 2_000  # an answer beyond these is not shown
 MAX_FAILURES = 3
 EARLIER_SHOWN = 30
-MODEL = "gpt-6.1-terra"
 
 _ID = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 _FILE = re.compile(rf"({_ID})\.json")
@@ -46,12 +44,8 @@ _MARK = re.compile(rf"({_ID})\.(phone|laptop)\.(read|thought|deleted)")
 _ASK = re.compile(rf"({_ID})\.(phone|laptop)\.plan\.(someday|[0-9T-]+)(\.new)?")
 _WHEN = re.compile(r"(\d{4}-\d\d-\d\d)(?:T(\d\d)(\d\d))?")
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-PARTS = {"morning": "09:00", "afternoon": "14:00", "evening": "19:00"}
 
-INSTRUCTIONS = """\
-You are the Council: a small circle of scientists and engineers who want one person to become capable and to live \
-well. You speak with one voice: warm, exact and direct. You never flatter.
-
+INSTRUCTIONS = COUNCIL + """
 The message is a thought this person jotted down in passing. They will read your answer later, on a phone, and \
 cannot reply to it.
 
@@ -90,15 +84,22 @@ _PLAN = {"type": "object", "additionalProperties": False, "required": ["sure", "
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["lead", "why", "plan"],
           "properties": {"lead": _TEXT, "why": _TEXT, "plan": {"anyOf": [{"type": "null"}, _PLAN]}}}
 
+
+QUESTION = Question(INSTRUCTIONS, SCHEMA, seconds=180, nothing="")
 # The whole run would fail the same way: stop, keep the thoughts waiting, and say why.
 STOPS = {
-    "model_usage_limit": "ChatGPT’s usage limit is reached. Answers continue when it resets.",
-    "model_not_logged_in": "ChatGPT is logged out. Run “codex login” in a terminal.",
-    "model_network_error": "No connection to ChatGPT. Answers continue when it’s back.",
-    "model_unavailable": "The chosen ChatGPT model isn’t available any more.",
-    "model_tool_missing": "The answering tool is missing. Reinstall Perseverance.",
-    "daily_limit": f"{DAILY_CALLS} answers today is the limit. The rest continue tomorrow.",
+    "model_usage_limit": "Answers continue when it resets.",
+    "model_not_logged_in": "",
+    "model_network_error": "Answers continue when it’s back.",
+    "model_unavailable": "",
+    "model_tool_missing": "",
 }
+
+
+def _why_stopped(code: str | None) -> str | None:
+    if code == "daily_limit":
+        return f"{DAILY_CALLS} answers today is the limit. The rest continue tomorrow."
+    return f"{PROBLEMS[code]} {STOPS[code]}".strip() if code in STOPS else None
 
 
 @dataclass(frozen=True)
@@ -127,36 +128,13 @@ def parse_when(when: str) -> str | None:
         return None
     match = _WHEN.fullmatch(when)
     if not match:
-        raise ValueError("That isn’t a day.")
+        raise Told("That isn’t a day.")
     scheduled = match[1] + (f"T{match[2]}:{match[3]}" if match[2] else "")
-    datetime.fromisoformat(scheduled)
+    try:
+        datetime.fromisoformat(scheduled)
+    except ValueError as error:
+        raise Told("That isn’t a day.") from error
     return scheduled
-
-
-def _read_json(path: Path) -> dict[str, Any] | None:
-    """A complete, regular file; anything else (still syncing, a conflict copy, a link) is skipped."""
-    try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_FILE:
-            return None
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return value if isinstance(value, dict) else None
-
-
-def _write_new(path: Path, value: dict[str, Any]) -> None:
-    """Whole or not at all; the leading dot hides the unfinished file from readers."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, name = tempfile.mkstemp(prefix=".", suffix=".partial", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-            json.dump(value, file, ensure_ascii=False)
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(name, path)
-    except BaseException:
-        Path(name).unlink(missing_ok=True)
-        raise
 
 
 class Store:
@@ -177,7 +155,7 @@ class Store:
         with contextlib.suppress(FileNotFoundError):
             for path in (self.root / "marks").iterdir():
                 if match := _ASK.fullmatch(path.name):
-                    with contextlib.suppress(ValueError, FileNotFoundError):
+                    with contextlib.suppress(Told, FileNotFoundError):
                         found.setdefault(match[1], []).append(
                             Ask(path.name, parse_when(match[3]), bool(match[4]), path.stat().st_mtime))
         return found
@@ -191,9 +169,9 @@ class Store:
         """Newest first, without deleted ones."""
         deleted, found = self.marks()["deleted"], []
         for path in (self.root / "thoughts").glob("*.json"):
-            match, value = _FILE.fullmatch(path.name), None
+            match, value = _FILE.fullmatch(path.name), {}
             if match and match[1] not in deleted:
-                value = _read_json(path)
+                value = read_json(path)
             if not value or value.get("schema_version") != "catch_thought.v1" or value.get("id") != match[1]:
                 continue
             text = value.get("text")
@@ -209,23 +187,23 @@ class Store:
         return sorted(found, key=lambda t: (t.at, t.id), reverse=True)
 
     def answer(self, id: str) -> dict[str, Any] | None:
-        value = _read_json(self.root / "answers" / f"{id}.json")
-        if value and isinstance(value.get("lead"), str) and isinstance(value.get("why"), str):
+        value = read_json(self.root / "answers" / f"{id}.json")
+        if isinstance(value.get("lead"), str) and isinstance(value.get("why"), str):
             return {"lead": value["lead"], "why": value["why"], "plan": value.get("plan")}
         return None
 
-    def record(self, id: str) -> dict[str, Any] | None:
-        """What became of a request: `adding`, `added`, or `exists` when the title was taken."""
-        return _read_json(self.root / "plans" / f"{id}.json")
+    def record(self, id: str) -> dict[str, Any]:
+        """What became of a request: `adding`, `added`, or `exists` when the title was taken; empty without one."""
+        return read_json(self.root / "plans" / f"{id}.json")
 
     def add(self, text: str, private: bool) -> str:
         text = text.strip()
         if not text:
-            raise ValueError("Write something first.")
+            raise Told("Write something first.")
         if len(text) > MAX_TEXT:
-            raise ValueError(f"That’s too long to catch ({MAX_TEXT} characters at most).")
+            raise Told(f"That’s too long to catch ({MAX_TEXT} characters at most).")
         id = str(uuid.uuid4())
-        _write_new(self.root / "thoughts" / f"{id}.json",
+        write_json(self.root / "thoughts" / f"{id}.json",
                    {"schema_version": "catch_thought.v1", "id": id, "device": DEVICE,
                     "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
                     "private": private, "text": text})
@@ -246,8 +224,7 @@ class State:
         self.path = folder / "catch.json"
 
     def read(self) -> dict[str, Any]:
-        value = _read_json(self.path) or {}
-        today = datetime.now().date().isoformat()
+        value, today = read_json(self.path), date.today().isoformat()
         return {"day": today, "calls": value.get("calls", 0) if value.get("day") == today else 0,
                 "failures": value.get("failures", {}), "problem": value.get("problem")}
 
@@ -256,7 +233,7 @@ class State:
         with self.lock("catch-state.lock"):
             value = self.read()
             yield value
-            _write_new(self.path, value)
+            write_state(self.path, value)
 
     @contextlib.contextmanager
     def lock(self, name: str, *, wait: bool = True) -> Iterator[bool]:
@@ -289,23 +266,20 @@ def _plan(raw: Any, caught: date) -> dict[str, Any] | None:
     """A plan the user can check. An unusable one is dropped; the remark still stands."""
     if not isinstance(raw, dict) or not isinstance(raw.get("title"), str):
         return None
-    title = " ".join(_TITLE_BAD.sub(" ", raw["title"]).split())[:80].strip(" .")
+    title = clean_title(raw["title"])
     if not title:
         return None
     day, time = resolve_day(raw.get("day"), caught), raw.get("time")
-    time = PARTS.get(time, time) if isinstance(time, str) else ""
+    time = settings.PARTS.get(time, time) if isinstance(time, str) else ""
     return {"sure": raw.get("sure") is True, "title": title, "day": day.isoformat() if day else "",
             "time": time if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", time) else ""}
 
 
 def _checked(raw: Any, caught: date) -> dict[str, Any]:
     lead, why = (raw.get("lead"), raw.get("why")) if isinstance(raw, dict) else (None, None)
-    if not isinstance(lead, str) or not isinstance(why, str):
-        raise PlanningUnavailable("model_invalid_output")
-    lead, why = " ".join(lead.split()), why.strip()
-    if not lead or len(lead) > 300 or len(why) > 2_000:
-        raise PlanningUnavailable("model_invalid_output")
-    return {"lead": lead, "why": why, "plan": _plan(raw.get("plan"), caught)}
+    if not isinstance(lead, str) or not isinstance(why, str) or not 0 < len(one_line(lead, MAX_LEAD + 1)) <= MAX_LEAD or len(why) > MAX_WHY:
+        raise Refused("model_invalid_output")
+    return {"lead": one_line(lead, MAX_LEAD), "why": why.strip(), "plan": _plan(raw.get("plan"), caught)}
 
 
 def _unanswered(record: dict[str, Any] | None, asks: list[Ask]) -> list[Ask]:
@@ -333,24 +307,24 @@ def add_plans(store: Store, state: State) -> None:
                 record = {"schema_version": "catch_plan.v1", "id": id, "state": "adding", "title": title,
                           "scheduled": ask.scheduled, "tried": [a.name for a in asks],
                           "created": datetime.now().astimezone().isoformat(timespec="milliseconds")}
-                _write_new(path, record)
+                write_json(path, record)
             task = TaskProposal(record["title"], record["scheduled"], None, "none", None, "")
             note = f"{tasks_folder(store.vault)}/{task.title}.md"
             try:
                 create_task(store.vault, task, created=datetime.fromisoformat(record["created"]))
-            except PlanningUnavailable as error:
+            except Refused as error:
                 if error.code != "task_exists":
                     raise
                 if record["created"] not in (store.vault / note).read_text(encoding="utf-8", errors="replace"):
-                    _write_new(path, {**record, "state": "exists"})
+                    write_json(path, {**record, "state": "exists"})
                     continue
-            _write_new(path, {**record, "state": "added", "note": note})
+            write_json(path, {**record, "state": "added", "note": note})
 
 
 def _add_plans_if_possible(store: Store, state: State) -> None:
     try:
         add_plans(store, state)
-    except (OSError, PlanningUnavailable) as error:  # answers go on; the next run tries again
+    except (OSError, Refused) as error:  # answers go on; the next run tries again
         print(f"perseverance-catch: plan: {getattr(error, 'code', type(error).__name__)}", file=sys.stderr)
 
 
@@ -382,7 +356,7 @@ def answer_waiting(store: Store, state: State, model: Any) -> int:
                 value["failures"][thought.id] = value["failures"].get(thought.id, 0) + 1
             try:
                 answer = _checked(model.propose(thought.text), thought.day)
-            except PlanningUnavailable as error:
+            except Refused as error:
                 print(f"perseverance-catch: {error.code}", file=sys.stderr)
                 if error.code not in STOPS:
                     continue
@@ -393,7 +367,7 @@ def answer_waiting(store: Store, state: State, model: Any) -> int:
                 return done
             # Deleted meanwhile: the mark arrived, or the file went.
             if any(t.id == thought.id for t in store.thoughts()):
-                _write_new(store.root / "answers" / f"{thought.id}.json",
+                write_json(store.root / "answers" / f"{thought.id}.json",
                            {"schema_version": "catch_answer.v1", "id": thought.id,
                             "answered_at": datetime.now().astimezone().isoformat(timespec="seconds"), **answer})
                 done += 1
@@ -448,12 +422,12 @@ def view(store: Store, state: State) -> dict[str, Any]:
         (earlier if status in ("private", "read", "added") else current).append(row)
     waiting = any(row["state"] == "waiting" for row in current)
     return {"version": 1, "rows": current, "earlier": earlier[:EARLIER_SHOWN], "earlier_total": len(earlier),
-            "problem": STOPS.get(private_state["problem"]) if waiting else None}
+            "problem": _why_stopped(private_state["problem"]) if waiting else None}
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="perseverance-catch", description="Catch a thought, find an answer")
-    parser.add_argument("--vault", type=Path, default=DEFAULT_VAULT)
+    parser.add_argument("--vault", type=Path, default=settings.VAULT)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("view", help="thoughts and answers as JSON")
     commands.add_parser("answer", help="answer the thoughts that are waiting")
@@ -465,10 +439,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     vault = args.vault.expanduser()
     store = Store(vault)
-    state = State(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "perseverance-ai")
+    state = State(settings.state_dir())
     try:
         if not vault.is_dir():
-            raise ValueError("Couldn’t find your notes folder.")
+            raise Told("Couldn’t find your notes folder.")
         if args.command == "view":
             print(json.dumps(view(store, state), ensure_ascii=False))
             return 0
@@ -476,27 +450,25 @@ def main(argv: list[str] | None = None) -> int:
             # The watched folders must exist for the service to notice the first thought.
             for folder in ("thoughts", "answers", "marks", "plans"):
                 (store.root / folder).mkdir(parents=True, exist_ok=True)
-            answer_waiting(store, state, CodexModel.from_path(
-                model=os.environ.get("PERSEVERANCE_CATCH_MODEL") or MODEL, instructions=INSTRUCTIONS, schema=SCHEMA,
-                timeout_seconds=180))
+            answer_waiting(store, state, QUESTION.model())
             return 0
         if args.command == "add":
             store.add(sys.stdin.read(), args.private)
         elif not any(t.id == args.id for t in store.thoughts()):
-            raise ValueError("That thought is already gone.")
+            raise Told("That thought is already gone.")
         elif args.command in ("read", "thought"):
             store.mark(args.id, args.command)
         elif args.command == "plan":
             scheduled = parse_when(args.when)
             if scheduled and date.fromisoformat(scheduled[:10]) < date.today():
-                raise ValueError("That day has passed. Pick another one.")
+                raise Told("That day has passed. Pick another one.")
             store.mark(args.id, f"plan.{args.when}" + (".new" if args.new else ""))
             add_plans(store, state)
             record = store.record(args.id)
             if not record:
-                raise ValueError("There is no plan in that thought.")
+                raise Told("There is no plan in that thought.")
             if record["state"] == "exists":
-                raise ValueError(f"You already have a task called “{record['title']}”.")
+                raise Told(f"You already have a task called “{record['title']}”.")
         elif args.command == "delete":
             store.mark(args.id, "deleted")
             store.purge()
@@ -505,9 +477,9 @@ def main(argv: list[str] | None = None) -> int:
                 value["failures"].pop(args.id, None)
         print('{"ok": true}')
         return 0
-    except (OSError, ValueError, PlanningUnavailable) as error:
+    except (OSError, ValueError, Refused, Told) as error:
         # Our own messages are safe to show; a system error could name a file.
-        told = str(error) if type(error) is ValueError else "Couldn’t reach your notes. Nothing was changed."
+        told = str(error) if isinstance(error, Told) else "Couldn’t reach your notes. Nothing was changed."
         if args.command == "answer":
             print(f"perseverance-catch: {getattr(error, 'code', type(error).__name__)}", file=sys.stderr)
         else:

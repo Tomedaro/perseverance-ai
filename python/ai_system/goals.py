@@ -1,0 +1,125 @@
+"""The goals note, and which projects belong to a goal.
+
+`## Name` headings are goals until a second `#` heading; what follows that one is background. The choice of projects is
+private to the panel: `goal-links.json` holds the heading and the projects, or null when the user said it is no goal.
+"""
+from __future__ import annotations
+
+import hashlib
+import itertools
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Iterator, Mapping, Sequence
+
+from .files import Refused, read_json, replace_file, write_state
+from .notes import ensure_inside, outline
+
+GOALS_NOTE = "Perseverance/Goals.md"
+MAX_GOALS_BYTES = 32 * 1024
+MAX_GOALS = 6
+MAX_MILESTONES = 8
+MAX_NAME = 80
+MAX_MILESTONE_TEXT = 120
+_MILESTONE = re.compile(r" {0,3}[-*+][ \t]+\[([ xX])\][ \t]+(.+?)[ \t]*\Z")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+MAX_GOAL = 1500
+
+
+def _text(value: Any, limit: int) -> str | None:
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    return value if value and len(value) <= limit and not _CONTROL.search(value) else None
+
+
+# --- The note ----------------------------------------------------------------------
+
+
+def read_goals_note(vault: Path) -> tuple[str | None, str]:
+    path = vault / GOALS_NOTE
+    if not path.is_file():
+        return None, ""
+    data = path.read_bytes()[:MAX_GOALS_BYTES + 1]
+    return data.decode("utf-8", "replace"), hashlib.sha256(data).hexdigest()
+
+
+@dataclass(frozen=True)
+class Goal:
+    name: str
+    milestones: tuple[tuple[str, bool], ...]
+
+
+def _sections(text: str) -> Iterator[tuple[str, list[tuple[str, int]]]]:
+    """The `##` headings that are goals, each with the lines below it and their heading levels."""
+    name, lines, titled = None, [], False
+    for line, level, heading in outline(text):
+        if level in (1, 2):
+            if name is not None:
+                yield name, lines
+            name, lines = heading if level == 2 else None, []
+            if level == 1 and titled:
+                return
+            titled = titled or level == 1
+        else:
+            lines.append((line, level))
+    if name is not None:
+        yield name, lines
+
+
+def parse_goals(text: str) -> list[Goal]:
+    """Milestones are the checkbox lines right under a goal, above any smaller heading."""
+    goals = []
+    for heading, lines in _sections(text):
+        if name := _text(heading, MAX_NAME):
+            own = itertools.takewhile(lambda line: line[1] <= 0, lines)
+            items = [item for line, level in own if level == 0 and (item := _MILESTONE.fullmatch(line))]
+            milestones = [(words, item[1] != " ") for item in items if (words := _text(item[2], MAX_MILESTONE_TEXT))]
+            goals.append(Goal(name, tuple(milestones[:MAX_MILESTONES])))
+    return goals[:MAX_GOALS]
+
+
+def goal_text(note: str, goals: Sequence[str]) -> str:
+    """What the user wrote under these goals, for a model; nothing else of the note."""
+    return "\n".join(line for name, lines in _sections(note) if name in goals for line, _ in lines).strip()[:MAX_GOAL]
+
+
+def own_goals(text: str, links: Mapping[str, list[str] | None]) -> list[Goal]:
+    """The goals of the note, without the headings the user said are not goals."""
+    return [goal for goal in parse_goals(text) if links.get(goal.name, []) is not None]
+
+
+def write_goals_note(vault: Path, text: str, *, expected_hash: str) -> None:
+    """Replace the goals note only if it is unchanged since it was read."""
+    path = vault / GOALS_NOTE
+    ensure_inside(vault, path)
+    if read_goals_note(vault)[1] != expected_hash:
+        raise Refused("goals_note_changed", "the goals note changed since it was read")
+    replace_file(path, text)
+
+
+# --- Which projects a goal has ------------------------------------------------------
+
+
+def load_links(state_dir: Path) -> dict[str, list[str] | None]:
+    """Goal heading -> the projects the user chose; None means the user said it is not a goal."""
+    return {name: value for name, value in read_json(state_dir / "goal-links.json").items()
+            if value is None or (isinstance(value, list) and all(isinstance(p, str) for p in value))}
+
+
+def save_link(state_dir: Path, goal: str, projects: list[str] | None) -> None:
+    write_state(state_dir / "goal-links.json", {**load_links(state_dir), goal: projects})
+
+
+def shown_projects(name: str, links: Mapping[str, list[str] | None], in_use: list[str]) -> list[str]:
+    """The same as names to show and to change, also those without an open task: what is not shown would be lost
+    with the next change."""
+    spelled = {p.casefold(): p for p in in_use}
+    if links.get(name) is None:
+        return [spelled[name.casefold()]] if name.casefold() in spelled else []
+    return sorted({spelled.get(p.casefold(), p) for p in links[name]}, key=str.casefold)
+
+
+def goal_projects(name: str, links: Mapping[str, list[str] | None]) -> set[str]:
+    """The projects whose tasks count for a goal: the chosen ones, else the one with its name."""
+    return {p.casefold() for p in links.get(name, [name]) or ()}

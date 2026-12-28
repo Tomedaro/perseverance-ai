@@ -14,8 +14,8 @@ from pathlib import Path
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from ai_system import catch, day, home, prepare, resume
-from ai_system.planning import PlanningUnavailable
+from ai_system import catch, day, goals, home, prepare, resume, tasks
+from ai_system.files import Refused, Told
 from home_smoke import t
 from same_vault import reuse_reads
 from tasknotes_reader_smoke import NOW, digest, empty_vault
@@ -51,7 +51,7 @@ class Day(unittest.TestCase):
         settings.write_text(json.dumps({**json.loads(settings.read_text()), "fieldMapping": FIELDS}))
         (self.vault / "Perseverance").mkdir()
         (self.vault / "Perseverance/Goals.md").write_text(GOALS)
-        self.now = datetime.fromtimestamp(NOW, UTC)  # Saturday 28 November, 12:15
+        self.now = NOW  # Saturday 28 November, 12:15
         self.state, self.home = day.State(self.tmp / "state/day"), self.tmp / "state/home"
         self.errors = io.StringIO()
         redirect = contextlib.redirect_stderr(self.errors)
@@ -98,11 +98,11 @@ class Day(unittest.TestCase):
         self.assertEqual([c["title"] for c in plan["caught"]], ["Go to the church"])
         self.assertEqual([(g["name"], g["projects"], g["days"], g["ask"]) for g in plan["goals"]],
                          [("French", ["French"], 8, False), ("Finish the thesis", [], None, True)])
-        home.save_link(self.home, "Finish the thesis", ["Thesis"])
+        goals.save_link(self.home, "Finish the thesis", ["Thesis"])
         self.assertEqual([(g["projects"], g["ask"]) for g in self.view()["goals"]], [(["French"], False), (["Thesis"], False)])
-        home.save_link(self.home, "Finish the thesis", [])
+        goals.save_link(self.home, "Finish the thesis", [])
         self.assertEqual([(g["projects"], g["ask"]) for g in self.view()["goals"]], [(["French"], False), ([], False)])
-        home.save_link(self.home, "Finish the thesis", None)
+        goals.save_link(self.home, "Finish the thesis", None)
         self.assertEqual([g["name"] for g in self.view()["goals"]], ["French"])
 
     def test_tomorrow_offers_what_is_left_of_today(self):
@@ -116,7 +116,7 @@ class Day(unittest.TestCase):
 
     def test_an_incomplete_read_is_not_planned(self):
         (self.vault / "Tasks/broken.md").write_text("---\ntitle: [broken\n---\n")
-        with self.assertRaisesRegex(day.DayError, "full plan"):
+        with self.assertRaisesRegex(Told, "full plan"):
             self.view()
 
     # Drafting
@@ -172,12 +172,12 @@ class Day(unittest.TestCase):
 
     def test_no_model_no_suggestions_and_a_daily_limit(self):
         plan, before = self.view(), digest(self.vault)
-        for code, told in (("model_network_error", "No connection"), ("model_usage_limit", "limit"), ("model_failed", "try again")):
-            with self.assertRaisesRegex(day.DayError, told):
-                day.draft(self.vault, plan, Model(PlanningUnavailable(code)), self.state)
-        with self.assertRaisesRegex(day.DayError, "try again"):
+        for code, told in (("model_network_error", "No connection"), ("model_usage_limit", "limit"), ("model_unavailable", "Choose another"), ("model_failed", "try again")):
+            with self.assertRaisesRegex(Told, told):
+                day.draft(self.vault, plan, Model(Refused(code)), self.state)
+        with self.assertRaisesRegex(Told, "try again"):
             day.draft(self.vault, plan, Model({"say": 1}), self.state)
-        with mock.patch.object(day, "DAILY_CALLS", 4), self.assertRaisesRegex(day.DayError, "limit"):
+        with mock.patch.object(day, "DAILY_CALLS", 5), self.assertRaisesRegex(Told, "limit"):
             day.draft(self.vault, plan, Model({}), self.state)
         self.assertEqual(digest(self.vault), before)
 
@@ -189,13 +189,13 @@ class Day(unittest.TestCase):
         asked = {"title": "speak", "words": "It’s too big\n## Steps", "before": ["Open the book.", 3], "line": "PRIVATE LINE", "apps": ["Anki"]}
         self.assertEqual(day.smaller(asked, model, self.state), {"ok": True, "step": "Say one sentence."})
         self.assertEqual(model.asked, ["The task: speak\nThey say: It’s too big ## Steps\n\n## Steps already offered\n- Open the book.\n- "])
-        for code, told in (("model_network_error", "No connection"), ("model_usage_limit", "limit"), ("model_failed", "ask again")):
-            with self.assertRaisesRegex(day.DayError, told):
-                day.smaller(asked, Model(PlanningUnavailable(code)), self.state)
+        for code, told in (("model_network_error", "No connection"), ("model_usage_limit", "limit"), ("model_unavailable", "Choose another"), ("model_failed", "ask again")):
+            with self.assertRaisesRegex(Told, told):
+                day.smaller(asked, Model(Refused(code)), self.state)
         for bad in ({}, {"step": " "}, {"step": 4}, {"step": "x" * 161}, []):
-            with self.assertRaisesRegex(day.DayError, "ask again"):
+            with self.assertRaisesRegex(Told, "ask again"):
                 day.smaller(asked, Model(bad), self.state)
-        with mock.patch.object(day, "DAILY_CALLS", 9), self.assertRaisesRegex(day.DayError, "9 questions today"):
+        with mock.patch.object(day, "DAILY_CALLS", 10), self.assertRaisesRegex(Told, "10 questions today"):
             day.smaller(asked, Model({"step": "x"}), self.state)
 
     # Something to say (change 0027)
@@ -216,7 +216,7 @@ class Day(unittest.TestCase):
         resume.stop(self.home, "PRIVATE line", self.now)
         before = digest(self.vault)
         for name, more in (("speak", {}), ("letter", {"once": True}), ("gone", {"once": True})):
-            with self.assertRaisesRegex(day.DayError, "changed"):
+            with self.assertRaisesRegex(Told, "changed"):
                 self.prepare(name, **more)
         result, [prompt] = self.prepare(once=True)  # he asked to see one before deciding
         self.assertEqual(result, {"ok": True, "fits": True})
@@ -243,7 +243,7 @@ class Day(unittest.TestCase):
         self.prepare()
         prepare.allow(self.home, "French", False)
         self.assertEqual(prepare.load(self.home)["sets"], {})
-        with self.assertRaises(day.DayError):
+        with self.assertRaises(Told):
             self.prepare()
 
     def test_an_exercise_that_does_not_fit_or_is_damaged_is_not_shown(self):
@@ -256,10 +256,10 @@ class Day(unittest.TestCase):
         saved = (self.home / "prepared.json").read_bytes()
         for bad in ({}, [], {**self.SET, "words": []}, {**self.SET, "words": [{"hint": "x"}] * 5}, {**self.SET, "question": ""},
                     {**self.SET, "example": "x" * 701}, {**self.SET, "begin": 4}):
-            with self.assertRaisesRegex(day.DayError, "Nothing came back"):
+            with self.assertRaisesRegex(Told, "Nothing came back"):
                 self.prepare(reply=bad, another=True)
-        with self.assertRaisesRegex(day.DayError, "START works as always"):
-            self.prepare(reply=PlanningUnavailable("model_network_error"), another=True)
+        with self.assertRaisesRegex(Told, "START works as always"):
+            self.prepare(reply=Refused("model_network_error"), another=True)
         self.assertEqual((self.home / "prepared.json").read_bytes(), saved)
         (self.home / "prepared.json").write_text('{"sets": 4, "allowed"')
         self.assertIsNone(prepare.view(prepare.load(self.home), "x", ["French"])["allowed"])
@@ -273,7 +273,7 @@ class Day(unittest.TestCase):
         prepare.allow(self.home, "French", True)
         new = {"id": "new:Parler du métier", "title": "Parler du métier", "project": "French", "at": "19:00", "dur": 5, "mine": False}
         plan = self.view()
-        self.assertEqual(self.keep(plan, items=plan["items"] + [new])["prepare"], ["task:Tasks/speak.md", f"task:{day.tasks_folder(self.vault)}/Parler du métier.md"])
+        self.assertEqual(self.keep(plan, items=plan["items"] + [new])["prepare"], ["task:Tasks/speak.md", f"task:{tasks.tasks_folder(self.vault)}/Parler du métier.md"])
         self.prepare()
         plan = self.view()
         self.assertNotIn("task:Tasks/speak.md", self.keep(plan)["prepare"])
@@ -305,8 +305,8 @@ class Day(unittest.TestCase):
         self.assertEqual(self.text("off"), before["off"].replace("planned: '2026-11-28'\n", "").replace(old, stamp))
         self.assertEqual(self.text("speak"), before["speak"].replace(old, stamp).replace(
             "# a comment: kept\n", '# a comment: kept\nplanned: "2026-11-28T17:00"\nestimate: 5\n'))
-        self.assertIn('scheduled: "2026-11-28T18:00"\ntimeEstimate: 20\nprojects:\n  - "French"', self.text("Read a page"))
-        self.assertIn('scheduled: "2026-11-28T19:00"', self.text("Go to the church"))
+        self.assertIn('planned: "2026-11-28T18:00"\nestimate: 20\nprojects:\n  - "French"', self.text("Read a page"))
+        self.assertIn('planned: "2026-11-28T19:00"', self.text("Go to the church"))
         self.assertIn("estimate: 45", self.text("Go to the church"))
         self.assertEqual(self.state.days("kept"), ["2026-11-28"])
         self.assertTrue(self.view()["kept"])
@@ -320,7 +320,7 @@ class Day(unittest.TestCase):
         (self.vault / catch.FOLDER / "plans").rmdir()
         self.assertEqual(digest(self.vault), before)
         self.assertEqual((self.state.days("kept"), self.view()["caught"][0]["id"]), ([], "caught:" + id))
-        with self.assertRaisesRegex(day.DayError, "Nothing to undo"):
+        with self.assertRaisesRegex(Told, "Nothing to undo"):
             self.undo()
 
     def test_undo_leaves_what_was_edited_since(self):
@@ -335,14 +335,14 @@ class Day(unittest.TestCase):
 
     def test_a_crash_between_two_tasks_can_be_undone(self):
         _, plan = self.kept()
-        before, real, calls = digest(self.vault), day._replace, []
+        before, real, calls = digest(self.vault), day.replace_file, []
 
         def crash(*args):
             calls.append(args)
             if len(calls) == 2:
                 raise KeyboardInterrupt
             real(*args)
-        with mock.patch.object(day, "_replace", crash), self.assertRaises(KeyboardInterrupt):
+        with mock.patch.object(day, "replace_file", crash), self.assertRaises(KeyboardInterrupt):
             self.keep(plan)
         self.assertNotEqual(digest(self.vault), before)
         self.assertEqual(self.undo()["failed"], [])
@@ -363,10 +363,10 @@ class Day(unittest.TestCase):
         plan, before = self.view(), digest(self.vault)
         plan["items"][0]["at"] = "15:00"
         self.assertEqual(self.keep(plan)["changed"], 0)
-        with self.assertRaisesRegex(day.DayError, "over"):
+        with self.assertRaisesRegex(Told, "over"):
             self.keep(plan, day="2026-11-27")
         for id in ("note:Daily/x.md", "../x"):
-            with self.assertRaises(day.DayError):
+            with self.assertRaises(Told):
                 self.keep(plan, items=[{"id": id, "title": "x", "at": "15:00"}])
         self.assertEqual(self.keep(plan, items=[{"id": "task:../../x.md", "title": "x", "at": "", "rev": ""}])["changed"], 0)
         self.assertEqual(digest(self.vault), before)
@@ -417,7 +417,7 @@ class Day(unittest.TestCase):
 
     def test_closing_writes_only_what_was_chosen(self):
         self.evening_tasks()
-        home.save_link(self.home, "Finish the thesis", ["Thesis"])
+        goals.save_link(self.home, "Finish the thesis", ["Thesis"])
         before = {name: self.text(name) for name in ("church", "speak", "photos", "later", "letter")}
         result = self.close(self.evening(), church="tomorrow", speak="done", photos="let_go", letter="done")
         self.assertEqual(result, {"ok": True, "changed": 4, "failed": [], "lit": ["French", "Finish the thesis"]})
@@ -432,7 +432,7 @@ class Day(unittest.TestCase):
         evening = self.evening()
         self.assertEqual(([(i["title"], i["done"]) for i in evening["items"]], evening["loose"], evening["closed"]),
                          ([("speak", True), ("later", False), ("letter", True)], [], True))
-        shown = home.read_home(self.vault, as_of_epoch=NOW, timezone_name="UTC", kit_dir=self.tmp / "kits", state_dir=self.home).view
+        shown = home.read_home(self.vault, NOW, kit_dir=self.tmp / "kits", state_dir=self.home).view
         self.assertEqual(([g["recency"] for g in shown["goals"]["rows"]], shown["closed"], shown["loose"]["rows"]), (["lit", "lit"], True, []))
         self.assertEqual([i["title"] for i in self.view(tomorrow=True)["items"]], ["church"])
 
@@ -473,14 +473,14 @@ class Day(unittest.TestCase):
 
     def test_a_crash_while_closing_can_be_undone(self):
         self.evening_tasks()
-        before, real, calls = digest(self.vault), day._replace, []
+        before, real, calls = digest(self.vault), day.replace_file, []
 
         def crash(*args):
             calls.append(args)
             if len(calls) == 2:
                 raise KeyboardInterrupt
             real(*args)
-        with mock.patch.object(day, "_replace", crash), self.assertRaises(KeyboardInterrupt):
+        with mock.patch.object(day, "replace_file", crash), self.assertRaises(KeyboardInterrupt):
             self.close(self.evening(), church="done", speak="done", photos="let_go")
         self.assertNotEqual(digest(self.vault), before)
         self.assertEqual((self.undo()["failed"], digest(self.vault)), ([], before))
@@ -503,7 +503,7 @@ class Day(unittest.TestCase):
         self.close(evening, late, speak="done", church="tomorrow")
         self.assertIn("completedDate: '2026-11-28'", self.text("speak"))
         self.assertIn("planned: '2026-11-29T10:30'", self.text("church"))
-        with self.assertRaisesRegex(day.DayError, "over"):
+        with self.assertRaisesRegex(Told, "over"):
             self.close(evening, datetime(2026, 11, 29, 4, 0, tzinfo=UTC), later="done")
 
     def test_what_closing_refuses(self):
@@ -516,9 +516,9 @@ class Day(unittest.TestCase):
         result = self.close(evening, church="done", photos="done")
         self.assertEqual((result["changed"], len(result["failed"]), digest(self.vault)), (0, 2, before))
         for row in ({"choice": "archive"}, {"choice": "done", "at": "9"}, {"choice": "done", "id": "note:Daily/x.md"}):
-            with self.assertRaisesRegex(day.DayError, "Nothing was changed"):
+            with self.assertRaisesRegex(Told, "Nothing was changed"):
                 day.close(self.vault, {"day": evening["day"], "items": [{**evening["loose"][0], **row}]}, self.state, now=self.now, home_dir=self.home)
-        with self.assertRaisesRegex(day.DayError, "Nothing was changed"):
+        with self.assertRaisesRegex(Told, "Nothing was changed"):
             self.close(evening, daily="done")
         self.assertEqual(digest(self.vault), before)
 
@@ -530,10 +530,10 @@ class Day(unittest.TestCase):
                                    ([], None), ([status('a"b', 1)], None)):
             settings.write_text(json.dumps({**value, "customStatuses": statuses}))
             if expected:
-                self.assertEqual(day.done_status(self.vault), expected)
+                self.assertEqual(tasks.done_status(self.vault), expected)
             else:
-                with self.assertRaisesRegex(day.DayError, "completed"):
-                    day.done_status(self.vault)
+                with self.assertRaisesRegex(Told, "completed"):
+                    tasks.done_status(self.vault)
         # A status kept under another name than the settings say is not guessed at.
         settings.write_text(json.dumps({**value, "fieldMapping": {**FIELDS, "status": "state"}}))
         with mock.patch.object(day, "_read", side_effect=AssertionError):
@@ -543,7 +543,7 @@ class Day(unittest.TestCase):
         self.assertEqual((result["changed"], len(result["failed"])), (0, 1))
 
     def test_edits_keep_every_other_byte_or_refuse(self):
-        edit = lambda text, value='"2026-12-27T10:30"': day.edit_note(text, {"scheduled": value})
+        edit = lambda text, value='"2026-12-27T10:30"': tasks.edit_note(text, {"scheduled": value})
         for old, new in (('scheduled: 2026-12-01\n', 'scheduled: "2026-12-27T10:30"\n'), ("scheduled: '2026-12-01'\r\n", "scheduled: '2026-12-27T10:30'\r\n"),
                          ("scheduled:\n", 'scheduled: "2026-12-27T10:30"\n')):
             nl = "\r\n" if "\r" in old else "\n"
@@ -576,7 +576,7 @@ class Day(unittest.TestCase):
                             (("--not-a-goal", "--", "Finish the thesis"), None), (("--", "- odd", "Thesis"), ["Thesis"])):
             self.assertEqual(run("link", *args), {"ok": True})
             goal = "- odd" if "- odd" in args else "Finish the thesis"
-            self.assertEqual(home.load_links(self.tmp / "xdg/perseverance-ai/home")[goal], saved)
+            self.assertEqual(goals.load_links(self.tmp / "xdg/perseverance-ai/home")[goal], saved)
         plan["items"][0]["at"] = "22:00"
         self.assertEqual(run("keep", text=json.dumps(plan))["changed"], 1)
         self.assertEqual(run("undo"), {"ok": True, "failed": []})

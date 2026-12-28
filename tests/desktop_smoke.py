@@ -11,7 +11,7 @@ import sys
 import types
 from unittest import mock
 
-from ai_system import today
+from ai_system import start
 from today_smoke import FakeDesktop
 
 APPS = {"anki.desktop": ("anki", True), "zen.desktop": (None, False)}
@@ -58,15 +58,15 @@ def hyprland(answers: dict[str, str]) -> tuple[HyprDesktop, list[str]]:
 
 
 def test_every_desktop_can_do_what_start_asks() -> None:
-    asked = {name for name in vars(today.Desktop) if not name.startswith("_")}
+    asked = {name for name in vars(start.Desktop) if not name.startswith("_")}
     assert asked <= set(dir(HyprDesktop)), asked - set(dir(HyprDesktop))
     assert asked - {"classes_on"} <= set(dir(FakeDesktop)), asked - set(dir(FakeDesktop))
 
 
 def test_windows_come_latest_first_and_only_of_that_application() -> None:
     desktop, _ = hyprland({"clients": json.dumps(CLIENTS)})
-    assert desktop.windows("zen.desktop") == [today.Window("0xa2", "2"), today.Window("0xa1", "5")]
-    assert desktop.windows("anki.desktop") == [today.Window("0xb1", "2"), today.Window("0xb2", "2")]
+    assert desktop.windows("zen.desktop") == [start.Window("0xa2", "2"), start.Window("0xa1", "5")]
+    assert desktop.windows("anki.desktop") == [start.Window("0xb1", "2"), start.Window("0xb2", "2")]
     assert desktop.classes_on("2") == ["anki", "zen"] and desktop.classes_on("9") == []
     assert desktop.single_window("anki.desktop") and not desktop.single_window("zen.desktop")
 

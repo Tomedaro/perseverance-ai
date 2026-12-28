@@ -4,16 +4,15 @@ import QtQuick
 // flag at its time. The picture is drawn once a minute as a small image and enlarged without smoothing.
 Item {
     id: scape
-    property int now: 420            // minutes since midnight; 1440 = the day is over
+    property int now: from           // minutes since midnight; 1440 = the day is over
     property bool ahead: false       // a day that has not begun: dawn, and no clock
     property var flags: []           // {at, dur, n, mine, past, picked}; at in minutes
     property bool editable: false
     property int fire: -1            // where the user stopped, in minutes; -1 = nowhere
     property int rows: 62
-    property string mono
-    property string crt
-    readonly property int from: 420
-    readonly property int to: 1380
+    required property var hours       // of the user's day; the picture goes from the full hour before to the one after
+    readonly property int from: Math.floor(hours.first / 60) * 60
+    readonly property int to: Math.ceil(hours.last / 60) * 60
     signal pick(int index)
     signal move(int minutes)
     implicitHeight: picture.height + 34
@@ -26,16 +25,6 @@ Item {
     readonly property var trees: [0, 1.5, 3, 1.5, 0, .5, 2, .5]
     function peak(hills, x, base) { let m = base; for (let h of hills) m = Math.max(m, h[1] - Math.abs(x - h[0]) * h[2]); return m }
     function star(x, y) { let h = Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) % 420 === 0 }
-    function base64(text) {
-        const digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let out = [];
-        while (text.length % 3) text += "\n";
-        for (let i = 0; i < text.length; i += 3) {
-            const n = text.charCodeAt(i) << 16 | text.charCodeAt(i + 1) << 8 | text.charCodeAt(i + 2);
-            out.push(digits[n >> 18], digits[n >> 12 & 63], digits[n >> 6 & 63], digits[n & 63]);
-        }
-        return out.join("");
-    }
     function paint(minutes, H, fire) {
         const W = 291, small = H / 62, t = minutes / 60, sunX = Math.max(0, Math.min(1, (minutes - from) / (to - from))) * W;
         const up = Math.sin(Math.PI * Math.max(0, Math.min(12.5, t - 7)) / 12.5), day = Math.min(1, up * 2.2), night = t > 19.5 || t < 6.5;
@@ -69,14 +58,14 @@ Item {
             ["..7..", ".78..", ".787.", "67876", "54445"].forEach((row, j) => { for (let i = 0; i < 5; i++) if (row[i] !== ".") lines[foot + j - 4][left + i] = Number(row[i]) });
         }
         const xpm = ["/* XPM */\nstatic char *l[] = {\n\"" + W + " " + H + " 9 1\""].concat(colors.map((c, i) => "\"" + i + " c " + c + "\""), lines.map(l => "\"" + l.join("") + "\"")).join(",\n") + "};\n";
-        return "data:image/x-xpixmap;base64," + base64(xpm);
+        return "data:image/x-xpixmap;base64," + Qt.btoa(Array.from(xpm, c => c.charCodeAt(0)));
     }
-    component Tick: Text { color: "#b67432"; font.family: scape.mono; font.pixelSize: 10; textFormat: Text.PlainText }
+    component Tick: Text { color: "#b67432"; font.family: Theme.mono; font.pixelSize: 10; textFormat: Text.PlainText }
 
     Image { id: picture; width: parent.width; height: scape.rows * 3; smooth: false; cache: false; source: scape.visible && scape.width > 0 ? scape.paint(scape.ahead ? scape.from : scape.now, scape.rows, scape.fire) : "" }
     Rectangle { y: picture.height; width: parent.width; height: 1; color: "#5a4410" }
     Repeater {
-        model: [8, 10, 12, 14, 16, 18, 20, 22]
+        model: Array.from({length:Math.ceil((scape.to - scape.from) / 120)}, (_, k) => scape.from / 60 + 1 + 2 * k)
         Tick { required property int modelData; visible: scape.ahead || Math.abs(modelData * 60 - scape.now) > 55; x: scape.place(modelData * 60) - width / 2; y: picture.height + 14; text: String(modelData).padStart(2, "0") }
     }
     Tick { visible: !scape.ahead && scape.now < 1440; color: "#ffb000"; x: Math.max(0, Math.min(scape.width - width, scape.place(scape.now) - width / 2)); y: picture.height + 14; text: String(Math.floor(scape.now / 60)).padStart(2, "0") + ":" + String(scape.now % 60).padStart(2, "0") }
@@ -89,7 +78,7 @@ Item {
             Column { x: -1; y: picture.height - 50; spacing: 3; Repeater { model: flag.modelData.mine ? 1 : 7; Rectangle { width: 2; height: flag.modelData.mine ? 50 : 4; color: "#ffb000" } } }
             Rectangle {
                 x: -1; y: picture.height - 66; width: 20; height: 17; color: flag.modelData.mine ? "#ffb000" : "#0c0a04"; border.color: flag.modelData.picked ? "#ffdc8a" : "#ffb000"; border.width: 2
-                Text { anchors.centerIn: parent; text: flag.modelData.n; font.family: scape.crt; font.pixelSize: 16; color: flag.modelData.mine ? "#0c0a04" : "#ffb000"; textFormat: Text.PlainText }
+                Text { anchors.centerIn: parent; text: flag.modelData.n; font.family: Theme.crt; font.pixelSize: 16; color: flag.modelData.mine ? "#0c0a04" : "#ffb000"; textFormat: Text.PlainText }
             }
         }
     }
@@ -105,7 +94,7 @@ Item {
         }
         cursorShape: held ? Qt.ClosedHandCursor : at(mouseX) >= 0 ? Qt.OpenHandCursor : Qt.ArrowCursor
         onPressed: mouse => { let i = at(mouse.x); held = i >= 0; if (held) { grip = mouse.x - scape.place(scape.flags[i].at); scape.pick(i) } }
-        onPositionChanged: mouse => { if (held) scape.move(Math.round(((mouse.x - grip) / width * (scape.to - scape.from) + scape.from) / 15) * 15) }
+        onPositionChanged: mouse => { if (held) scape.move(Math.round(((mouse.x - grip) / width * (scape.to - scape.from) + scape.from) / scape.hours.step) * scape.hours.step) }
         onReleased: held = false
     }
 }

@@ -8,18 +8,19 @@ import stat
 import subprocess
 import sys
 import tempfile
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from ai_system import home, resume, today
-from ai_system.current_situation import build_tasknotes_situation
+from ai_system import goals, home, kits, resume, tasks
+from ai_system.files import Told
 from same_vault import reuse_reads
 from tasknotes_reader_smoke import NOW, digest, empty_vault, use_contract
 from today_smoke import APPS, ASKED, FRENCH, PRACTICE, FakeDesktop, Launcher, note
 
 ROOT = Path(__file__).resolve().parents[1]
-MOMENT = datetime.fromtimestamp(NOW, timezone.utc)
+MOMENT = NOW
+NOTHING = home.Local({}, {}, {}, {"on": None, "places": {}, "finished": {}}, {"allowed": {}, "sets": {}})
 
 
 def t(vault: Path, name: str, *, scheduled: str | None = None, estimate: int | None = None,
@@ -43,8 +44,7 @@ def t(vault: Path, name: str, *, scheduled: str | None = None, estimate: int | N
 def read(vault: Path, temp: str, goals: str | None = None, now: datetime = MOMENT) -> home.Home:
     if goals is not None:
         note(vault, "Perseverance/Goals.md", goals)
-    return home.read_home(vault, as_of_epoch=int(now.timestamp()), timezone_name="UTC", kit_dir=Path(temp) / "kits",
-                          state_dir=Path(temp) / "home")
+    return home.read_home(vault, now, kit_dir=Path(temp) / "kits", state_dir=Path(temp) / "home")
 
 
 def vault_in(temp: str) -> Path:
@@ -94,9 +94,7 @@ def test_archived_and_skipped_tasks_are_not_loose_ends():
         {"id": "s", "path": "Tasks/s.md", "title": "skipped", "status": "skip", "archived": False, "skipped": True},
         {"id": "k", "path": "Tasks/k.md", "title": "kept", "status": "open", "archived": False}]}
     with tempfile.TemporaryDirectory() as temp:
-        situation = build_tasknotes_situation(Path(temp), as_of_epoch=NOW, timezone_name="UTC", snapshot=snapshot)
-        h = home.build_home(Path(temp), snapshot, situation, as_of_epoch=NOW, timezone_name="UTC", kits={},
-                            let_go={}, goals_text=None)
+        h = home.build_home(Path(temp), snapshot, NOW, NOTHING, None)
         assert [r["title"] for r in h.view["loose"]["rows"]] == ["kept"], h.view["loose"]
 
 
@@ -111,18 +109,14 @@ def test_what_was_skipped_today_is_not_offered():
         {"id": "h", "path": "Tasks/h.md", "title": "habit", **daily}],
         "entries": [entry("s", "scheduled", isSkipped=True), entry("r", "recurring", isSkipped=True), entry("h", "recurring")]}
     with tempfile.TemporaryDirectory() as temp:
-        situation = build_tasknotes_situation(Path(temp), as_of_epoch=NOW, timezone_name="UTC", snapshot=snapshot)
-        view = home.build_home(Path(temp), snapshot, situation, as_of_epoch=NOW, timezone_name="UTC", kits={},
-                               let_go={}, goals_text=None).view
+        view = home.build_home(Path(temp), snapshot, NOW, NOTHING, None).view
         assert [r["title"] for r in view["today"]["rows"]] == [r["title"] for r in view["now"]] == ["habit"], view
 
 
 def test_more_task_notes_than_can_be_read_are_named_as_the_reason():
     snapshot = {"complete": False, "source_version": "test", "warnings": ["task_limit"], "tasks": [], "entries": [], "timeblocks": []}
     with tempfile.TemporaryDirectory() as temp:
-        situation = build_tasknotes_situation(Path(temp), as_of_epoch=NOW, timezone_name="UTC", snapshot=snapshot)
-        view = home.build_home(Path(temp), snapshot, situation, as_of_epoch=NOW, timezone_name="UTC", kits={},
-                               let_go={}, goals_text=None).view
+        view = home.build_home(Path(temp), snapshot, NOW, NOTHING, None).view
         assert view["message"].startswith("You have more than 5000 task notes"), view
 
 
@@ -147,12 +141,12 @@ def test_let_go_hides_until_the_task_changes_and_undo_restores_it():
                         lambda: home.undo_let_go("task:Tasks/never.md", state)):
             try:
                 refused()
-            except home.ActionError:
+            except Told:
                 continue
             raise AssertionError("refused action ran")
-        for junk in ("{not json", json.dumps({"version": 2, "items": []}), " " * (home.MAX_LET_GO_BYTES + 1)):
+        for junk in ("{not json", "[]", '{"task:Tasks/pile.md": 3}'):
             (state / "let-go.json").write_text(junk, encoding="utf-8")
-            assert home.load_let_go(state) == {}
+            assert tasks.load_let_go(state) == {}
             assert len(read(vault, temp).view["loose"]["rows"]) == 2
 
 
@@ -179,21 +173,21 @@ Finish by March.
 
 
 def test_goals_note_headings_and_milestones():
-    goals = home.parse_goals(GOALS)
-    assert goals == [home.Goal("French", (("Introduce myself", True), ("Describe my job", False),
+    found = goals.parse_goals(GOALS)
+    assert found == [goals.Goal("French", (("Introduce myself", True), ("Describe my job", False),
                                           ("Say why this company", True))),
-                     home.Goal("Thesis", ())], goals
+                     goals.Goal("Thesis", ())], found
     many = "".join(f"## G{n}\n" + "".join(f"- [ ] m{m}\n" for m in range(10)) for n in range(8))
-    parsed = home.parse_goals(many)
-    assert len(parsed) == home.MAX_GOALS and all(len(g.milestones) == home.MAX_MILESTONES for g in parsed)
-    assert home.parse_goals("## Bad\x07name\n## " + "x" * 81 + "\n## Fine\n- [ ] ok\x07\n") == [home.Goal("Fine", ())]
+    parsed = goals.parse_goals(many)
+    assert len(parsed) == goals.MAX_GOALS and all(len(g.milestones) == goals.MAX_MILESTONES for g in parsed)
+    assert goals.parse_goals("## Bad\x07name\n## " + "x" * 81 + "\n## Fine\n- [ ] ok\x07\n") == [goals.Goal("Fine", ())]
 
 
 def test_everything_below_a_second_top_heading_is_background():
     background = "# Around the goals\n## Constraints\n- [ ] Not a milestone\n## Open questions\n"
-    assert home.parse_goals(GOALS + background) == home.parse_goals(GOALS)
-    assert home.parse_goals("## French\n" + "# My notes\n## Thesis\n" + background) == [home.Goal("French", ()), home.Goal("Thesis", ())]
-    assert home.parse_goals("# Goals\n```\n# a comment in code\n```\n## French\n") == [home.Goal("French", ())]
+    assert goals.parse_goals(GOALS + background) == goals.parse_goals(GOALS)
+    assert goals.parse_goals("## French\n" + "# My notes\n## Thesis\n" + background) == [goals.Goal("French", ()), goals.Goal("Thesis", ())]
+    assert goals.parse_goals("# Goals\n```\n# a comment in code\n```\n## French\n") == [goals.Goal("French", ())]
 
 
 def test_the_projects_of_a_goal_are_the_users_choice():
@@ -202,36 +196,41 @@ def test_the_projects_of_a_goal_are_the_users_choice():
         t(vault, "spoke", status="done", projects=("French",), completed="2026-11-20")
         t(vault, "cards", status="done", projects=("Anki Recovery",), completed="2026-11-28")
 
-        def goals() -> dict:
+        def shown() -> dict:
             return read(vault, temp, goals="# Goals\n## French\n## Constraints\n").view["goals"]
 
         def french() -> tuple:
-            row = goals()["rows"][0]
+            row = shown()["rows"][0]
             return row["projects"], row["days"], row["matched"]
         assert french() == (["French"], 8, True), french()  # by its name, until the user chooses
-        home.save_link(state, "French", ["French", "Anki Recovery"])
+        goals.save_link(state, "French", ["French", "Anki Recovery"])
         assert french() == (["Anki Recovery", "French"], 0, True), french()
         # A chosen project without an open task stays visible, so that changing the choice does not lose it.
         t(vault, "cards", status="done", projects=("Anki Recovery",), completed="2026-11-28", extra="tags: [archived]\n")
-        home.save_link(state, "French", ["French", "Anki Recovery", "Someday"])
-        assert french() == (["Anki Recovery", "French", "Someday"], 0, True) and goals()["projects"] == ["Anki Recovery", "French", "Someday"], goals()
-        home.save_link(state, "French", [])
+        goals.save_link(state, "French", ["French", "Anki Recovery", "Someday"])
+        assert french() == (["Anki Recovery", "French", "Someday"], 0, True) and shown()["projects"] == ["Anki Recovery", "French", "Someday"], shown()
+        goals.save_link(state, "French", [])
         assert french() == ([], None, False), french()
-        home.save_link(state, "Constraints", None)
-        assert [g["name"] for g in goals()["rows"]] == ["French"] and goals()["not_goals"] == ["Constraints"]
-        home.save_link(state, "Constraints", [])
-        assert [g["name"] for g in goals()["rows"]] == ["French", "Constraints"] and goals()["not_goals"] == []
-        # Files written before change 0022, and damaged ones.
-        (state / "goal-links.json").write_text('{"French": "Anki Recovery", "Constraints": "", "Odd": 3, "Worse": [1]}')
-        assert home.load_links(state) == {"French": ["Anki Recovery"], "Constraints": []}
+        goals.save_link(state, "Constraints", None)
+        assert [g["name"] for g in shown()["rows"]] == ["French"] and shown()["not_goals"] == ["Constraints"]
+        goals.save_link(state, "Constraints", [])
+        assert [g["name"] for g in shown()["rows"]] == ["French", "Constraints"] and shown()["not_goals"] == []
+        (state / "goal-links.json").write_text('{"French": ["Anki Recovery"], "Constraints": null, "Odd": 3, "Worse": [1]}')  # damaged
+        assert goals.load_links(state) == {"French": ["Anki Recovery"], "Constraints": None}
         assert french() == (["Anki Recovery"], 0, True), french()
+
+
+def test_what_a_model_is_told_about_a_goal_is_that_goal_and_nothing_else():
+    text = "# Goals\n## French\nB1\n### Later\nC1\n~~~\n```\n~~~\n## Learn C#\nloops\n# Around\n## French\nPRIVATE background\n"
+    assert goals.goal_text(text, ["French"]) == "B1\n### Later\nC1\n~~~\n```\n~~~"
+    assert goals.goal_text(text, ["Learn C#"]) == "loops" and goals.goal_text(text, []) == goals.goal_text(text, ["Around"]) == ""
 
 
 def test_missing_and_oversized_goals_notes():
     with tempfile.TemporaryDirectory() as temp:
         vault = vault_in(temp)
-        goals = read(vault, temp).view["goals"]
-        assert goals == {"note": False, "rows": [], "projects": [], "not_goals": []}, goals
+        shown = read(vault, temp).view["goals"]
+        assert shown == {"note": False, "rows": [], "projects": [], "not_goals": []}, shown
         big = "## French\n" + "x" * (40 * 1024)
         view = read(vault, temp, goals=big).view
         assert view["goals"]["note"] is True and view["goals"]["rows"] == []
@@ -258,9 +257,9 @@ def test_recency_comes_only_from_recorded_completions():
         t(vault, "drill", scheduled="2026-11-01", projects=("Thesis",),
           extra="recurrence: 'FREQ=DAILY'\ncomplete_instances: ['2026-11-25']\n")
         t(vault, "now", scheduled="2026-11-28T12:00:00Z", projects=("Job search",), estimate=30)
-        kit, _ = today.resolve_kit({"project": "Job search", "steps": FRENCH}, user_texts=[ASKED], vault=vault,
+        kit, _ = kits.resolve_kit({"project": "Job search", "steps": FRENCH}, user_texts=[ASKED], vault=vault,
                                    apps=APPS)
-        today.save_kit(Path(temp) / "kits", kit, now=datetime(2026, 11, 28))
+        kits.save_kit(Path(temp) / "kits", kit, now=NOW)
         h = read(vault, temp, goals="## French\n## Thesis\n## Job search\n")
         home.start(h, "task:Tasks/now.md", desktop=FakeDesktop(), state_dir=Path(temp) / "home",
                    now=MOMENT, emit=lambda _: None, sleep=lambda _: None)  # Start is not evidence of work
@@ -329,11 +328,20 @@ def test_view_states_map_to_the_now_card():
         assert [r["action"] for r in view["today"]["rows"]] == [None, "start", "start"], view["today"]
         (vault / "Tasks/broken.md").write_text("---\ntitle: [broken\n---\n", encoding="utf-8")
         view = read(vault, temp).view
-        assert view["state"] == "incomplete" and view["now"] == [] and view["message"] == home.INCOMPLETE_MESSAGE
+        assert view["state"] == "incomplete" and view["now"] == [] and view["message"] == home.INCOMPLETE_MESSAGE + " Look at “broken” in Obsidian."
         (vault / "Tasks/broken.md").unlink()
         use_contract(vault, "0.3.0-rc.8")
         view = read(vault, temp).view
         assert view["state"] == "incomplete" and view["message"] == home.UNSUPPORTED_MESSAGE, view
+
+
+def test_an_entry_that_cannot_be_shown_is_named():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = vault_in(temp)
+        t(vault, "one", scheduled="2026-11-28T12:00:00Z", estimate=30)
+        note(vault, "Daily/2026-11-28.md", "---\ntimeblocks:\n  - {id: b, title: Night, startTime: '23:00', endTime: '01:00'}\n---\n")
+        view = read(vault, temp).view
+        assert view["state"] == "now" and "“2026-11-28”" in view["odd"], view
 
 
 def test_start_runs_the_kit_once_then_settles_and_retry_runs_only_named_steps():
@@ -341,8 +349,8 @@ def test_start_runs_the_kit_once_then_settles_and_retry_runs_only_named_steps():
         vault, state = vault_in(temp), Path(temp) / "home"
         note(vault, "French/Care conversations.md", PRACTICE)
         t(vault, "speak", scheduled="2026-11-28T12:00:00Z", estimate=30, projects=("French",))
-        kit, _ = today.resolve_kit({"project": "French", "steps": FRENCH}, user_texts=[ASKED], vault=vault, apps=APPS)
-        today.save_kit(Path(temp) / "kits", kit, now=datetime(2026, 11, 28))
+        kit, _ = kits.resolve_kit({"project": "French", "steps": FRENCH}, user_texts=[ASKED], vault=vault, apps=APPS)
+        kits.save_kit(Path(temp) / "kits", kit, now=NOW)
         h = read(vault, temp)
         assert h.view["now"][0]["action"] == "start" and h.view["today"]["rows"][0]["action"] == "start"
         assert h.view["now"][0]["opens"] == "Care conversations › Offering help · Anki · ChatGPT · LearnHarness"
@@ -350,12 +358,12 @@ def test_start_runs_the_kit_once_then_settles_and_retry_runs_only_named_steps():
         desktop = FakeDesktop(fail={"learnharness.desktop"})
         home.start(h, "task:Tasks/speak.md", desktop=desktop, state_dir=state, emit=lines.append,
                    sleep=sleeps.append, now=MOMENT)
-        assert lines == [{"ok": True, "ran": True, "failed": [{"index": 3, "label": "LearnHarness"}],
+        assert lines == [{"ok": True, "failed": [{"index": 3, "label": "LearnHarness"}],
                           "workspace_failed": False}], lines
         assert len(sleeps) == home.SETTLE_PASSES
         home.start(h, "task:Tasks/speak.md", desktop=desktop, state_dir=state, emit=lines.append,
                    sleep=sleeps.append, now=MOMENT + timedelta(seconds=5))
-        assert lines[-1] == {"ok": True, "ran": False, "failed": [], "workspace_failed": False}
+        assert lines[-1] == {"ok": True, "failed": [], "workspace_failed": False}
         retried = FakeDesktop()
         home.retry(h, "task:Tasks/speak.md", [3], desktop=retried, emit=lines.append, sleep=lambda _: None)
         assert lines[-1]["failed"] == [] and ("launch", "learnharness.desktop") in retried.calls
@@ -368,7 +376,7 @@ def test_start_runs_the_kit_once_then_settles_and_retry_runs_only_named_steps():
                         lambda: home.open_row(h, "task:Tasks/elsewhere.md", Launcher())):
             try:
                 refused()
-            except home.ActionError:
+            except Told:
                 continue
             raise AssertionError("refused action ran")
         assert digest(vault) == before
@@ -386,7 +394,7 @@ def test_a_task_without_a_kit_starts_on_a_fresh_workspace_and_opens_nothing():
             home.start(read(vault, temp), "task:Tasks/letter.md", desktop=desktop, state_dir=state, now=MOMENT,
                        emit=lines.append, sleep=sleeps.append)
             assert desktop.calls == [("enter",)] and sleeps == [], desktop.calls
-            assert lines == [{"ok": True, "ran": True, "failed": [], "workspace_failed": False}], lines
+            assert lines == [{"ok": True, "failed": [], "workspace_failed": False}], lines
             on = read(vault, temp).view["resume"]["on"]
             assert on == {"id": "task:Tasks/letter.md", "title": "letter", "project": None, "repeats": False,
                           "opens": None, "kit": None, "scope": None, "prepare": None, "since": "12:15", "line": "", "back": True,
@@ -398,7 +406,7 @@ def test_a_task_without_a_kit_starts_on_a_fresh_workspace_and_opens_nothing():
             assert read(vault, temp).view["resume"]["on"]["back"] is False
             try:
                 home.back(state, now=MOMENT, desktop=went)
-            except home.ActionError:
+            except Told:
                 pass
             else:
                 raise AssertionError("went to a workspace of an earlier session")
@@ -507,19 +515,19 @@ def test_the_apps_of_the_task_are_named_only_while_it_runs_and_never_stop_a_stop
 
 def test_what_start_opens_is_remembered_for_a_project_or_one_task():
     with tempfile.TemporaryDirectory() as temp:
-        vault, kits = vault_in(temp), Path(temp) / "kits"
+        vault, folder = vault_in(temp), Path(temp) / "kits"
         t(vault, "speak", projects=("French", "Work"))
         t(vault, "read", projects=("French",))
         t(vault, "alone")
         before = digest(vault)
 
         def remember(name, keep, for_all, workspace=0):
-            return home.remember(read(vault, temp), f"task:Tasks/{name}.md", keep, for_all, workspace=workspace, kit_dir=kits,
+            return home.remember(read(vault, temp), f"task:Tasks/{name}.md", keep, for_all, workspace=workspace, kit_dir=folder,
                                  apps=APPS, now=MOMENT)
 
         def opens(name):
             h = read(vault, temp)
-            kit = today.kit_for(h.tasks[f"task:Tasks/{name}.md"], h.kits)
+            kit = kits.kit_for(h.tasks[f"task:Tasks/{name}.md"], h.kits)
             return kit and (kit.opens, not kit.note)
 
         assert remember("speak", ["app:anki.desktop", "page:https://www.lemonde.fr/x", "app:anki.desktop"], True) == ["Anki", "lemonde.fr"]
@@ -537,8 +545,8 @@ def test_what_start_opens_is_remembered_for_a_project_or_one_task():
         rows = {r["title"]: (r["kit"], r["scope"]) for r in read(vault, temp).view["loose"]["rows"]}
         assert rows["speak"] == rows["read"] == ({"labels": ["ChatGPT"], "all": True, "workspace": 4}, "French"), rows
         assert rows["alone"] == ({"labels": [], "all": False, "workspace": 0}, None), rows
-        assert stat.S_IMODE((kits / "kits.json").stat().st_mode) == 0o600
-        saved = (kits / "kits.json").read_bytes()
+        assert stat.S_IMODE((folder / "kits.json").stat().st_mode) == 0o600
+        saved = (folder / "kits.json").read_bytes()
         for name, keep, for_all, workspace in (
                 ("read", ["app:gone.desktop"], True, 0), ("read", ["page:http://a.example"], True, 0),
                 ("read", ["page:javascript:alert(1)"], True, 0), ("read", ["step:4"], True, 0),
@@ -547,10 +555,10 @@ def test_what_start_opens_is_remembered_for_a_project_or_one_task():
                 ("read", [], True, 11), ("read", [], True, "4"), ("read", [], True, None)):
             try:
                 remember(name, keep, for_all, workspace)
-            except home.ActionError:
+            except Told:
                 continue
             raise AssertionError(f"remembered {keep} for {name}")
-        assert (kits / "kits.json").read_bytes() == saved and digest(vault) == before
+        assert (folder / "kits.json").read_bytes() == saved and digest(vault) == before
 
 
 def test_the_started_task_can_be_given_a_line_and_keeps_it_when_left():
@@ -580,7 +588,7 @@ def test_open_rows_and_goal_headings():
                                  "obsidian://open?vault=My%20Vault&file=Perseverance%2FGoals"], launcher.uris
         try:
             home.open_goals(vault, "Thesis", launcher)
-        except home.ActionError:
+        except Told:
             return
         raise AssertionError("opened a missing heading")
 
@@ -608,7 +616,7 @@ def test_commands_print_one_json_line_leave_the_vault_alone_and_start_no_model()
             return json.loads(lines[0])
 
         view = run("view")
-        assert view["version"] == home.VIEW_VERSION and view["goals"]["rows"][0]["milestones"] == [
+        assert view["version"] == 1 and view["goals"]["rows"][0]["milestones"] == [
             {"text": "Describe my job", "done": False}], view
         assert run("let-go", "task:Tasks/pile.md") == {"ok": True}
         assert run("undo-let-go", "task:Tasks/pile.md") == {"ok": True}

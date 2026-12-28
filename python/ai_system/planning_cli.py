@@ -19,62 +19,44 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 from zoneinfo import ZoneInfo
 
-from .activitywatch_observation import ActivityWatchPolicy
-from .current_situation import build_tasknotes_situation
+from . import settings
+from .activity import activity_state
+from .files import Refused
+from .goals import GOALS_NOTE, read_goals_note, write_goals_note
+from .kits import HINTS, DesktopApp, Kit, Step, installed_apps, kit_for, load_kits, resolve_kit, save_kit
+from .model import ClaudeModel, CodexModel, Model, claude_config_dir
 from .planning import (
     CLAUDE_MODELS,
-    GOALS_NOTE,
     MODES,
-    ClaudeModel,
-    CodexModel,
+    PROPOSAL_SCHEMA,
     ModelChoice,
-    PlanningModel,
-    PlanningUnavailable,
     Proposal,
     append_log,
     build_prompt,
     choose_mode,
-    claude_config_dir,
-    create_task,
     list_models,
-    local_zone_name,
-    read_goals_note,
     session_log_path,
-    situation_summary,
     validate_proposal,
-    write_goals_note,
 )
 from .reminders import KINDS, remind
-from .tasknotes_reader import read_tasknotes_snapshot
-from .today import (
-    HINTS,
-    DesktopApp,
-    Kit,
-    Step,
-    default_state_dir,
-    installed_apps,
-    kit_for,
-    load_kits,
-    resolve_kit,
-    save_kit,
-)
-
-DEFAULT_VAULT = Path.home() / "Sync" / "Perseverance.Gu"
+from .settings import local_zone_name
+from .tasknotes_reader import read_snapshot
+from .tasks import create_task
 
 
 @dataclass
 class PlanningSession:
     vault: Path
-    model: PlanningModel
+    model: Model
     timezone_name: str
     mode: str | None = None
-    activitywatch: ActivityWatchPolicy | None = None
+    activitywatch: bool = False
     log_path: Path | None = None
     clock: Callable[[], float] = time.time
     history: list[dict[str, str]] = field(default_factory=list)
     goals_hash: str = ""
     on_model_change: Callable[[ModelChoice], None] | None = None
-    backends: dict[str, PlanningModel] = field(default_factory=dict)
+    backends: dict[str, Model] = field(default_factory=dict)
     # Start kits (change 0013): where approved kits live and how installed apps are listed.
     kit_dir: Path | None = None
     apps: Callable[[], Mapping[str, DesktopApp]] = installed_apps
@@ -88,23 +70,19 @@ class PlanningSession:
             append_log(self.log_path, {"at": self.now().isoformat(timespec="seconds"), **record})
 
     def turn(self, user_text: str) -> Proposal:
-        """Send one user message; returns a validated proposal. Raises PlanningUnavailable."""
+        """Send one user message; returns a validated proposal. Raises Refused."""
         now = self.now()
-        epoch = int(self.clock())
         goals, self.goals_hash = read_goals_note(self.vault)
-        snapshot = read_tasknotes_snapshot(self.vault, as_of_epoch=epoch, timezone_name=self.timezone_name)
-        situation = build_tasknotes_situation(self.vault, as_of_epoch=epoch, timezone_name=self.timezone_name,
-                                              activitywatch=self.activitywatch, snapshot=snapshot)
+        snapshot = read_snapshot(self.vault, now)
+        activity = activity_state(now) if self.activitywatch else None
         if self.mode is None:
             self.mode = choose_mode(has_goals=bool(goals), now=now)
         pending = [{"role": "user", "text": user_text}]
-        tasks = snapshot.get("tasks") if isinstance(snapshot.get("tasks"), list) else []
-        self.last_tasks = tasks
+        tasks = self.last_tasks = snapshot["tasks"]
         kits = load_kits(self.kit_dir) if self.kit_dir is not None else {}
         kit_projects = sorted({name for kit in kits.values() for name in kit.projects}, key=str.casefold)
         prompt = build_prompt(mode=self.mode, now=now, goals_note=goals, tasks=tasks,
-                              tasks_complete=situation["planning_source"]["complete"],
-                              situation=situation_summary(situation), history=self.history + pending,
+                              tasks_complete=snapshot["complete"], activity=activity, history=self.history + pending,
                               kit_projects=kit_projects)
         proposal = validate_proposal(self.model.propose(prompt), today=now.date(),
                                      existing_titles={str(t.get("title", "")) for t in tasks})
@@ -136,7 +114,7 @@ class PlanningSession:
                     # Refuse if the note changed after the model saw it.
                     write_goals_note(self.vault, proposal.goals_note, expected_hash=self.goals_hash)
                     outcome.append("accepted goals note")
-                except PlanningUnavailable as error:
+                except Refused as error:
                     outcome.append(f"could not save goals note: {error.code}")
             else:
                 outcome.append("declined goals note")
@@ -148,7 +126,7 @@ class PlanningSession:
             try:
                 create_task(self.vault, task, created=created)
                 outcome.append(f"created task: {task.title}")
-            except PlanningUnavailable as error:
+            except Refused as error:
                 outcome.append(f"could not create task {task.title}: {error.code}")
         if proposal.start_kit is not None:
             project = proposal.start_kit.projects[0]
@@ -253,7 +231,7 @@ SWITCHABLE = ("model_usage_limit", "model_unavailable", "model_not_logged_in")
 PROVIDER_NAMES = {"codex": "ChatGPT / Codex", "claude": "Claude"}
 
 
-def _key(choice: ModelChoice | PlanningModel) -> tuple[str, str | None]:
+def _key(choice: ModelChoice | Model) -> tuple[str, str | None]:
     return (choice.provider, choice.slug if isinstance(choice, ModelChoice) else choice.model)
 
 
@@ -333,7 +311,7 @@ def run(session: PlanningSession, *, models: list[ModelChoice] = (), ask: Callab
         while True:
             try:
                 proposal = session.turn(line)
-            except PlanningUnavailable as error:
+            except Refused as error:
                 if error.code == "model_usage_limit":
                     exhausted.add(_key(session.model))
                     show(f"\nThis model is out of usage{f' ({error.detail})' if error.detail else ''}. "
@@ -357,7 +335,7 @@ def run(session: PlanningSession, *, models: list[ModelChoice] = (), ask: Callab
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="perseverance-plan",
                                      description="Plan with Perseverance; proposals change nothing until you accept")
-    parser.add_argument("--vault", type=Path, default=DEFAULT_VAULT)
+    parser.add_argument("--vault", type=Path, default=settings.VAULT)
     parser.add_argument("--timezone", default=None, help="IANA zone (default: system)")
     parser.add_argument("--mode", choices=MODES, default=None, help="default: chosen from goals note and time of day")
     parser.add_argument("--model", default=None,
@@ -385,7 +363,7 @@ def _login_claude() -> int:
     config.mkdir(mode=0o700, exist_ok=True)
     try:
         claude = ClaudeModel.from_path().claude
-    except PlanningUnavailable as error:
+    except Refused as error:
         print(f"Cannot sign in: {error}", file=sys.stderr)
         return 3
     env = {**os.environ, "CLAUDE_CONFIG_DIR": str(config)}
@@ -405,11 +383,11 @@ def _start(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         ZoneInfo(zone_name)
     except Exception:
         parser.error(f"unknown timezone {zone_name}")
-    backends: dict[str, PlanningModel] = {}
+    backends: dict[str, Model] = {}
     for provider, factory in (("codex", CodexModel.from_path), ("claude", ClaudeModel.from_path)):
         try:
-            backends[provider] = factory()
-        except PlanningUnavailable:
+            backends[provider] = factory(schema=PROPOSAL_SCHEMA)
+        except Refused:
             pass
     if not backends:
         print("Cannot start planning: neither codex nor claude is available", file=sys.stderr)
@@ -427,8 +405,8 @@ def _start(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     session = PlanningSession(
         vault=args.vault.expanduser(), model=backends[start.provider].with_model(start.slug),
         timezone_name=zone_name, mode=args.mode,
-        activitywatch=None if args.no_activitywatch else ActivityWatchPolicy(), backends=backends,
-        kit_dir=default_state_dir(),
+        activitywatch=not args.no_activitywatch, backends=backends,
+        kit_dir=settings.state_dir("today"),
         on_model_change=lambda m: memory.write_text(f"{m.provider}:{m.slug or 'default'}", encoding="utf-8"))
     session.log_path = session_log_path(session.now())
     return run(session, models=[] if args.model else models)

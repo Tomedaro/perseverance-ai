@@ -11,24 +11,22 @@ example that is shown afterwards. `day.prepare_task` makes the call. Everything 
 """
 from __future__ import annotations
 
-import json
-import os
 import re
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from .io_utils import atomic_write_json
-from .planning import PlanningUnavailable
+from .files import Refused, one_line, read_json, write_state
+from .model import Question
 
 LANGUAGES = {name: language for language, names in {
     "French": "french français francais французский", "English": "english anglais английский", "German": "german deutsch немецкий",
     "Spanish": "spanish español испанский", "Italian": "italian italiano итальянский", "Chinese": "chinese mandarin 中文 китайский",
     "Russian": "russian русский", "Japanese": "japanese 日本語 японский", "Portuguese": "portuguese português португальский",
 }.items() for name in names.split()}
-MAX_BYTES = 256 * 1024
 MAX_SETS, MAX_MISSING, MAX_ASKED = 30, 12, 6
-MAX_GOAL = 1500
-WORDS = (3, 6)
+WORDS = (3, 6)  # how many are taken; five are asked for
+LONGEST = {"question": 220, "begin": 120, "example": 700}  # beyond what is asked for, it is not shown
+MAX_WORD = 60
 
 INSTRUCTIONS = """\
 You prepare one short speaking exercise for one adult who learns a language alone, at home, often tired after work. They \
@@ -52,13 +50,9 @@ _WORD = {"type": "object", "additionalProperties": False, "required": ["hint", "
 _PARTS = {"fits": {"type": "boolean"}, "question": _TEXT, "words": {"type": "array", "items": _WORD}, "begin": _TEXT, "example": _TEXT}
 SCHEMA = {"type": "object", "additionalProperties": False, "required": list(_PARTS), "properties": _PARTS}
 
-PROBLEMS = {
-    "model_usage_limit": "ChatGPT’s usage limit is reached, so nothing is prepared. START works as always.",
-    "model_not_logged_in": "ChatGPT is logged out, so nothing is prepared. Run “codex login” in a terminal.",
-    "model_network_error": "No connection to ChatGPT, so nothing is prepared. START works as always.",
-}
-NO_ANSWER = "Nothing came back this time. START works as always."
-LIMIT = "{} questions today is the limit, so nothing more is prepared today."
+
+QUESTION = Question(INSTRUCTIONS, SCHEMA, seconds=90, nothing="Nothing came back this time. START works as always.",
+                    instead="START works as always.")
 
 
 def language(projects: Sequence[str]) -> str | None:
@@ -66,29 +60,16 @@ def language(projects: Sequence[str]) -> str | None:
     return next((LANGUAGES[word] for p in projects if (word := (p.casefold().split() or [""])[0]) in LANGUAGES), None)
 
 
-def _line(value: Any, limit: int) -> str:
-    return " ".join(value.split())[:limit] if isinstance(value, str) else ""
-
-
 # --- The file ------------------------------------------------------------------------
 
+
 def load(state_dir: Path) -> dict[str, dict[str, Any]]:
-    try:
-        data = json.loads((Path(state_dir) / "prepared.json").read_text(encoding="utf-8")[:MAX_BYTES])
-    except (OSError, ValueError):
-        data = {}
-    data = data if isinstance(data, dict) else {}
+    data = read_json(state_dir / "prepared.json")
     return {part: value if isinstance(value := data.get(part), dict) else {} for part in ("allowed", "sets", "missing", "asked", "refused")}
 
 
-def _save(state_dir: Path, state: Mapping[str, Any]) -> None:
-    folder = Path(state_dir)
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    path = folder / "prepared.json"
-    if not path.exists():
-        path.touch(mode=0o600)
-    atomic_write_json(path, state)
-    os.chmod(path, 0o600)
+def _save(state_dir: Path, state: dict[str, Any]) -> None:
+    write_state(state_dir / "prepared.json", state)
 
 
 def allow(state_dir: Path, name: str, yes: bool) -> bool:
@@ -119,7 +100,7 @@ def said(state_dir: Path, row_id: str, missing: Any) -> bool:
     if used is None:
         return False
     name = used["language"]
-    words = [w for part in re.split(r"[,;\n]", missing if isinstance(missing, str) else "") if (w := _line(part, 60))]
+    words = [w for part in re.split(r"[,;\n]", missing if isinstance(missing, str) else "") if (w := one_line(part, 60))]
     kept = [w for w in state["missing"].get(name, []) if w not in used["brought"] and w not in words]
     state["missing"][name] = [*kept, *words][-MAX_MISSING:]
     state["refused"].pop(name, None)
@@ -151,27 +132,9 @@ def view(state: Mapping[str, Any], row_id: str, projects: Sequence[str], *, full
 
 # --- The call ------------------------------------------------------------------------
 
-def goal_text(note: str, goals: Sequence[str]) -> str:
-    """The parts of the goals note under these goals, and nothing else of it. As in `home.parse_goals`, what follows a
-    second `#` heading is background, also when it has the name of a goal."""
-    kept, inside, fence, titled = [], False, False, False
-    for line in note.splitlines():
-        if line.lstrip().startswith(("```", "~~~")):
-            fence = not fence
-        heading = None if fence else re.fullmatch(r" {0,3}(#{1,2})[ \t]+(.*?)[ \t#]*", line)
-        if heading and len(heading[1]) == 1:
-            if titled:
-                break
-            inside, titled = False, True
-        elif heading:
-            inside = heading[2].strip() in goals
-        elif inside:
-            kept.append(line)
-    return "\n".join(kept).strip()[:MAX_GOAL]
-
 
 def build_prompt(title: str, name: str, goal: str, state: Mapping[str, Any]) -> str:
-    lines = [f"The language: {name}", f"The task: {_line(title, 300)}"]
+    lines = [f"The language: {name}", f"The task: {one_line(title, 300)}"]
     for heading, text in (("What they wrote about this goal", goal),
                           ("Words they were missing", "\n".join(f"- {w}" for w in state["missing"].get(name, []))),
                           ("Questions they already had", "\n".join(f"- {q}" for q in state["asked"].get(name, [])))):
@@ -184,12 +147,11 @@ def check(raw: Any) -> dict[str, Any]:
     if isinstance(raw, dict) and raw.get("fits") is False:
         return {"fits": False}
     try:
-        words = [{"hint": _line(w["hint"], 61), "say": _line(w["say"], 61)} for w in raw["words"]]
-        found = {"fits": True, "question": _line(raw["question"], 221), "words": words, "begin": _line(raw["begin"], 121),
-                 "example": _line(raw["example"], 701)}
+        words = [{key: one_line(word[key], MAX_WORD + 1) for key in ("hint", "say")} for word in raw["words"]]
+        texts = {key: one_line(raw[key], most + 1) for key, most in LONGEST.items()}
     except (TypeError, KeyError) as error:
-        raise PlanningUnavailable("model_invalid_output") from error
-    if not WORDS[0] <= len(words) <= WORDS[1] or not all(0 < len(w[k]) <= 60 for w in words for k in w) or \
-            not (0 < len(found["question"]) <= 220 and 0 < len(found["begin"]) <= 120 and 0 < len(found["example"]) <= 700):
-        raise PlanningUnavailable("model_invalid_output")
-    return found
+        raise Refused("model_invalid_output") from error
+    if not WORDS[0] <= len(words) <= WORDS[1] or not all(0 < len(text) <= MAX_WORD for word in words for text in word.values()) or \
+            not all(0 < len(texts[key]) <= most for key, most in LONGEST.items()):
+        raise Refused("model_invalid_output")
+    return {"fits": True, **texts, "words": words}
