@@ -1,0 +1,13 @@
+{
+  "manifest_version": 2,
+  "name": "Perseverance Pause",
+  "version": "1.0",
+  "description": "Tells Tasker on this phone that AsuraScans is on the screen, and nothing else.",
+  "permissions": ["http://127.0.0.1/*"],
+  "background": { "scripts": ["tell.js"], "persistent": false },
+  "content_scripts": [{ "matches": ["*://*.asurascans.com/*", "*://*.asuracomic.net/*"], "js": ["seen.js"] }],
+  "browser_specific_settings": {
+    "gecko": { "id": "pause@perseverance.tomedaro", "strict_min_version": "142.0", "data_collection_permissions": { "required": ["none"] } },
+    "gecko_android": { "strict_min_version": "142.0" }
+  }
+}

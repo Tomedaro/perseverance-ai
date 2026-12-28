@@ -318,6 +318,9 @@ section_pause() {  # YouTube comes to the front while something is planned
   start_panel pause
   browse 'How to use YouTube — Zen Browser'; gone "it came up for a page about YouTube"; leave
   browse 'A film - YouTube' foot; gone "it came up for a window that is no browser"; leave
+  browse 'Is Asura Scans down? : r/manhwa — Zen Browser'; gone "it came up for a page about AsuraScans"; leave
+  browse 'Asura Scans - Read Manga, Manhwa & Manhua Online — Zen Browser'; here; where AsuraScans >/dev/null; leave
+  rm "$XDG_STATE_HOME/perseverance-ai/home/pause.json"
   browse '(3) YouTube — Zen Browser'; here; shot pause; where 'NOW, UNTIL 12:00' >/dev/null
   for _ in {1..90}; do [[ -z $(ask find 'opens by itself' 1) ]] && break; sleep .1; done; settled; gone "it did not open by itself"
   counted '{"waited": 1}'; leave

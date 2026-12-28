@@ -16,8 +16,9 @@ DEFAULTS = {
     # The landscape and the Plan view go from `first` to `last`; the evening close is offered from `evening`, and an
     # evening ends at `night`. From `late` on, PLAN means tomorrow.
     "first": "07:00", "last": "22:45", "evening": "18:00", "late": "21:00", "night": "04:00",
-    # The panel pauses before these sites while something is planned: the name a browser title ends with.
-    "pause_sites": ["YouTube"],
+    # The panel pauses before these sites while something is planned: a name, also found in the site's address, and what
+    # its page titles match (a JavaScript pattern, without the browser's own name at the end).
+    "pause_sites": {"YouTube": "(^|[-)] )YouTube$", "AsuraScans": "(^|[-|–—] )Asura ?Scans( [-|–—]|$)"},
     # What a planned task can open on the phone: an application's name, as START or the task has it, and its package.
     "phone_apps": {"Anki": "com.ichi2.anki", "ChatGPT": "com.openai.chatgpt", "Obsidian": "md.obsidian"},
     # What "in the morning" means, in a thought and on the plan cards.

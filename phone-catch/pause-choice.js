@@ -9,10 +9,10 @@ if (choice === 'started') {
   if (!thing.app || !loadApp(thing.app, '', false)) { goHome(0); if (!systemLock()) flash('To lock the screen here, allow Tasker as device administrator.'); }
 }
 if (plan.day) {
-  if (choice === 'intentional') state.quiet = Math.max.apply(null, plan.things.map(function (t) { return t.end; }));
+  if (choice === 'intentional') { state.silent = state.silent || {}; state.silent[plan.place] = Math.max.apply(null, plan.things.map(function (t) { return t.end; })); }
   if (choice === 'off') state.off = plan.day;
   var days = state.days || {}, counts = (days[plan.day] = days[plan.day] || {});
-  var site = (counts['PipePipe on the phone'] = counts['PipePipe on the phone'] || {});
+  var name = plan.place + ' on the phone', site = (counts[name] = counts[name] || {});
   site[choice] = (site[choice] || 0) + 1;
   Object.keys(days).sort().slice(0, -60).forEach(function (old) { delete days[old]; });
   state.days = days;

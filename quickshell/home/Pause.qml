@@ -5,7 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 
 // The pause before a site (ADR 0021): a sunset of six seconds while something is planned, then the site is there again.
-// Of the window in front only this is looked at: whether a browser title ends with the name of a site he chose.
+// Of the window in front only this is looked at: whether a browser title is that of a site he chose.
 Scope {
     id: pause
     required property var panel  // shell.qml
@@ -26,7 +26,7 @@ Scope {
     function siteOf(app, title) {
         if (!/zen|firefox|chrom|brave/i.test(app)) return "";
         let page = (title || "").replace(/\s[—–-]\s[^—–-]*(Zen|Firefox|Chromium|Chrome|Brave)[^—–-]*$/, "");
-        return panel.viewData.pause_sites.find(s => page === s || page.endsWith("- " + s) || page.endsWith(") " + s)) || "";
+        return Object.keys(panel.viewData.pause_sites).find(name => new RegExp(panel.viewData.pause_sites[name]).test(page)) || "";
     }
     onSiteChanged: {
         if (was !== "") seen = Object.assign({}, seen, {[was]:Date.now()});

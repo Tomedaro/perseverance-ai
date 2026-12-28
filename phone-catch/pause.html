@@ -13,7 +13,7 @@ button{display:block;width:100%;font:inherit;border:1px solid #9d7527;border-rad
 .lab{font-size:12px;letter-spacing:.5px;margin:0 0 6px;text-shadow:0 0 4px #0c0a04,0 0 4px #0c0a04,0 0 4px #0c0a04}
 .small{color:#f0b46a;min-height:44px;padding:8px;margin:0}
 </style></head><body><canvas id="sky"></canvas>
-<main><header><h1 class="crt">@@VIDEOS@@</h1><div id="left" class="crt"></div></header><section id="keys"></section></main>
+<main><header><h1 id="place" class="crt"></h1><div id="left" class="crt"></div></header><section id="keys"></section></main>
 <script>
 var LENGTH = 6000, began = 0, done = false, sky = document.getElementById('sky'), left = document.getElementById('left'), keys = document.getElementById('keys');
 var colors = [[12,10,4],[24,16,5],[41,24,6],[67,38,9],[107,60,12],[160,90,16],[217,130,26],[255,176,0],[255,220,138]];
@@ -45,7 +45,9 @@ function tick() {
 }
 function start(tries) {
   if (!window.Tasker) { if (tries) setTimeout(start, 50, tries - 1); return; }  // the screen goes by itself after eight seconds
-  JSON.parse(Tasker.getVariable('PausePlan')).things.forEach(function (thing, number) {
+  var plan = JSON.parse(Tasker.getVariable('PausePlan'));
+  document.getElementById('place').textContent = plan.place;
+  plan.things.forEach(function (thing, number) {
     add('div', 'lab', 'NOW, UNTIL ' + thing.until + (thing.app ? ' · OPENS ' + thing.opens.toUpperCase() : ' · LOCKS THE PHONE'));
     add('button', 'now crt', thing.title.length > 60 ? thing.title.slice(0, 59) + '…' : thing.title, function () { choose('started', number); });
   });

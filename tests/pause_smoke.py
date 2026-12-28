@@ -124,7 +124,7 @@ def test_the_phone_gets_what_has_a_time_and_only_when_it_changed():
         assert tell(two) and not tell(two)
         first, second = told()["things"]
         assert first == {"id": ID, "title": "Anki", "start": 1795867200000, "end": 1795870800000, "until": "13:00",
-                         "opens": "Anki", "app": "com.ichi2.anki", "free": False}, first
+                         "opens": "Anki", "app": "com.ichi2.anki", "own": []}, first
         assert second["start"] - first["start"] == 21 * 3600 * 1000
         assert not tell({**two, "complete": False}) and len(told()["things"]) == 2  # half a plan is not told
         assert tell(two, NOW + timedelta(minutes=45)) and [t["until"] for t in told()["things"]] == ["10:00"]
@@ -136,7 +136,7 @@ def test_the_phone_gets_what_has_a_time_and_only_when_it_changed():
         assert app(title="Speak", projects=["French"]) == "" and app(KIT, title="Speak") == "com.ichi2.anki"
         page = {"french": kits.Kit(("French",), (kits.Step("link", "https://m.youtube.com/", "youtube.com"),))}
         tell(snapshot(), known=page)
-        assert told()["things"][0]["free"] is True
+        assert told()["things"][0]["own"] == ["PipePipe"]
         resume.begin(folder, ID, NOW)
         resume.finish(folder, NOW, repeats=False)
         tell(snapshot())

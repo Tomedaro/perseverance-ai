@@ -1,2 +1,2 @@
 // Runs when PipePipe goes away: until when this visit lasted.
-setGlobal('PauseSeen', String(Date.now()));
+setGlobal('PausePipePipe', JSON.stringify({ at: Date.now(), on: false }));

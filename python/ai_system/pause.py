@@ -24,7 +24,7 @@ ANSWERS = ("yes", "no", "skipped")
 MAX_DAYS = 400
 QUESTION_DAYS = 7  # at most one question in so many days
 PHONE = "Perseverance/Phone"
-PHONE_SITE = "YouTube"
+PLACES = {"PipePipe": "YouTube", "AsuraScans": "AsuraScans"}  # where the phone pauses, and the site each stands for
 
 
 def _read(state_dir: Path) -> dict[str, Any]:
@@ -104,7 +104,7 @@ def tell_phone(vault: Path, snapshot: Mapping[str, Any], now: datetime, known: M
         kit = kit_for(thing.task, known)
         name, package = _phone_app(thing.label, thing.task, kit)
         things.append({"id": id, "title": thing.label, "start": int(thing.start.timestamp() * 1000), "end": int(thing.end.timestamp() * 1000),
-                       "until": f"{thing.end:%H:%M}", "opens": name, "app": package, "free": _opens(kit, PHONE_SITE)})
+                       "until": f"{thing.end:%H:%M}", "opens": name, "app": package, "own": [place for place, site in PLACES.items() if _opens(kit, site)]})
     path, text = vault / PHONE / "day.json", json.dumps({"version": 1, "night": settings.NIGHT, "things": things}, ensure_ascii=False)
     if path.is_file() and path.read_text(encoding="utf-8") == text:
         return False

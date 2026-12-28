@@ -32,7 +32,7 @@ globalThis.setGlobal = (n, v) => { G[n] = v };
 globalThis.flashLong = s => said.push(s);
 globalThis.prompt = () => %(answer)s;
 for (const name of ['flash', 'performTask', 'mediaControl', 'loadApp', 'goHome', 'systemLock'])
-  globalThis[name] = (...given) => { said.push([name, ...given.slice(0, 1)]); return !(name === 'systemLock' && G.NoLock) };
+  globalThis[name] = (...given) => { said.push(name === 'performTask' ? [given[0], ...given.slice(2, 4).filter(p => p !== '')] : [name, ...given.slice(0, 1)]); return !(name === 'systemLock' && G.NoLock) };
 if (%(now)s) Date.now = () => %(now)s;
 globalThis.writeFile = (p, t, a) => { if (%(broken)s) return false; const f = std.open(p, a ? 'a' : 'w'); if (!f) return false; f.puts(t); f.close(); return true };
 globalThis.shell = (c, root, s) => { const p = std.popen(c.replaceAll('/sdcard', %(sdcard)s), 'r'); const o = p.readAsString(); return p.close() === 0 ? o : undefined };
@@ -199,14 +199,19 @@ class PhoneCatch(unittest.TestCase):
     def told(self, *entries, known=KIT, **task):
         pause.tell_phone(self.vault, snapshot(*entries, **task), NOW, known, self.sdcard / "home")
 
-    def opened(self, state, minutes=0):
-        """PipePipe comes to the front; `state` are Tasker's variables and stay. The things the sunset would show."""
+    def opened(self, state, minutes=0, place="", still=""):
+        """A place comes to the front, PipePipe unless named; `state` are Tasker's variables and stay. What the sunset would show."""
         state.setdefault("CatchRoot", str(self.root))
         state["PausePlan"] = ""
-        result = run("pause.js", self.sdcard, globals=state, now=self.at(minutes))
+        result = run("pause.js", self.sdcard, globals=state, locals={"par1": place, "par2": still}, now=self.at(minutes))
         state.update(result["G"])
-        self.assertEqual(result["said"], [["performTask", "PAI Pause Screen"]] if state["PausePlan"] else [])
+        watch = [["PAI Pause Watch", str(self.at(minutes))]] if place in ("", "PipePipe") else []
+        self.assertEqual(result["said"], ([["PAI Pause Screen"]] if state["PausePlan"] else []) + watch)
         return [t["title"] for t in json.loads(state["PausePlan"])["things"]] if state["PausePlan"] else []
+
+    def watched(self, state, visit, minutes):
+        """What the watch of the visit that began at `visit` does at `minutes`."""
+        return run("pause-watch.js", self.sdcard, globals=state, locals={"par1": str(self.at(visit))}, now=self.at(minutes))["said"]
 
     def at(self, minutes):
         return int((NOW + timedelta(minutes=minutes)).timestamp() * 1000)
@@ -239,6 +244,40 @@ class PhoneCatch(unittest.TestCase):
         self.assertEqual(self.opened(state, 14), ["Anki"])
         self.left(state, 15)
         self.assertEqual(self.opened(state, 16), ["Anki"])  # the next one has begun
+
+    def test_a_planned_time_that_begins_during_a_video(self):
+        self.told(("2026-11-28T12:22", "2026-11-28T13:00", False))
+        state = {}
+        self.assertEqual(self.opened(state), [])
+        on = [["PAI Pause Watch", str(self.at(0))]]
+        self.assertEqual((self.watched(state, 0, 1), self.watched(state, 0, 6.9)), (on, on))
+        self.assertEqual(self.watched(state, 0, 7), [["PAI Pause", "PipePipe", "still"]])
+        self.assertEqual(self.watched({**state, "SCREEN": "off"}, 0, 7), on)
+        self.assertEqual(self.opened(state, 7, "PipePipe", "still"), ["Anki"])
+        self.assertEqual(self.watched(state, 0, 7.5), [])  # the second look has its own watch
+        self.assertEqual(self.watched(state, 7, 16.9), [["PAI Pause Watch", str(self.at(7))]])
+        self.assertEqual(self.watched(state, 7, 17), [["PAI Pause", "PipePipe", "still"]])  # the plan may have changed
+        self.assertEqual(self.opened(state, 17, "PipePipe", "still"), [])  # the same visit, however long it is
+        self.left(state, 18)
+        self.assertEqual(self.watched(state, 17, 27), [])
+
+    def test_the_places_are_apart_but_not_today_counts_for_both(self):
+        self.told()
+        state = {}
+        path = lambda p: run("pause-site.js", self.sdcard, locals={"http_request_path": p})["said"]
+        self.assertEqual([path("/pause/asurascans"), path("pause/asurascans"), path("/"), path("/pause/other")], [[["PAI Pause", "AsuraScans"]]] * 2 + [[], []])
+        self.assertEqual((self.opened(state, 0, "AsuraScans"), json.loads(state["PausePlan"])["place"]), (["Anki"], "AsuraScans"))
+        for minute in range(1, 12):  # a chapter of eleven minutes, with a sign of life each minute
+            self.assertEqual(self.opened(state, minute, "AsuraScans"), [])
+        self.assertEqual(self.opened(state, 11), ["Anki"])
+        self.chose(state, "intentional")
+        self.assertEqual((self.opened(state, 20), self.opened(state, 20, "AsuraScans")), ([], ["Anki"]))
+        self.chose(state, "off")
+        self.assertEqual(self.opened(state, 30, "AsuraScans"), [])
+        counts = json.loads((self.vault / pause.PHONE / "pause.json").read_text())["days"]["2026-11-28"]
+        self.assertEqual(counts, {"PipePipe on the phone": {"intentional": 1}, "AsuraScans on the phone": {"off": 1}})
+        self.told(known={"french": kits.Kit(("French",), (kits.Step("link", "https://asurascans.com/comics", "asurascans.com"),))})
+        self.assertEqual((self.opened({}, 0, "AsuraScans"), self.opened({})), ([], ["Anki"]))
 
     def test_what_he_chose_is_done_and_counted(self):
         self.told()
@@ -275,14 +314,14 @@ class PhoneCatch(unittest.TestCase):
 
     # The projects
 
-    def project(self, path, built, profiles):
+    def project(self, path, built, profiles, codes=()):
         committed = path.read_bytes()
         self.assertEqual(committed, built, "run phone-catch/build.py")
         data = ET.fromstring(committed)
         tasks = {t.findtext("id"): t.findtext("nme") for t in data.findall("Task")}
-        self.assertEqual({a.findtext("code") for a in data.iter("Action")}, {"547", "129", "479"})
+        self.assertEqual({a.findtext("code") for a in data.iter("Action")}, {"547", "129", "479", *codes})
         self.assertEqual(data.findtext("Project/tids"), ",".join(tasks))
-        self.assertEqual([(p.findtext("App/pkg0"), tasks[p.findtext("mid0")], tasks[p.findtext("mid1")]) for p in data.findall("Profile")], profiles)
+        self.assertEqual([(p.findtext("App/pkg0"), *(tasks[p.findtext(m)] for m in ("mid0", "mid1") if p.find(m) is not None)) for p in data.findall("Profile")], profiles)
         screens = [json.loads(gzip.decompress(base64.b64decode(s.findtext("lj")))) for s in data.findall("Scene")]
         self.assertEqual([s["name"] for s in screens], data.findtext("Project/scenes").split(","))
         shown = {a.findtext("Str[@sr='arg1']") for a in data.iter("Action") if a.findtext("code") == "479"}
@@ -313,7 +352,14 @@ class PhoneCatch(unittest.TestCase):
 
     def test_projects_are_current_and_consistent(self):
         self.project(build.CATCH, build.catch(), [])
-        self.project(build.PAUSE, build.pause(), [("InfinityLoop1309.NewPipeEnhanced", "PAI Pause", "PAI Pause Left")])
+        self.project(build.PAUSE, build.pause(), [("InfinityLoop1309.NewPipeEnhanced", "PAI Pause", "PAI Pause Left"), (None, "PAI Pause Site")], ["30"])
+
+    def test_the_add_on_sees_one_site_and_speaks_to_this_phone_only(self):
+        manifest = json.loads((PHONE / "fennec/manifest.json").read_text())
+        self.assertEqual(manifest["permissions"], ["http://127.0.0.1/*"])
+        self.assertEqual([c["matches"] for c in manifest["content_scripts"]], [["*://*.asurascans.com/*", "*://*.asuracomic.net/*"]])
+        port = ET.fromstring(build.pause()).find("Profile/Event/Int[@sr='arg1']").get("val")
+        self.assertIn(f"'http://127.0.0.1:{port}/pause/asurascans'", (PHONE / "fennec/tell.js").read_text())
 
 
 if __name__ == "__main__":

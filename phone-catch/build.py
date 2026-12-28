@@ -3,7 +3,7 @@
 
 Only action formats already proven on the user's phone are used: Variable Set (547),
 JavaScriptlet (129) and Show Scene V2 (479). The catch screen is a native Scene V2, because
-a web page cannot open the keyboard by itself; the other screens are pages. The application profile and the screen over
+a web page cannot open the keyboard by itself; the other screens are pages. The profiles, the wait and the screen over
 another application are written as in projects that others exported from Tasker 6.
 """
 from __future__ import annotations
@@ -148,7 +148,7 @@ def page(name: str) -> str:
     def data(name: str, kind: str) -> str:
         return f"data:{kind};base64," + base64.b64encode((HERE / "assets" / name).read_bytes()).decode()
     html = (HERE / name).read_text(encoding="utf-8")
-    for mark, value in (("@@VIDEOS@@", VIDEOS["label"]), ("@@FONT@@", data("vt323-latin.woff2", "font/woff2")), ("@@LAND@@", data("land.png", "image/png")),
+    for mark, value in (("@@FONT@@", data("vt323-latin.woff2", "font/woff2")), ("@@LAND@@", data("land.png", "image/png")),
                         ("@@SCRIPT@@", (HERE / "thoughts.js").read_text(encoding="utf-8").strip())):
         html = html.replace(mark, value)
     return html
@@ -188,8 +188,21 @@ def set_global(task: ET.Element, name: str, value: str) -> None:
     action(task, 547, {0: name, 1: value}, {2: 0, 3: 0, 4: 0, 5: 3, 6: 1})
 
 
+def wait(task: ET.Element, seconds: int) -> None:
+    action(task, 30, {}, {0: 0, 1: seconds, 2: 0, 3: 0, 4: 0})
+
+
 def javascript(task: ET.Element, name: str) -> None:
     action(task, 129, {0: (HERE / name).read_text(encoding="utf-8"), 1: ""}, {2: 1, 3: 45})
+
+
+def nothing_else() -> ET.Element:
+    """The first argument of newer actions and events: the variables they set, here none."""
+    bundle = ET.Element("Bundle", {"sr": "arg0"})
+    vals = ET.SubElement(bundle, "Vals", {"sr": "val"})
+    leaf(vals, "net.dinglisch.android.tasker.RELEVANT_VARIABLES", '<StringArray sr=""/>')
+    leaf(vals, "net.dinglisch.android.tasker.RELEVANT_VARIABLES-type", "[Ljava.lang.String;")
+    return bundle
 
 
 def show(task: ET.Element, name: str, screen_id: str, *, over: bool = False) -> None:
@@ -202,26 +215,35 @@ def show(task: ET.Element, name: str, screen_id: str, *, over: bool = False) -> 
         strings |= {3: "Overlay", 4: "0", 5: "0", 6: "100%", 7: "100%", 11: "8000"}
         ints = {8: 1, 12: 1, 13: 0, 14: 0, 16: 0}
     node = action(task, 479, strings, ints)
-    bundle = ET.Element("Bundle", {"sr": "arg0"})
-    vals = ET.SubElement(bundle, "Vals", {"sr": "val"})
-    leaf(vals, "net.dinglisch.android.tasker.RELEVANT_VARIABLES", '<StringArray sr=""/>')
-    leaf(vals, "net.dinglisch.android.tasker.RELEVANT_VARIABLES-type", "[Ljava.lang.String;")
-    node.insert(1, bundle)
+    node.insert(1, nothing_else())
 
 
 def build(project_name: str, scenes: list[dict], tasks: dict[int, tuple[str, Callable[[ET.Element], None]]],
-          profile: dict[str, str] | None = None) -> bytes:
-    """`profile`: leaves of the one profile, and `label` and `package` of the application it is about."""
+          profiles: tuple[dict[str, str], ...] = ()) -> bytes:
+    """`profiles`: their leaves, and either `label`, `package` and `class` of an application, or the `port` of requests
+    from this phone."""
     data = ET.Element("TaskerData", {"sr": "", "dvi": "1", "tv": "6.7.6-beta"})
-    if profile:
+    for profile in profiles:
         node = ET.SubElement(data, "Profile", {"sr": f"prof{profile['id']}", "ve": "2"})
-        for tag, value in (("cdate", CREATED), ("edate", CREATED), ("flags", "8"), *((k, profile[k]) for k in ("id", "mid0", "mid1", "nme"))):
+        for tag, value in (("cdate", CREATED), ("edate", CREATED), ("flags", "8"), *((k, profile[k]) for k in ("id", "mid0", "mid1", "nme") if k in profile)):
             leaf(node, tag, value)
+        if "port" in profile:
+            event = ET.SubElement(node, "Event", {"sr": "con0", "ve": "2"})
+            leaf(event, "code", "2089")
+            leaf(event, "pri", "0")
+            # Port, method, path, the answer that is given at once, seconds to answer.
+            for n, value in enumerate((int(profile["port"]), "", "", "ok", 10, 0, ""), 1):
+                if isinstance(value, int):
+                    ET.SubElement(event, "Int", {"sr": f"arg{n}", "val": str(value)})
+                else:
+                    leaf(event, "Str", value, sr=f"arg{n}", ve="3")
+            event.insert(2, nothing_else())
+            continue
         app = ET.SubElement(node, "App", {"sr": "con0", "ve": "2"})
         for tag, value in (("cls0", profile["class"]), ("flags", "2"), ("label0", profile["label"]), ("pkg0", profile["package"])):
             leaf(app, tag, value)
     project = ET.SubElement(data, "Project", {"sr": "proj0", "ve": "2"})
-    for tag, value in (("cdate", CREATED), ("name", project_name), *((("pids", profile["id"]),) if profile else ()),
+    for tag, value in (("cdate", CREATED), ("name", project_name), *((("pids", ",".join(p["id"] for p in profiles)),) if profiles else ()),
                        ("scenes", ",".join(s["name"] for s in scenes)), ("tids", ",".join(map(str, tasks)))):
         leaf(project, tag, value)
     for screen in scenes:
@@ -255,9 +277,15 @@ def pause() -> bytes:
     def sunset(task: ET.Element) -> None:
         show(task, SUNSET, "pai-pause", over=True)
 
+    def watch(task: ET.Element) -> None:
+        task.append(ET.Element("rty"))  # it starts itself anew as its last step, so two may overlap
+        task[-1].text = "2"
+        wait(task, 30)
+        javascript(task, "pause-watch.js")
+
     def rehearse(task: ET.Element) -> None:
         # No day in it, so that nothing is counted or remembered.
-        set_global(task, "%PausePlan", json.dumps({"things": [{"title": "Try it: Anki", "until": "later", "opens": "Anki", "app": "com.ichi2.anki"},
+        set_global(task, "%PausePlan", json.dumps({"place": "PipePipe", "things": [{"title": "Try it: Anki", "until": "later", "opens": "Anki", "app": "com.ichi2.anki"},
                                                               {"title": "Try it: something else", "until": "later", "opens": "", "app": ""}]}))
         sunset(task)
     return build("Perseverance Pause", [page_scene(SUNSET, "pause.html")], {
@@ -266,7 +294,10 @@ def pause() -> bytes:
         2603: ("PAI Pause Screen", sunset),
         2604: ("PAI Pause Choice", lambda task: javascript(task, "pause-choice.js")),
         2605: ("PAI Pause Try", rehearse),
-    }, {"id": "2600", "mid0": "2601", "mid1": "2602", "nme": "PAI Pause PipePipe", **VIDEOS})
+        2606: ("PAI Pause Watch", watch),
+        2607: ("PAI Pause Site", lambda task: javascript(task, "pause-site.js")),
+    }, ({"id": "2600", "mid0": "2601", "mid1": "2602", "nme": "PAI Pause PipePipe", **VIDEOS},
+        {"id": "2608", "mid0": "2607", "nme": "PAI Pause AsuraScans", "port": "38417"}))
 
 
 if __name__ == "__main__":

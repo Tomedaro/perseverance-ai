@@ -8,9 +8,9 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 
 |Where|State|
 |---|---|
-|[YouTube on the laptop](features/pause.md)|built, on trial until 18 January|
-|[PipePipe on the phone](features/pause.md#on-the-phone)|works on his phone; on trial with the laptop. To add: a planned time that begins during a video|
-|Comics sites in Fennec on the phone|allowed; next, with the same screen, through a small add-on|
+|[YouTube and AsuraScans on the laptop](features/pause.md)|built, on trial until 18 January|
+|[PipePipe on the phone](features/pause.md#on-the-phone)|on trial with the laptop|
+|[AsuraScans in Fennec on the phone](features/pause.md#on-the-phone)|built; needs his Mozilla key to be signed|
 
 ## Next, in this order
 
