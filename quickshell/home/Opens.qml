@@ -13,23 +13,12 @@ ColumnLayout {
         Repeater { model: opens.asked.options; Key { required property var modelData; picked: opens.asked.keep.includes(modelData.key); label: (picked ? "■ " : "□ ") + modelData.label; onPressed: panel.toggleOpen(modelData.key) } }
         Key { visible: !opens.asked.adding; label: "+ AN APP OR PAGE"; onPressed: panel.addOpen() }
     }
-    Rectangle {
-        visible: opens.asked.adding; Layout.fillWidth: true; implicitHeight: 32; radius: 2; color: Theme.p.surface; border.color: addField.activeFocus ? Theme.p.hi : Theme.p.line
-        TextInput {
-            id: addField
-            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 11; rightMargin: 11 }
-            clip: true; color: Theme.p.read; selectionColor: Theme.p.line; selectedTextColor: Theme.p.hi; font.family: Theme.mono; font.pixelSize: 13; maximumLength: 2000; selectByMouse: true
-            onVisibleChanged: if (visible) { text = ""; forceActiveFocus() }
-            Component.onCompleted: if (visible) forceActiveFocus()
-            Keys.onPressed: event => {
-                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { if (panel.enterOpen(text)) opens.leave() }
-                else if (event.key === Qt.Key_Escape) { panel.patchLearning({adding:false}); opens.leave() }
-                else return;
-                event.accepted = true;
-            }
-            Small { visible: addField.text === ""; anchors.verticalCenter: parent.verticalCenter; text: "An app's name, or a page's address"; font.pixelSize: 13 }
-        }
-        MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor; onPressed: event => { addField.forceActiveFocus(); event.accepted = false } }
+    CardField {
+        id: addField
+        visible: opens.asked.adding; Layout.fillWidth: true; eager: visible; maximumLength: 2000; hint: "An app's name, or a page's address"
+        onVisibleChanged: if (visible) { text = ""; start() }
+        onEntered: if (panel.enterOpen(text)) opens.leave()
+        onLeave: { panel.patchLearning({adding:false}); opens.leave() }
     }
     Flow {
         visible: opens.asked.adding && addField.text.trim() !== ""; Layout.fillWidth: true; spacing: 6

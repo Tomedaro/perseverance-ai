@@ -1,20 +1,28 @@
 import QtQuick
 
+// A line of text. Enter and Esc never reach the view behind it, where they would open or close something.
 Rectangle {
     id: cardField
     property string hint: ""
+    property bool eager: true  // takes the keyboard as soon as it exists
+    property bool downLeaves: false
     property alias text: cardInput.text
+    property alias maximumLength: cardInput.maximumLength
+    readonly property bool typing: cardInput.activeFocus
     signal entered()
     signal leave()
-    implicitHeight: 32; radius: 2; color: Theme.p.surface; border.color: cardInput.activeFocus ? Theme.p.hi : Theme.p.line
+    signal edited()
+    function start() { cardInput.forceActiveFocus(); cardInput.selectAll() }
+    implicitHeight: 32; radius: 2; color: Theme.p.surface; border.color: typing ? Theme.p.hi : Theme.p.line
     TextInput {
         id: cardInput
         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 11; rightMargin: 11 }
         clip: true; color: Theme.p.read; selectionColor: Theme.p.line; selectedTextColor: Theme.p.hi; font.family: Theme.mono; font.pixelSize: 13; maximumLength: 300; selectByMouse: true
-        Component.onCompleted: { forceActiveFocus(); selectAll() }
+        Component.onCompleted: if (cardField.eager) cardField.start()
+        onTextEdited: cardField.edited()
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) cardField.entered();
-            else if (event.key === Qt.Key_Escape) cardField.leave();
+            else if (event.key === Qt.Key_Escape || (cardField.downLeaves && event.key === Qt.Key_Down)) cardField.leave();
             else return;
             event.accepted = true;
         }
