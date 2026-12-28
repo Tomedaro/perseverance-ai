@@ -1,252 +1,47 @@
-# 00 — Product Charter
+# What Perseverance is for
 
-## 1. Problem
+The vision and the limits. What is built and what comes next: [roadmap](roadmap.md). It merges the first charter with the product direction the user worked out on 26 December 2026; his personal answers from then are not in this public repository.
 
-The hard problem is usually not generating more advice or more tasks. It is the gap between:
+## The promise
 
-```text
-"I intend to do X"
-        and
-"I am actually beginning / continuing X"
-```
+> A year from now, I know where I'm going. When I get stuck, I can see a way back in. When I look back, I can point to things I understand and can do that I couldn't before. I have energy left to enjoy the life I'm building.
 
-That gap can arise from ambiguity, activation cost, task aversiveness, distraction, depleted capacity, interruption, poor planning, hidden blockers, loss of context, or a goal that should itself be revised.
+The hard part is rarely another plan or more advice. It is the gap between "I mean to do this" and "I am doing it". It has many causes: a vague first step, tiredness, distraction, a lost thread, a hidden obstacle, or a goal that should change. Never assume one cause for all.
 
-A useful system must not assume all failures have the same cause.
+## Two tests
 
-## 2. Mission
+1. **Direction.** Did something that matters to him move? With evidence, and with what remains uncertain.
+2. **Cost.** Was it worth the effort, the interruptions and the time spent on the system itself?
 
-Perseverance AI exists to **increase meaningful progress toward self-endorsed goals while minimizing the cognitive and attentional cost of managing the system itself**.
+Never fold them into one number, and never count tasks, minutes or streaks as success. Time away from entertainment is not success either: rest can be on purpose. The best outcome is that he needs the helper less.
 
-Its ideal success condition is not "the user spends more time in Perseverance AI." It is:
+## Principles
 
-> the user spends more time doing the things they actually meant to do, with less friction and less need for the helper over time.
+- **His goals decide.** The Council may name a contradiction once, with evidence, and offer something smaller. Then it respects the decision.
+- **Catching a thought is no commitment,** a planned time is a forecast, and an unfinished task is no failure.
+- **What is seen is not what it means.** "The browser is in front" is a fact; "he is avoiding work" is a guess. Facts are kept apart from guesses, and he can see and correct both.
+- **A mismatch is no permission to interrupt.** Silence is the normal case. Ignoring something never makes it louder.
+- **The smallest help that works:** first silence, then the prepared next step, then one question. Making the start easier comes before talk about motivation.
+- **A press is not an outcome.** START was pressed; whether work happened is not known.
+- **Help should fade** where he manages without it.
+- **As little data as possible, on his devices.** A model gets only what a page of this project lists. Password fields, private messages and documents are left out before anything is collected, not after reading them.
+- **A model proposes, code checks, he decides.**
 
-## 3. North-star objective
+## The voice
 
-The system optimizes a vector, not a single proxy:
+One Council of scientists and engineers who care about the person becoming capable and living well: warm, exact, direct, never flattering. One voice, not several agents to manage. The fiction gives a tone, never a claim about what the software knows.
 
-```text
-meaningful goal progress
-+ lower initiation/re-entry latency
-+ sustained useful engagement
-+ correct recovery after disruption
-+ preserved autonomy
-- intervention burden
-- false interventions
-- tracking burden
-- planning bureaucracy
-```
+## How it should feel
 
-Do not collapse this into "tasks completed" or "minutes productive." Both can be Goodharted.
+- **Fast.** Something visible at once, usable before any model, sync or animation is done. He will not use what is slow or ugly.
+- **The situation and one action first,** more on request.
+- **Warm amber, a tape-terminal rhythm, a pixel landscape** that follows the day. A landmark only for something he really reached. Nothing decays because he was away.
+- **Works without internet** wherever it can, and says so when it cannot.
 
-## 4. Product thesis
+## What it is not
 
-The core hypothesis is:
+An autopilot for his life, a second task database, a surveillance archive, a diagnosis, a streak engine, or something that rewards using it.
 
-> If the system can reliably know the user's currently declared intention, observe enough factual activity to detect important intention–action gaps, respect receptivity, and reduce the next unit of friction with a minimal intervention, then intended action should begin more reliably and recover more quickly after disruption.
+## When to remove something
 
-The project should be judged experimentally against this claim.
-
-## 5. Principles
-
-### P1 — User goals are authoritative
-
-The system may:
-- surface inconsistencies;
-- ask whether a goal is still wanted;
-- propose decomposition, rescheduling, parking, or abandonment.
-
-It may not silently choose a different life priority or turn inferred preferences into commitments.
-
-### P2 — Capture is not commitment
-
-A captured task merely exists.
-
-```text
-unscheduled task
-    = candidate / backlog
-
-scheduled date
-    = intended on that day
-
-scheduled time or timeblock
-    = bounded current-intent candidate
-
-explicit active session
-    = strongest short-timescale explicit commitment
-```
-
-Planning precision is progressive, not mandatory.
-
-### P3 — Schedule is a forecast, not a moral contract
-
-A missed block is evidence. It is not a failure label and must not be silently rewritten away.
-
-The system may offer:
-- resume;
-- shrink;
-- reschedule;
-- reconsider;
-- drop/park.
-
-### P4 — Observation is not interpretation
-
-Examples:
-
-```text
-Firefox active                     → observation
-GitHub/activitywatch page active   → richer observation
-"procrastinating"                  → interpretation
-"avoiding work because anxious"    → psychological hypothesis
-```
-
-Low-level stores record facts. Higher layers may form bounded hypotheses with uncertainty.
-
-### P5 — Mismatch is not permission to interrupt
-
-Separate:
-1. whether observed activity seems aligned with intent;
-2. whether an intervention is useful;
-3. whether the user is receptive to this intervention now.
-
-An explicit `Stuck` request bypasses passive interruption suppression because the user has asked for help.
-
-### P6 — Minimum effective intervention
-
-Default intervention ladder:
-
-```text
-0  silence
-1  surface the prepared next action / resource
-2  gentle recentering
-3  tiny start
-4  ask one blocker question
-5  shrink / repair / reschedule the plan
-6  recovery/rest suggestion when evidence supports it
-7  explicit commitment mechanism — opt-in only
-```
-
-Do not escalate automatically merely because the user ignored a previous prompt.
-
-### P7 — Reduce friction before increasing motivation talk
-
-Prefer:
-- pre-position the correct document;
-- recover the last context;
-- present one next physical action;
-- reduce choices;
-- preserve session state;
-- remove unnecessary metadata entry.
-
-Use explanations and motivational language only when they solve the actual blocker.
-
-### P8 — Outcome evidence before personalization
-
-The system cannot learn useful intervention policy until it can distinguish:
-- card shown;
-- clicked;
-- task actually started;
-- start sustained;
-- task resumed after interruption;
-- false intervention;
-- outcome unknown.
-
-A `Start` button is not success.
-
-### P9 — Quietness is a feature
-
-Aligned work should normally produce no intervention.
-
-As the user and system improve, the system may become less visible. "Happy abandonment" of unnecessary tracking/intervention can be success.
-
-### P10 — Local-first and data-minimizing
-
-Raw activity should remain in its source system when possible.
-
-The core should consume bounded semantic projections. Models receive less data than deterministic local code.
-
-## 6. Three operating speeds
-
-### Fast path — seconds
-
-For capture and acute friction:
-- capture idea/task;
-- `Stuck`;
-- `Blocked`;
-- resume previous work;
-- accept/reject a tiny-start card.
-
-Target: zero or one deliberate interaction before returning to real work.
-
-### Normal path — minutes
-
-For execution:
-- choose a small number of current commitments;
-- optionally place time bounds;
-- start/resume session;
-- work;
-- preserve a resume capsule on exit.
-
-### Slow path — weekly / milestone-level
-
-For strategy:
-- inspect projects/goals;
-- detect repeated misses/conflicts;
-- decide continue / reshape / park / drop;
-- reconcile commitments with available capacity;
-- review whether the helper itself is useful.
-
-Do not force slow-path reflection into every task.
-
-## 7. Goal hierarchy
-
-Use an optional graph, not mandatory bureaucracy:
-
-```text
-values / life directions
-        ↓
-goals
-        ↓
-projects / outcomes
-        ↓
-tasks / next actions
-        ↓
-sessions / timeblocks
-```
-
-Links should be added when useful. Tiny tasks need not carry a complete hierarchy.
-
-Repeated failure should sometimes propagate **upward**:
-- Is the next action badly formed?
-- Is the project plan unrealistic?
-- Does the goal conflict with another commitment?
-- Is the goal still wanted?
-
-The answer must not always be "try harder."
-
-## 8. Explicit non-goals
-
-The core is not:
-- an autonomous life optimizer;
-- a second mutable task database;
-- a social-media-style engagement product;
-- a surveillance archive;
-- a general autonomous agent;
-- a psychological diagnostic system;
-- a universal RAG layer over every personal file;
-- a multi-agent playground;
-- a streak engine;
-- a system that rewards interaction with itself.
-
-## 9. Product kill criteria
-
-A subsystem should be removed or demoted if, after a reasonable real-use trial, it:
-- creates more maintenance than behavioral benefit;
-- requires repeated manual data entry that is not used;
-- causes frequent false interventions;
-- duplicates a stronger upstream source;
-- cannot be tested against a meaningful user outcome;
-- mainly exists because it is technically interesting.
-
-This principle is as important as feature development.
+After a fair trial in real use, a part goes when it costs more care than it gives, asks for data nobody uses, interrupts wrongly too often, repeats what another tool does better, or mostly exists because it was interesting to build. This matters as much as adding things.
