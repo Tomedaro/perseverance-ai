@@ -1,0 +1,28 @@
+# ADR 0021 — The panel may stand for six seconds before a site the user named
+
+## Status
+
+Accepted, 2026-12-28, by the user, from three clickable versions: the sunset, with a button for what he meant to do and one that says he is intentional.
+
+## Context
+
+He asked to be stopped from drifting into videos and comics when it neither rests him nor serves a purpose. Everything the panel showed until now was summoned by him, apart from two reminders at fixed times. A study of such a pause ([Grüning and others, 2023](https://doi.org/10.1073/pnas.2213114120)) found that an easy way out had the strongest effect and a short wait some; a message to think about had none.
+
+## Decision
+
+- **Only while something is planned for now,** with a start and an end. No plan, no pause. That was his choice among four rules.
+- **Six seconds, then the site is there by itself.** He never has to answer. The first button starts the planned task, or goes back to it. "I'm intentional" is silent until the planned time is over, and "Not today any more" until the next day.
+- **What is looked at:** the title and class of the window in front, only to see whether it is a browser and the title ends with the name of a site in `pause_sites`. The title is neither stored nor sent. ActivityWatch is not used.
+- **No model.** It says what is planned, not what he should think.
+- **A task that opens the site itself is not interrupted.**
+- **Kept on the laptop:** how often it came up for each site and day, and what he chose. At most once in seven days the evening close asks whether it helped.
+- **It never becomes stronger by itself,** whatever he chooses.
+- Allowed as well, not built yet: comics sites in the phone's browser. For the YouTube app on the phone he has not answered.
+
+## Consequences
+
+- The rule in `AGENTS.md` that nothing starts by itself has a third exception.
+- It takes no keyboard: what he types meanwhile still reaches the page behind it.
+- A page whose title does not end with the name of its site is missed; a page of another site that ends the same way is taken for it.
+- Starting the task pauses a playing browser through the desktop's media controls. The video is not closed.
+- With few timed tasks it will hardly ever appear.

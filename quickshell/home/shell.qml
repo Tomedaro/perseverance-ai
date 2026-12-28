@@ -482,10 +482,10 @@ ShellRoot {
         }
         // The centre of the NTH (from 1) button with this label, else of the NTH text that starts with it; "" = not there.
         function find(label: string, nth: int): string {
-            let keys = [], texts = [], screen = window.screen || quietWindow.screen || askingWindow.screen;
-            for (let w of [window, quietWindow, askingWindow]) {
+            let keys = [], texts = [], screen = window.screen || quietWindow.screen || askingWindow.screen, full = [window, pauseView.window];
+            for (let w of full.concat([quietWindow, askingWindow])) {
                 if (!w.visible) continue;
-                let left = w === window ? 0 : screen.width - w.margins.right - w.width, top = w === window ? 0 : screen.height - w.margins.bottom - w.height;
+                let left = full.includes(w) ? 0 : screen.width - w.margins.right - w.width, top = full.includes(w) ? 0 : screen.height - w.margins.bottom - w.height;
                 let visit = item => {
                     if (!item.visible) return;
                     let list = item.label === label && item.pressed ? keys : typeof item.text === "string" && item.text !== "" && item.text.startsWith(label) ? texts : null;
@@ -564,6 +564,7 @@ ShellRoot {
             }
         }
     }
+    Pause { id: pauseView; panel: root }
     component CoachWindow: PanelWindow {
         screen: root.coachScreen
         anchors { right: true; bottom: true }

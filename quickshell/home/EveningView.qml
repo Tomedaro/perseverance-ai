@@ -162,6 +162,15 @@ ColumnLayout {
         text: ({reading:"Reading your day…", closing:"Closing the day…"})[view.busy] || view.say
     }
     Key { visible: view.failed; label: "RETRY"; onPressed: view.open() }
+    RowLayout {  // at most once in seven days (ADR 0021)
+        visible: !!view.day && view.day.paused > 0; Layout.fillWidth: true; spacing: 8
+        function said(answer) { view.day = Object.assign({}, view.day, {paused:0}); view.panel.callHome(["pause-helped", answer], null, "", () => {}) }
+        id: helped
+        Told { Layout.fillWidth: true; text: "The pause came up " + (view.day && view.day.paused === 1 ? "once" : (view.day ? view.day.paused : 0) + " times") + " in the last seven days. Did it help you?" }
+        Key { label: "YES"; onPressed: helped.said("yes") }
+        Key { label: "NOT REALLY"; onPressed: helped.said("no") }
+        Key { label: "SKIP"; onPressed: helped.said("skipped") }
+    }
     RowLayout {
         visible: !view.failed; Layout.fillWidth: true; Layout.topMargin: 6; spacing: 8
         Key { big: true; filled: true; label: "CLOSE THE DAY"; onPressed: view.close() }

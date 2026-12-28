@@ -24,6 +24,7 @@ A home panel on the user's laptop, with a small phone part: catch a thought, pla
 |Thoughts and answers|[catch](docs/features/catch.md)|`catch.py`, `phone-catch/`|`catch`|
 |Recordings|[listen](docs/features/listen.md)|`listen.py`|`listen`|
 |Talk about the goals, milestones reached|[talk](docs/features/talk.md)|`talk.py`|`talk direction`|
+|The pause before a site|[pause](docs/features/pause.md)|`pause.py`|`pause`|
 |Reminders|[reminders](docs/features/reminders.md)|`reminders.py`|none|
 
 Shared, and the only place for what they do; look here before writing a helper:
@@ -44,7 +45,7 @@ Tasks are read through `tasknotes_reader.py`, which runs `integrations/tasknotes
 - **The user's notes change only on the press that says so:** KEEP THIS DAY, CLOSE THE DAY, ADD TO PLAN, LET GO, REACHED, or ACCEPT in the conversation. Only the named fields change, every other byte stays, a note that changed meanwhile is left alone, and it can be undone.
 - **A model only proposes.** Code checks what comes back and shows it; nothing is written because a model said so.
 - **What goes to a model** is listed on each feature's page. A new kind of data, a new permission or a new moment to call one needs the user's yes and a page in `docs/adr/`.
-- **Nothing starts by itself** except the two reminders at fixed times and the answers to caught thoughts. No other model, account or paid service is used when one fails.
+- **Nothing starts by itself** except the two reminders at fixed times, the answers to caught thoughts, and the pause before a site he named, while something is planned. No other model, account or paid service is used when one fails.
 - **A start is a press, not work done.** Goals light up only from tasks marked done. No streaks, scores or blame.
 - **Two tasks at the same time stay a question.** Code never picks one.
 - QML decides nothing about tasks. It shows what the engine sent and calls it back.
@@ -53,7 +54,7 @@ Tasks are read through `tasknotes_reader.py`, which runs `integrations/tasknotes
 ## Working here
 
 - **New views and bigger ideas go to the user first,** as three versions on a board that differ in idea, not in shade, and that work rather than show. The shape of `board.json` is at the top of `dev/board.html`. Small changes are just made; he sees them in the preview.
-- **In the panel,** each view holds its own state in its own file and gets `shell.qml` as `panel`: `call`, `refresh`, `say` and what the views share. `shell.qml` holds home and the Coach's logic. An `id` of another file happens to resolve in QML, so never rely on one. A line of text is `CardField`, a title `Glow` with a `size`, dates and times `Days`.
+- **In the panel,** each view holds its own state in its own file and gets `shell.qml` as `panel`: `call`, `refresh`, `say` and what the views share. `shell.qml` holds home and the Coach's logic. An `id` of another file happens to resolve in QML, so never rely on one. A line of text is `CardField`, a title `Glow` with a `size`, dates and times `Days`, a drawn picture `Pixels`.
 - **One page for each feature, always true.** Change it in the same commit. Small fixes need no document.
 - In the panel check, never add a fixed pause for something the panel does, nor a pixel position for a button: use `settled`, `keys` and `click LABEL`.
 - "Change 0021" in a comment means a record in Git: `git show full-system-2026-12:changes/0021-evening-close/SPEC.md`. That tag also holds the earlier system (session coach, recovery, bridges, task-initiation kernel).
@@ -66,6 +67,7 @@ Pushing, anything in `~/NixOS` beyond the pinned version, and any write to the r
 
 |Task|Read|
 |---|---|
+|What comes next, what is on trial|[roadmap](docs/roadmap.md)|
 |Judging whether an idea fits|[charter](docs/charter.md)|
 |Asking for a new permission|[decisions](docs/adr)|
 |Changing the phone part|[phone-catch](phone-catch/README.md)|

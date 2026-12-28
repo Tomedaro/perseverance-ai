@@ -18,8 +18,6 @@ Item {
     implicitHeight: picture.height + 34
     function place(m) { return Math.max(0, Math.min(1, (m - from) / (to - from))) * width }
 
-    readonly property var colors: ["#0c0a04", "#181005", "#291806", "#432609", "#6b3c0c", "#a05a10", "#d9821a", "#ffb000", "#ffdc8a"]
-    readonly property var bayer: [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
     readonly property var far: [[14, 33, .95], [52, 25, .7], [93, 39, 1.05], [131, 27, .75], [168, 42, 1], [208, 29, .7], [243, 37, .95], [284, 30, .8]]
     readonly property var near: [[0, 19, .42], [40, 15, .35], [76, 21, .45], [118, 15, .35], [149, 20, .42], [190, 16, .35], [226, 22, .45], [262, 17, .4], [297, 20, .42]]
     readonly property var trees: [0, 1.5, 3, 1.5, 0, .5, 2, .5]
@@ -44,9 +42,7 @@ Item {
                 else if (night) { const m = Math.hypot(x - sunX, y - moonY); v = m < 6 ? (Math.hypot(x - sunX - 3, y - moonY + 2) < 5 ? 1 : 8) : .3 + 1.5 * Math.exp(-(m - 6) / 12); if (m > 14 && star(x, y)) v = 5 }
                 else if (d < 11) v = y > sunY + 1 && (y - Math.round(sunY)) % 3 === 0 ? 5 : 8 - Math.max(0, y - sunY + 4) / 12;
                 else { v = .5 + day * .9 + 4.4 * Math.exp(-(d - 11) / 19) + 1.1 * day * (y / H); if (day < .5 && d > 60 && star(x, y)) v = 5 }
-                // Flat bands of colour; only the edges between them are dithered.
-                const flat = Math.floor(v), edge = Math.max(0, Math.min(1, (v - flat - .55) / .45));
-                lines[y][x] = Math.max(0, Math.min(8, flat + (edge > (bayer[(y & 3) * 4 + (x & 3)] + .5) / 16 ? 1 : 0)));
+                lines[y][x] = Pixels.shade(v, x, y);
             }
             // The path: walked so far, and still ahead.
             const path = Math.min(H - 1, ground + 2);
@@ -57,8 +53,7 @@ Item {
             const left = Math.max(0, Math.min(W - 5, Math.round((fire - from) / (to - from) * W) - 2)), foot = Math.min(H - 1, H - Math.round(5 + 1.6 * Math.sin((left + 2) / 33) + Math.sin((left + 2) / 11)) + 2);
             ["..7..", ".78..", ".787.", "67876", "54445"].forEach((row, j) => { for (let i = 0; i < 5; i++) if (row[i] !== ".") lines[foot + j - 4][left + i] = Number(row[i]) });
         }
-        const xpm = ["/* XPM */\nstatic char *l[] = {\n\"" + W + " " + H + " 9 1\""].concat(colors.map((c, i) => "\"" + i + " c " + c + "\""), lines.map(l => "\"" + l.join("") + "\"")).join(",\n") + "};\n";
-        return "data:image/x-xpixmap;base64," + Qt.btoa(Array.from(xpm, c => c.charCodeAt(0)));
+        return Pixels.picture(lines);
     }
     component Tick: Text { color: "#b67432"; font.family: Theme.mono; font.pixelSize: 10; textFormat: Text.PlainText }
 

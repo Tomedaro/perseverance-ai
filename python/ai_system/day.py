@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-from . import catch, goals, home, prepare, resume, settings, stuck, talk, tasks
+from . import catch, goals, home, pause, prepare, resume, settings, stuck, talk, tasks
 from .daybook import State, ask, read_rows
 from .files import Refused, Told, one_line, replace_file
 from .model import COUNCIL, Question, problem
@@ -380,7 +380,7 @@ def evening(vault: Path, *, now: datetime, state: State, home_dir: Path) -> dict
     after_midnight = now.date() != day
     return {"version": 1, "ok": True, "day": day.isoformat(), "next": (day + timedelta(days=1)).isoformat(),
             "after_midnight": after_midnight, "now": 1440 if after_midnight else now.hour * 60 + now.minute,
-            "closed": day.isoformat() in state.days("closed"), "items": items, "loose": loose}
+            "closed": day.isoformat() in state.days("closed"), "paused": pause.question(home_dir, day), "items": items, "loose": loose}
 
 
 def close(vault: Path, plan: dict[str, Any], state: State, *, now: datetime, home_dir: Path) -> dict[str, Any]:

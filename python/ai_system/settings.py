@@ -16,6 +16,8 @@ DEFAULTS = {
     # The landscape and the Plan view go from `first` to `last`; the evening close is offered from `evening`, and an
     # evening ends at `night`. From `late` on, PLAN means tomorrow.
     "first": "07:00", "last": "22:45", "evening": "18:00", "late": "21:00", "night": "04:00",
+    # The panel pauses before these sites while something is planned: the name a browser title ends with.
+    "pause_sites": ["YouTube"],
     # What "in the morning" means, in a thought and on the plan cards.
     "parts": {"morning": "09:00", "afternoon": "14:00", "evening": "19:00"},
 }
@@ -31,6 +33,7 @@ VAULT = Path(_chosen["vault"]).expanduser()
 MODELS = {"chatgpt": _chosen["model"], "claude": _chosen["claude_model"]}
 FIRST, LAST, EVENING, NIGHT = (minutes(_chosen[key]) for key in ("first", "last", "evening", "night"))
 PARTS = _chosen["parts"]
+PAUSE_SITES = _chosen["pause_sites"]
 STEP = 15  # minutes by which things are moved in a day
 UNKNOWN_LENGTH = 30  # what something without a length takes up when looking for free time
 # For the panel, in minutes since midnight, so that it never has hours of its own.

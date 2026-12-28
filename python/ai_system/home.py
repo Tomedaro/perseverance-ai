@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Collection, Mapping
 from zoneinfo import ZoneInfo
 
-from . import goals, kits, model, prepare, resume, settings, tasks, today
+from . import goals, kits, model, pause, prepare, resume, settings, tasks, today
 from .files import Told, read_json, replace_file, write_state
 from .notes import Target, note_headings, resolve_note, target_uri
 from .reminders import marked_days
@@ -168,7 +168,7 @@ def build_home(vault: Path, snapshot: Mapping[str, Any], now: datetime, local: L
                            lambda wanted: _next_step(wanted, now_rows, today_rows, snapshot["tasks"], loose_rows, now))
     view = {
         "version": 1, "date": tasks.short_day(now.date()), "clock": f"{now:%H:%M}", "state": found.state,
-        "hours": settings.HOURS,
+        "hours": settings.HOURS, "pause_sites": settings.PAUSE_SITES,
         "now": now_rows,
         "today": {"rows": today_rows[:MAX_TODAY_ROWS], "more": max(0, len(today_rows) - MAX_TODAY_ROWS)},
         "loose": {"rows": loose_rows[:MAX_LOOSE_ROWS], "more": max(0, len(loose_rows) - MAX_LOOSE_ROWS)},
@@ -381,6 +381,11 @@ def _parser() -> argparse.ArgumentParser:
     allow.add_argument("answer", choices=("yes", "no"))
     sub.add_parser("open-goals").add_argument("name", nargs="?")
     sub.add_parser("goal-answered").add_argument("goal")
+    sub.add_parser("pause").add_argument("site")
+    paused = sub.add_parser("paused")
+    paused.add_argument("site")
+    paused.add_argument("choice", choices=pause.CHOICES)
+    sub.add_parser("pause-helped").add_argument("said", choices=pause.ANSWERS)
     sub.add_parser("talk-with").add_argument("who", choices=tuple(model.NAMES))
     return parser
 
@@ -426,6 +431,8 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
         times = prepare.put_away(state_dir, row)
         _done(times)
         return {"ok": True, "times": times}
+    if command == "pause":
+        return {"ok": True, "now": pause.planned(read_snapshot(vault, now), now, kits.load_kits(kit_dir), state_dir, args.site, _session())}
     if command == "talk-with":
         write_state(state_dir / "talk-with.json", {"who": args.who})
         return {"ok": True, "problem": model.missing_login(args.who)}
@@ -437,6 +444,8 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
      "open": lambda: open_row(home(), row, launch),
      "open-goals": lambda: open_goals(vault, args.name, launch),
      "goal-answered": lambda: goal_answered(vault, args.goal, state_dir, now),
+     "paused": lambda: pause.count(state_dir, args.site, args.choice, now),
+     "pause-helped": lambda: pause.answer(state_dir, resume.closing_day(now), args.said),
      "let-go": lambda: let_go(home(), row, state_dir, now),
      "undo-let-go": lambda: undo_let_go(vault, row, state_dir),
      "stop": lambda: _done(resume.stop(state_dir, said()["line"], now)),

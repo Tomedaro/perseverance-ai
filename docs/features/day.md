@@ -12,7 +12,7 @@
 ## Close (`e`, or the 19:00 reminder)
 
 - One press for each task: DONE, TOMORROW or LET GO. What is not marked stays as it is. Until 04:00 the evening before is closed.
-- **CLOSE THE DAY** writes: for DONE the first status TaskNotes counts as completed and the completion date; for the others the scheduled day. Repeating tasks are not changed, because only TaskNotes should move the next occurrence. [ADR 0016](../adr/0016-marking-tasks-done.md)
+- **CLOSE THE DAY** writes: for DONE the first status TaskNotes counts as completed and the completion date; for TOMORROW the scheduled day; for LET GO the archive tag. Repeating tasks are not changed, because only TaskNotes should move the next occurrence. [ADR 0016](../adr/0016-marking-tasks-done.md)
 - No model, nothing sent.
 
 Both can be undone until the next one is written. The undo file holds the text of the notes changed last.

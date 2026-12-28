@@ -6,11 +6,11 @@
 # way, and `click` finds a button by its label. Fixed waits are only for what the panel cannot know about.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-sections=(states walk listen catch plan close goals talk direction resume coach prepare)
+sections=(states walk listen catch plan close goals talk direction resume coach prepare pause)
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
   # From this repository's pinned nixpkgs, so that the panel runs in the Quickshell and Qt it is installed with.
-  exec nix shell --inputs-from "$root" nixpkgs#sway nixpkgs#grim nixpkgs#quickshell nixpkgs#wtype nixpkgs#bubblewrap -c bash "$0" "$@"
+  exec nix shell --inputs-from "$root" nixpkgs#sway nixpkgs#grim nixpkgs#quickshell nixpkgs#wtype nixpkgs#bubblewrap nixpkgs#foot -c bash "$0" "$@"
 fi
 out=$(mkdir -p "${1:?usage: panel-check.sh OUTPUT_DIR [SECTION…]}" && cd "$1" && pwd)
 
@@ -293,6 +293,38 @@ section_goals() {  # choose a project, take a heading out of the goals and bring
   linked '{"Speak French at work": [], "Constraints": []}'; unchanged
 }
 
+section_pause() {  # YouTube comes to the front while something is planned
+  day_vault; real_home '# Goals\n## Speak French at work\n'
+  # A window called TITLE; its class is that of a browser unless named.
+  browse() { foot --app-id "${2:-zen-beta}" --title "$1" --override=locked-title=yes sleep 600 >/dev/null 2>&1 & page=$!; for _ in {1..60}; do sleep .05; done; settled; }
+  leave() { kill "$page"; wait "$page" 2>/dev/null || true; sleep .2; settled; }
+  here() { where 'opens by itself' >/dev/null; }
+  gone() { [[ -z $(ask find 'opens by itself' 1) ]] || fail "$1"; }
+  counted() { python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["days"]["2026-12-15"]["YouTube"] != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/home/pause.json" "$1" || fail "not counted as $1"; }
+  export FAKE_NOW=2026-12-15T09:00
+  start_panel pause-free; browse 'A film - YouTube — Zen Browser'; gone "it came up with nothing planned"; leave; stop_panel
+  export FAKE_NOW=2026-12-15T10:45                                # the church is planned from 10:30 to 12:00
+  start_panel pause
+  browse 'How to use YouTube — Zen Browser'; gone "it came up for a page about YouTube"; leave
+  browse 'A film - YouTube' foot; gone "it came up for a window that is no browser"; leave
+  browse '(3) YouTube — Zen Browser'; here; shot pause; where 'NOW, UNTIL 12:00' >/dev/null
+  for _ in {1..90}; do [[ -z $(ask find 'opens by itself' 1) ]] && break; sleep .1; done; settled; gone "it did not open by itself"
+  counted '{"waited": 1}'; leave
+  browse 'A film - YouTube — Zen Browser'; gone "the same visit was asked about twice"; leave; stop_panel
+  start_panel pause-start; browse 'A film - YouTube — Zen Browser'; here
+  click 'Go to the Chinese church'; counted '{"waited": 1, "started": 1}'; grep -qx enter_empty_workspace "$HOME_LOG" || fail "the task was not started"
+  leave; stop_panel
+  start_panel pause-left; browse 'A film - YouTube — Zen Browser'; where 'BACK TO Go to the' >/dev/null; leave; counted '{"waited": 1, "started": 1, "left": 1}'; stop_panel
+  start_panel pause-meant; browse 'A film - YouTube — Zen Browser'; click "I'M INTENTIONAL"; gone "it stayed"; leave; stop_panel
+  start_panel pause-off; browse 'A film - YouTube — Zen Browser'; click 'NOT TODAY ANY MORE'; leave; stop_panel
+  counted '{"waited": 1, "started": 1, "left": 1, "intentional": 1, "off": 1}'
+  start_panel pause-quiet; browse 'A film - YouTube — Zen Browser'; gone "it came up after NOT TODAY ANY MORE"; leave; stop_panel
+  export FAKE_HOUR=19
+  open_at pause-evening closeOn; where 'The pause came up 5 times' >/dev/null; shot pause-evening
+  click 'NOT REALLY'; ! where 'The pause came up' 2>/dev/null || fail "it still asks"
+  grep -q '"2026-12-15": "no"' "$XDG_STATE_HOME/perseverance-ai/home/pause.json" || fail "the answer was not kept"
+  unchanged
+}
 section_resume() {  # start, stop with a line, undo, go back, continue, close the day and return the next morning
   day_vault; real_home '# Goals\n## Speak French at work\n'
   church='Go to the Chinese church.md'
