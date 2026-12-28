@@ -16,3 +16,6 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+# web-ext remembers its last upload here
+.amo-upload-uuid
