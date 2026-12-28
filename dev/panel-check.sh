@@ -303,6 +303,10 @@ section_pause() {  # YouTube comes to the front while something is planned
   counted() { python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["days"]["2026-12-15"]["YouTube"] != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/home/pause.json" "$1" || fail "not counted as $1"; }
   export FAKE_NOW=2026-12-15T09:00
   start_panel pause-free; browse 'A film - YouTube — Zen Browser'; gone "it came up with nothing planned"; leave; stop_panel
+  export FAKE_NOW_FILE="$tmp/now"; echo 2026-12-15T10:29:57 >"$FAKE_NOW_FILE"  # the time comes while he is there
+  start_panel pause-begins; browse 'A film - YouTube — Zen Browser'; gone "it came up too early"
+  echo 2026-12-15T10:30:01 >"$FAKE_NOW_FILE"; sleep 2; here; click "I'M INTENTIONAL"; leave; stop_panel; unset FAKE_NOW_FILE
+  rm "$XDG_STATE_HOME/perseverance-ai/home/pause.json"
   export FAKE_NOW=2026-12-15T10:45                                # the church is planned from 10:30 to 12:00
   start_panel pause
   browse 'How to use YouTube — Zen Browser'; gone "it came up for a page about YouTube"; leave

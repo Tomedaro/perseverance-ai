@@ -23,7 +23,7 @@ def snapshot(*entries, complete=True, **task) -> dict:
 
 
 def ask(folder, found=None, now=NOW, known=KIT, site="YouTube", **more):
-    return pause.planned(found or snapshot(), now, known, Path(folder), site, **more)
+    return pause.planned(found or snapshot(), now, known, Path(folder), site, **more)["now"]
 
 
 def test_only_what_is_planned_for_now_is_offered():
@@ -35,6 +35,15 @@ def test_only_what_is_planned_for_now_is_offered():
         block = {**snapshot(("2026-11-30T12:00", "2026-11-30T13:00", False)), "timeblocks": [
             {"id": "b", "day": "2026-11-28", "path": "Daily/x.md", "title": "Rest", "startTime": "12:00", "endTime": "12:30", "attachments": []}]}
         assert [(r["title"], r["verb"]) for r in ask(folder, block)] == [("Rest", "open")]
+
+
+def test_the_next_beginning_is_told():
+    with tempfile.TemporaryDirectory() as folder:
+        two = snapshot(("2026-11-28T12:00", "2026-11-28T13:00", False), ("2026-11-28T14:00", "2026-11-28T15:00", False))
+        told = [pause.planned(two, NOW + timedelta(minutes=m), KIT, Path(folder), "YouTube")["next"] for m in (-30, 0, 60, 120)]
+        assert told == [15 * 60, 105 * 60, 45 * 60, 0], told
+        page = {"french": kits.Kit(("French",), (kits.Step("link", "https://youtube.com/", "youtube.com"),))}
+        assert pause.planned(two, NOW, page, Path(folder), "YouTube") == {"now": [], "next": 105 * 60}
 
 
 def test_a_task_that_opens_the_site_is_not_interrupted():

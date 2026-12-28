@@ -432,7 +432,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
         _done(times)
         return {"ok": True, "times": times}
     if command == "pause":
-        return {"ok": True, "now": pause.planned(read_snapshot(vault, now), now, kits.load_kits(kit_dir), state_dir, args.site, _session())}
+        return {"ok": True, **pause.planned(read_snapshot(vault, now), now, kits.load_kits(kit_dir), state_dir, args.site, _session())}
     if command == "talk-with":
         write_state(state_dir / "talk-with.json", {"who": args.who})
         return {"ok": True, "problem": model.missing_login(args.who)}

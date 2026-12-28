@@ -1,6 +1,6 @@
 # Roadmap
 
-What is on trial, what comes next, and why in this order. The user chose the items on 28 December 2026; the order is a proposal he can change at any time. What each part does today is on its [feature page](features), not here.
+What is on trial, what comes next, and why in this order. The user chose the items and agreed to the order on 28 December 2026. What each part does today is on its [feature page](features), not here.
 
 **One thing at a time.** A new part starts after he has used the one before for a few days. When a trial fails, that part is changed or removed first.
 
@@ -9,8 +9,8 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 |Where|State|
 |---|---|
 |[YouTube on the laptop](features/pause.md)|built, on trial until 18 January|
-|Comics sites in the phone's browser|allowed; waits for which browser he uses|
-|The YouTube app on the phone|waits for his yes|
+|The YouTube app on the phone|allowed; next|
+|Comics sites in Fennec on the phone|allowed; after the app, with the same screen, through a small add-on|
 
 On the phone the same sunset shows what is planned. Its button opens the fitting app, or closes the site and locks the screen when the task is not on the phone. For that the phone needs the times of the day's plan.
 

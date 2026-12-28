@@ -30,23 +30,25 @@ def _opens(kit: Kit | None, site: str) -> bool:
 
 
 def planned(snapshot: Mapping[str, Any], now: datetime, known: Mapping[str, Kit], state_dir: Path, site: str,
-            session: str | None = None) -> list[dict[str, Any]]:
-    """What is planned for now, to be offered instead of the site. Nothing when a planned task opens the site itself.
-    `session`: of the desktop, where a started task can be gone back to."""
+            session: str | None = None) -> dict[str, Any]:
+    """`now`: what is planned for now, to be offered instead of the site; nothing when a planned task opens the site
+    itself. `next`: seconds until something else begins, 0 when nothing does. `session`: of the desktop, where a started
+    task can be gone back to."""
     if not snapshot["complete"] or _read(state_dir)["off"] == resume.closing_day(now).isoformat():
-        return []
-    left, rows = resume.load(state_dir, now), {}
-    for thing in today.timed(snapshot, now.tzinfo)[0]:
+        return {"now": [], "next": 0}
+    left, rows, own = resume.load(state_dir, now), {}, False
+    things = today.timed(snapshot, now.tzinfo)[0]
+    for thing in things:
         id = ("task:" if thing.task else "note:") + thing.path
         if not thing.start <= now < thing.end or id in left["finished"]:
             continue
         kit = kit_for(thing.task, known)
-        if _opens(kit, site):
-            return []
+        own = own or _opens(kit, site)
         on = left["on"] and left["on"]["id"] == id and left["on"]["workspace"] and left["on"]["session"] == session
         rows.setdefault(id, {"id": id, "title": thing.label, "opens": kit.opens if kit else "", "until": f"{thing.end:%H:%M}",
                              "seconds": int((thing.end - now).total_seconds()), "verb": "back" if on else "start" if thing.task else "open"})
-    return list(rows.values())
+    ahead = min((thing.start for thing in things if thing.start > now), default=now)
+    return {"now": [] if own else list(rows.values()), "next": int((ahead - now).total_seconds())}
 
 
 def count(state_dir: Path, site: str, choice: str, now: datetime) -> None:

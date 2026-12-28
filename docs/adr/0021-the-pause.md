@@ -11,13 +11,14 @@ He asked to be stopped from drifting into videos and comics when it neither rest
 ## Decision
 
 - **Only while something is planned for now,** with a start and an end. No plan, no pause. That was his choice among four rules.
+- **It comes up when both become true,** also when the planned time begins during a video: that time is his own boundary. The first version waited for the next visit, and so did nothing when he tried it.
 - **Six seconds, then the site is there by itself.** He never has to answer. The first button starts the planned task, or goes back to it. "I'm intentional" is silent until the planned time is over, and "Not today any more" until the next day.
 - **What is looked at:** the title and class of the window in front, only to see whether it is a browser and the title ends with the name of a site in `pause_sites`. The title is neither stored nor sent. ActivityWatch is not used.
 - **No model.** It says what is planned, not what he should think.
 - **A task that opens the site itself is not interrupted.**
 - **Kept on the laptop:** how often it came up for each site and day, and what he chose. At most once in seven days the evening close asks whether it helped.
 - **It never becomes stronger by itself,** whatever he chooses.
-- Allowed as well, not built yet: comics sites in the phone's browser. For the YouTube app on the phone he has not answered.
+- Allowed as well, not built yet: comics sites in the phone's browser. Tasker may notice that the YouTube app on the phone opened: its name, nothing else.
 
 ## Consequences
 

@@ -15,7 +15,9 @@ Scope {
     readonly property string site: front && panel.viewData ? siteOf(front.appId, front.title) : ""
     readonly property alias window: window
     property string was: ""       // the site in front until now
+    property double away: 0       // for how long it had not been in front
     property var seen: ({})       // site -> when it was last in front
+    property var asked: ({})      // site -> what was planned when the pause last came up: once for each thing and visit
     property var quiet: ({})      // site -> until when he said he is intentional
     property string asking: ""    // the site the pause stands before; "" = no pause
     property var rows: []         // what is planned for now
@@ -29,19 +31,22 @@ Scope {
     onSiteChanged: {
         if (was !== "") seen = Object.assign({}, seen, {[was]:Date.now()});
         if (asking !== "" && site !== asking) finish("left");
-        was = site;
-        if (site !== "") arrived.restart();
+        was = site; begins.stop();
+        if (site !== "") { away = Date.now() - (seen[site] || 0); arrived.restart() }
     }
-    Timer {
-        id: arrived; interval: 250  // a title comes in pieces
-        onTriggered: {
-            let here = pause.site, now = Date.now();
-            if (here === "" || pause.asking !== "" || now - (pause.seen[here] || 0) < pause.visit || now < (pause.quiet[here] || 0)) return;
-            pause.panel.callHome(["pause", here], null, "", r => {
-                if (!r.ok || !r.now.length || pause.site !== here || pause.panel.shown) return;
-                pause.rows = r.now; pause.asking = here; pause.began = Date.now(); pause.gone = 0;
-            });
-        }
+    Timer { id: arrived; interval: 250; onTriggered: pause.look() }  // a title comes in pieces
+    Timer { id: begins; onTriggered: { pause.away = 0; pause.look() } }  // the next planned thing begins while the site is in front
+    function look() {
+        let here = site;
+        if (here === "" || asking !== "") return;
+        panel.callHome(["pause", here], null, "", r => {
+            if (!r.ok || site !== here || asking !== "") return;
+            if (r.next > 0) { begins.interval = r.next * 1000 + 500; begins.restart() }
+            let things = r.now.map(row => row.id + row.until).join();
+            if (things === "" || panel.shown || Date.now() < (quiet[here] || 0) || (things === asked[here] && away < visit)) return;
+            asked = Object.assign({}, asked, {[here]:things});
+            rows = r.now; asking = here; began = Date.now(); gone = 0;
+        });
     }
     Timer {
         interval: 100; repeat: true; running: pause.asking !== ""

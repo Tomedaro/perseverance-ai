@@ -11,7 +11,8 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "python"))
 from ai_system import home, kits, model, start  # noqa: E402
 
-NOW = datetime.datetime.fromisoformat(os.environ.get("FAKE_NOW", "2026-12-15T08:30") + "+00:00")
+WHEN = pathlib.Path(os.environ["FAKE_NOW_FILE"]).read_text().strip() if "FAKE_NOW_FILE" in os.environ else os.environ.get("FAKE_NOW", "2026-12-15T08:30")
+NOW = datetime.datetime.fromisoformat(WHEN + "+00:00")
 APPS = {f"{name.lower()}.desktop": kits.DesktopApp(f"{name.lower()}.desktop", name) for name in ("Anki", "Zen", "ChatGPT", "Kiwix")}
 ANSWERS = {"enter_empty_workspace": "7", "active_workspace": "7", "classes_on": ["anki", "zen", "nobody"], "windows": [], "browser": "zen.desktop"}
 

@@ -1,6 +1,6 @@
 # What Perseverance is for
 
-The vision and the limits. What is built and what comes next: [roadmap](roadmap.md). It merges the first charter with the product direction the user worked out on 26 December 2026; his personal answers from then are not in this public repository.
+The vision and the limits. What is built and what comes next: [roadmap](roadmap.md). It merges the first charter with the product direction the user worked out on 26 December 2026; his personal answers from then are in his vault, not in this public repository.
 
 ## The promise
 
