@@ -9,12 +9,14 @@ fi
 
 # Only this checkout is exposed from the user's home. The suite cannot write
 # source, contact live services, access the vault, or change desktop state.
+git_dir=$(git -C "$PROJECT_ROOT" rev-parse --path-format=absolute --git-common-dir)  # elsewhere in a worktree
 exec bwrap \
   --die-with-parent --new-session --unshare-pid --unshare-net \
   --ro-bind / / \
   --proc /proc --dev /dev \
   --tmpfs /tmp --tmpfs /home --tmpfs /run --tmpfs /var \
   --ro-bind "$PROJECT_ROOT" "$PROJECT_ROOT" \
+  --ro-bind "$git_dir" "$git_dir" \
   --chdir "$PROJECT_ROOT" \
   --clearenv \
   --setenv PATH "$PATH" \
