@@ -35,7 +35,7 @@ They found **loose ends** useful: unfinished, unscheduled tasks filtered by the 
 - **Recency comes only from completions recorded in TaskNotes.** That means a task's `completedDate`, or a recurring task's completed instances. Pressing Start, opening something, or ActivityWatch never counts as work (foundation: Start is not evidence of progress). Fading is a hint, never blame: there are no streaks, scores or counts of missed days.
 - **Milestones are the user's own,** written as checkbox lines under each goal's heading in `Perseverance/Goals.md`. The panel reads them; it does not invent them. A model may propose them only through the existing goals-note proposal, which needs explicit acceptance.
 - **The GTK Today window is removed** once the panel replaces it (clean cutover). The core it rendered stays, and the panel uses it.
-- Change 0014 makes **no vault writes**. "Let go" hides a loose end in private local state. The following writes need their own ADR, ahead of the Outcome engine:
+- Change 0014 makes **no vault writes**. "Let go" hides a loose end in private local state (since 2026-12-28 it archives the task: [ADR 0016](0016-marking-tasks-done.md)). The following writes need their own ADR, ahead of the Outcome engine:
   - Done;
   - move to today;
   - capture;

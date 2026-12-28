@@ -14,7 +14,7 @@ from typing import Any, Collection, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
 from . import settings
-from .files import Refused, Told, one_line, read_json, write_state
+from .files import Refused, Told, one_line, read_json
 from .notes import ensure_inside
 
 # TaskNotes' names for the fields, which are also the frontmatter names until the user maps one to another.
@@ -22,7 +22,6 @@ FIELDS = ("title", "status", "priority", "scheduled", "timeEstimate", "projects"
 TITLE_BAD = re.compile(r"[\\/:*?\"<>|#\[\]^\x00-\x1f]")
 MAX_NOTE = 1024 * 1024
 MAX_SETTINGS = 4 * 1024 * 1024
-MAX_LET_GO = 500
 
 
 # --- What a row shows -----------------------------------------------------------------
@@ -111,23 +110,21 @@ def today_rows(snapshot: Mapping[str, Any], zone: ZoneInfo, day: date, current: 
     return sorted(rows.values(), key=lambda row: (row["time"], row["title"].casefold()))  # "—" comes after every digit
 
 
-def loose_rows(snapshot: Mapping[str, Any], zone: ZoneInfo, day: date, let_go: Mapping[str, str]) -> list[tuple[dict[str, Any], str]]:
-    """Loose ends of the days before this one, the latest first, then those without a day, the newest first; each with
-    its dateModified. What was let go comes back when its note changes."""
+def loose_rows(snapshot: Mapping[str, Any], zone: ZoneInfo, day: date) -> list[dict[str, Any]]:
+    """Loose ends of the days before this one, the latest first, then those without a day, the newest first."""
     carried, unscheduled = [], []
     for task in sorted(snapshot["tasks"], key=lambda t: t["title"].casefold()):
-        modified = task.get("dateModified") or ""
-        if not is_open(task) or task.get("recurrence") or let_go.get(row_id(task)) == modified:
+        if not is_open(task) or task.get("recurrence"):
             continue
         row = {"id": row_id(task), "title": task["title"], "project": first_project(task), "estimate": estimate(task),
                "carried_from": None, "action": "start"}
         when = local_time(task.get("scheduled"), zone)
         if when and when[0] < day:
-            carried.append((when, {**row, "carried_from": short_day(when[0])}, modified))
+            carried.append((when, {**row, "carried_from": short_day(when[0])}))
         elif not task.get("scheduled"):
-            unscheduled.append((modified, row, modified))
-    return [(row, modified) for part in (carried, unscheduled)
-            for _, row, modified in sorted(part, key=lambda item: item[0], reverse=True)]
+            unscheduled.append((task.get("dateModified") or "", row))
+    return [row for part in (carried, unscheduled)
+            for _, row in sorted(part, key=lambda item: item[0], reverse=True)]
 
 
 def last_completion(everything: Sequence[Mapping[str, Any]], wanted: set[str], until: date) -> date | None:
@@ -135,18 +132,6 @@ def last_completion(everything: Sequence[Mapping[str, Any]], wanted: set[str], u
     days = (parse_day(value) for task in everything if wanted & names_of(task)
             for value in (task.get("completedDate"), *(task.get("complete_instances") or [])))
     return max((day for day in days if day and day <= until), default=None)
-
-
-# --- Let go (private to the panel) ---------------------------------------------------
-
-
-def load_let_go(state_dir: Path) -> dict[str, str]:
-    """Row ID -> the task's dateModified when it was let go."""
-    return {k: v for k, v in read_json(state_dir / "let-go.json").items() if isinstance(v, str)}
-
-
-def save_let_go(state_dir: Path, items: Mapping[str, str]) -> None:
-    write_state(state_dir / "let-go.json", dict(list(items.items())[-MAX_LET_GO:]))
 
 
 # --- Task notes ----------------------------------------------------------------------
@@ -240,6 +225,46 @@ def edit_note(text: str, changes: dict[str, str | None]) -> str:
             quote = "'" if old[:1] == "'" and value.startswith('"') and "'" not in value else '"'
             lines[at] = f"{key}: {value.replace(chr(34), quote)}{newline}"
     return "".join(lines)
+
+
+def archive_tag(vault: Path) -> str:
+    tag = str((_settings(vault).get("fieldMapping") or {}).get("archiveTag") or "archived").lstrip("#")
+    if not re.fullmatch(r"[\w/-]+", tag):
+        raise Told("TaskNotes uses an archive tag I don’t understand. Nothing was changed.")
+    return tag
+
+
+def add_tag(text: str, tag: str) -> str:
+    """One more tag in the frontmatter, and nothing else. Raises ValueError when that is not certain."""
+    lines = text.splitlines(keepends=True)
+    end = next((n for n, line in enumerate(lines[1:], 1) if line.rstrip() == "---"), 0)
+    found = [n for n in range(1, end) if re.match(r"['\"]?tags['\"]?\s*:", lines[n])]
+    if not end or len(found) > 1:
+        raise ValueError("no frontmatter, or tags twice")
+    newline = "\r\n" if lines[0].endswith("\r\n") else "\n"
+    if not found:
+        lines.insert(end, f"tags:{newline}  - {tag}{newline}")
+        return "".join(lines)
+    at, value = found[0], lines[found[0]].partition(":")[2].strip()
+    if value:
+        inline = re.fullmatch(r"\[([^\[\]#]*)\]|([\w/-]+)", value)
+        if not inline or re.match(r"[ \t]+\S|-(\s|$)", lines[at + 1]):
+            raise ValueError("unusual tags")
+        present = (inline[1] if inline[2] is None else inline[2]).strip()
+        lines[at] = f"tags: [{f'{present}, ' if present else ''}{tag}]{newline}"
+        return "".join(lines)
+    last, indent = at, "  "
+    while item := re.match(r"([ \t]*)- \S", lines[last + 1]):
+        last, indent = last + 1, item[1]
+    if re.match(r"[ \t]+\S|-(\s|$)", lines[last + 1]):
+        raise ValueError("unusual tags")
+    lines.insert(last + 1, f"{indent}- {tag}{newline}")
+    return "".join(lines)
+
+
+def archive(text: str, names: Mapping[str, str], tag: str, stamp: str) -> str:
+    """What LET GO does to a task: the same as TaskNotes' own Archive, so that it leaves the lists there too."""
+    return edit_note(add_tag(text, tag), {names["dateModified"]: f'"{stamp}"'})
 
 
 def same_time(text: str, key: str, scheduled: str | None, zone: ZoneInfo) -> bool:

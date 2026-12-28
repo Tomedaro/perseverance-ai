@@ -76,7 +76,7 @@ class Talk(Scratch):
         for needed in ("Wake up at 7:30.", "| letter | no day | project: French | 30 min", "| speak | 2026-11-30 19:30 |", "repeats", "P1 | milestone",
                        "do not propose it again\n- P1 | whole goal | Chess | why: Fun.", "THEY: French only twice a week", "- French | nothing finished yet"):
             self.assertIn(needed, self.prompt)
-        tasks.save_let_go(self.home, {"task:Tasks/letter.md": "2026-11-20T10:00:00Z"})
+        t(self.vault, "letter", extra="tags: [task, archived]\n")
         self.answer()
         self.assertNotIn("letter", self.prompt)
 
@@ -89,7 +89,7 @@ class Talk(Scratch):
             change("let go task", task=at["photos"]), change("new task", text="Call: the school?", project="French", day="2026-11-29", minutes=10)),
             [("French · your goals note", "", "+ Twice a week.", ""), ("A line · your goals note", "The current job is temporary.", "removed", ""),
              ("letter", "no day", "TUE 01 DEC · 19:30 · 15 min", ""), ("speak", "MON 30 NOV · 19:30", "no day", ""),
-             ("photos", "THU 26 NOV", "let go", ""), ("New task", "", "+ Call the school", "SUN 29 NOV · 10 min · French")])
+             ("photos", "THU 26 NOV", "let go", "The note stays, archived."), ("New task", "", "+ Call the school", "SUN 29 NOV · 10 min · French")])
 
     def test_a_long_title_ends_with_a_whole_word(self):
         one = self.answer(change("new task", text="Write down " + "everything " * 12))["changes"][0]
@@ -179,7 +179,7 @@ class Talk(Scratch):
             letter = self.text("letter")
             self.assertIn('planned: "2026-12-01T19:30"', letter.replace("'", '"'))
             self.assertIn("estimate: 15", letter)
-            self.assertNotIn("planned", self.text("photos"))
+            self.assertIn("  - archived\n", self.text("photos"))
             self.assertIn("Twice a week.", self.note.read_text())
             self.assertTrue((self.vault / tasks.tasks_folder(self.vault) / "Ask Marie.md").is_file())
             loose = home.read_home(self.vault, self.now, kit_dir=self.tmp, state_dir=self.home).view["loose"]["rows"]
@@ -187,7 +187,6 @@ class Talk(Scratch):
             for one in order:
                 self.assertEqual(self.back(one), {"ok": True})
             self.assertEqual(digest(self.vault), before)
-            self.assertEqual(tasks.load_let_go(self.home), {})
         with self.assertRaisesRegex(Told, "any more"):
             self.back(found[0])
 

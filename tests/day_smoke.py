@@ -429,7 +429,7 @@ class Day(Scratch):
         self.assertEqual(self.text("church"), before["church"].replace("'2026-11-28T10:30'", "'2026-11-29T10:30'").replace(old, stamp))
         self.assertEqual(self.text("speak"), before["speak"].replace("status: open", 'status: "done"').replace(
             "'2026-11-01'", "'2026-11-28'").replace(old, stamp))
-        self.assertEqual(self.text("photos"), before["photos"].replace("planned: '2026-11-28'\n", "").replace(old, stamp))
+        self.assertEqual(self.text("photos"), before["photos"].replace(old, stamp).replace("\n---\n", "\ntags:\n  - archived\n---\n"))
         self.assertEqual(self.text("letter"), before["letter"].replace("status: open", 'status: "done"').replace(old, stamp).replace(
             "\n---\n", '\ncompletedDate: "2026-11-28"\n---\n'))
         self.assertEqual(self.text("later"), before["later"])

@@ -20,7 +20,7 @@ from today_smoke import APPS, FRENCH, FakeDesktop, Launcher, note
 
 ROOT = Path(__file__).resolve().parents[1]
 MOMENT = NOW
-NOTHING = home.Local({}, {}, {}, {"on": None, "places": {}, "finished": {}}, {"allowed": {}, "sets": {}})
+NOTHING = home.Local({}, {}, {"on": None, "places": {}, "finished": {}}, {"allowed": {}, "sets": {}})
 
 
 def t(vault: Path, name: str, *, scheduled: str | None = None, estimate: int | None = None,
@@ -120,34 +120,54 @@ def test_more_task_notes_than_can_be_read_are_named_as_the_reason():
         assert view["message"].startswith("You have more than 5000 task notes"), view
 
 
-def test_let_go_hides_until_the_task_changes_and_undo_restores_it():
+def test_let_go_archives_the_task_and_undo_gives_the_note_back():
     with tempfile.TemporaryDirectory() as temp:
-        vault, state = vault_in(temp), Path(temp) / "home"
-        t(vault, "pile", modified="2026-11-21T10:00:00Z")
+        vault, state, pile = vault_in(temp), Path(temp) / "home", "task:Tasks/pile.md"
+        note_of = t(vault, "pile", modified="2026-11-21T10:00:00Z", scheduled="2026-11-27", extra="tags:\n  - task\n")
         t(vault, "other")
-        h = read(vault, temp)
-        home.let_go(h, "task:Tasks/pile.md", state)
-        assert stat.S_IMODE(state.stat().st_mode) == 0o700
+        before = digest(vault)
+        home.let_go(read(vault, temp), pile, state, MOMENT)
+        text = note_of.read_text(encoding="utf-8")
+        assert "tags:\n  - task\n  - archived\n" in text and "planned: '2026-11-27'" in text and "status: open" in text, text
         assert stat.S_IMODE((state / "let-go.json").stat().st_mode) == 0o600
         assert ids(read(vault, temp).view["loose"]["rows"]) == ["other"]
-        home.undo_let_go("task:Tasks/pile.md", state)
-        assert ids(read(vault, temp).view["loose"]["rows"]) == ["pile", "other"]
+        home.undo_let_go(vault, pile, state)
+        assert ids(read(vault, temp).view["loose"]["rows"]) == ["pile", "other"] and digest(vault) == before
 
-        home.let_go(read(vault, temp), "task:Tasks/pile.md", state)
-        t(vault, "pile", modified="2026-11-27T10:00:00Z")  # changed in the vault: it comes back
-        assert "pile" in ids(read(vault, temp).view["loose"]["rows"])
-
-        for refused in (lambda: home.let_go(read(vault, temp), "task:Tasks/missing.md", state),
-                        lambda: home.undo_let_go("task:Tasks/never.md", state)):
+        home.let_go(read(vault, temp), pile, state, MOMENT)
+        note_of.write_text(note_of.read_text(encoding="utf-8") + "Mine.\n", encoding="utf-8")
+        changed = digest(vault)
+        odd = t(vault, "odd", extra="tags: {a: 1}\n")
+        for refused, told in ((lambda: home.undo_let_go(vault, pile, state), "changed since"),
+                              (lambda: home.let_go(read(vault, temp), "task:Tasks/missing.md", state, MOMENT), "changed"),
+                              (lambda: home.undo_let_go(vault, "task:Tasks/other.md", state), "Nothing to undo"),
+                              (lambda: home.let_go(read(vault, temp), "task:Tasks/odd.md", state, MOMENT), "Archive it in Obsidian")):
             try:
                 refused()
-            except Told:
+            except Told as error:
+                assert told in str(error), error
                 continue
             raise AssertionError("refused action ran")
-        for junk in ("{not json", "[]", '{"task:Tasks/pile.md": 3}'):
-            (state / "let-go.json").write_text(junk, encoding="utf-8")
-            assert tasks.load_let_go(state) == {}
-            assert len(read(vault, temp).view["loose"]["rows"]) == 2
+        odd.unlink()
+        assert digest(vault) == changed
+
+
+def test_a_tag_is_added_and_every_other_byte_stays():
+    for old, new in (("tags:\n  - task\n", "tags:\n  - task\n  - x\n"), ("tags:\n- task\n- 'b c'\n", "tags:\n- task\n- 'b c'\n- x\n"),
+                     ("tags: [task, b]\n", "tags: [task, b, x]\n"), ("tags: []\n", "tags: [x]\n"), ("tags: task\n", "tags: [task, x]\n"),
+                     ("tags:\n", "tags:\n  - x\n")):
+        for wrap in ("---\ntitle: a\n{}status: open\n---\n\ntags: no\n", "---\n{}---\n"):
+            for newline in ("\n", "\r\n"):
+                note = wrap.replace("\n", newline)
+                assert tasks.add_tag(note.format(old.replace("\n", newline)), "x") == note.format(new.replace("\n", newline)), (old, note)
+    assert tasks.add_tag("---\ntitle: a\n---\n", "x") == "---\ntitle: a\ntags:\n  - x\n---\n"
+    for bad in ("no frontmatter\n", "---\ntags: a\ntags: b\n---\n", "---\ntags: [a] # why\n---\n", "---\ntags: [a,\n  b]\n---\n",
+                "---\ntags:\n  # why\n  - a\n---\n", "---\ntags:\n  - a\n    b\n---\n", "---\ntags: >\n  a\n---\n"):
+        try:
+            tasks.add_tag(bad, "x")
+        except ValueError:
+            continue
+        raise AssertionError(bad)
 
 
 # --- goals ---------------------------------------------------------------------------
@@ -445,9 +465,9 @@ def test_a_place_is_one_line_per_task_and_the_latest_one_is_offered():
         assert (shown(day(days=1))["when"], shown(day(days=6))["old"]) == ("yesterday, 12:45", False)
         assert (shown(day(days=9))["when"], shown(day(days=9))["old"]) == ("9 days ago, SAT 28 NOV", True)
         # Gone from the open tasks: not offered, whatever the file says.
-        home.let_go(read(vault, temp), letter, state)
+        home.let_go(read(vault, temp), letter, state, MOMENT)
         assert shown() is None
-        home.undo_let_go(letter, state)
+        home.undo_let_go(vault, letter, state)
         t(vault, "letter", status="done", completed="2026-11-28")
         assert shown() is None
         assert oct((state / "resume.json").stat().st_mode & 0o777) == "0o600"

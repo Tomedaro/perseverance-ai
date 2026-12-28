@@ -175,7 +175,7 @@ ShellRoot {
             if ((result.failed && result.failed.length) || result.workspace_failed) { problems = result; problemId = proc.rowId }
             else hidePanel();
             refresh();
-        } else if (proc.verb === "let-go") { say("Let go: " + proc.row.title + ". It stays in your vault.", proc.row); refresh() }
+        } else if (proc.verb === "let-go") { say("Let go: " + proc.row.title + ". The note stays, archived.", proc.row); refresh() }
         else if (proc.verb === "undo-let-go") { say("Undone"); refresh() }
         else hidePanel();
     }

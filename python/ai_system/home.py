@@ -1,7 +1,7 @@
 """Home panel engine (change 0014, ADR 0013): one JSON view of home, and the panel's actions.
 
-The Quickshell panel only renders what `perseverance-home view` prints and asks this module to run actions. The vault is
-never written and no model is started. Recency comes only from completions recorded in TaskNotes.
+The Quickshell panel only renders what `perseverance-home view` prints and asks this module to run actions. Of the
+vault only LET GO writes, and no model is started. Recency comes only from completions recorded in TaskNotes.
 """
 from __future__ import annotations
 
@@ -13,11 +13,11 @@ import time
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Collection, Mapping
 from zoneinfo import ZoneInfo
 
 from . import goals, kits, model, prepare, resume, settings, tasks, today
-from .files import Told, read_json, write_state
+from .files import Told, read_json, replace_file, write_state
 from .notes import Target, note_headings, resolve_note, target_uri
 from .reminders import marked_days
 from .start import Desktop, Session
@@ -68,14 +68,13 @@ def recency(last: date | None, day: date) -> tuple[str, int | None, str]:
 class Local:
     """The panel's own state, as far as home shows it."""
     kits: Mapping[str, kits.Kit]
-    let_go: Mapping[str, str]
     links: Mapping[str, list[str] | None]
     left: Mapping[str, Any]
     prepared: Mapping[str, Any]
 
     @classmethod
     def read(cls, kit_dir: Path, state_dir: Path, now: datetime) -> Local:
-        return cls(kits.load_kits(kit_dir), tasks.load_let_go(state_dir), goals.load_links(state_dir),
+        return cls(kits.load_kits(kit_dir), goals.load_links(state_dir),
                    resume.load(state_dir, now), prepare.load(state_dir))
 
 
@@ -85,7 +84,7 @@ class Home:
     vault: Path
     view: dict[str, Any]
     notes: Mapping[str, str]  # every row ID shown, and its note
-    loose: Mapping[str, str]  # loose-end row ID -> dateModified, for let go
+    loose: Collection[str]  # the loose ends by row ID: what may be let go
     tasks: Mapping[str, dict[str, Any]]  # every open task by row ID: what Start and Resume may act on
     kits: Mapping[str, kits.Kit]
 
@@ -156,13 +155,12 @@ def build_home(vault: Path, snapshot: Mapping[str, Any], now: datetime, local: L
     now_rows = _now_rows(found)
     today_rows = tasks.today_rows(snapshot, now.tzinfo, now.date(), {row["id"] for row in now_rows})
     # What was called finished waits for the evening close, not among the loose ends.
-    loose = {row["id"]: (row, modified) for row, modified in tasks.loose_rows(snapshot, now.tzinfo, now.date(), local.let_go)
-             if row["id"] not in finished}
+    loose = [row for row in tasks.loose_rows(snapshot, now.tzinfo, now.date()) if row["id"] not in finished]
     now_rows, today_rows, loose_rows = ([_with_local(row, open_tasks.get(row["id"]), local) for row in rows]
-                                        for rows in (now_rows, today_rows, [row for row, _ in loose.values()]))
+                                        for rows in (now_rows, today_rows, loose))
     cards = {id: _with_local({"title": task["title"], "project": tasks.first_project(task), "repeats": bool(task.get("recurrence"))},
                              task, local, full=True)
-             for id, task in open_tasks.items() if local.let_go.get(id) != (task.get("dateModified") or "")}
+             for id, task in open_tasks.items()}
 
     too_large = goals_text is not None and len(goals_text.encode()) > goals.MAX_GOALS_BYTES
     text = "" if too_large else goals_text or ""
@@ -185,7 +183,7 @@ def build_home(vault: Path, snapshot: Mapping[str, Any], now: datetime, local: L
         view["message"] = why_incomplete(snapshot)
     shown = [row["id"] for row in now_rows + today_rows + loose_rows] + [g["next"]["id"] for g in goal_rows if g["next"]] + \
         [card["id"] for card in view["resume"].values() if card]
-    return Home(vault, view, {id: id.partition(":")[2] for id in shown}, {id: modified for id, (_, modified) in loose.items()},
+    return Home(vault, view, {id: id.partition(":")[2] for id in shown}, {row["id"] for row in loose},
                 open_tasks, local.kits)
 
 
@@ -317,12 +315,27 @@ def open_goals(vault: Path, name: str | None, launch: Callable[[str], None]) -> 
     launch(target_uri(vault, Target(goals.GOALS_NOTE, name or None)))
 
 
-def let_go(home: Home, row_id: str, state_dir: Path) -> None:
+def let_go(home: Home, row_id: str, state_dir: Path, now: datetime) -> None:
+    """Archives the task. The way back is stored first, for the last one only."""
     if row_id not in home.loose:
         raise Told(STALE)
-    before = tasks.load_let_go(state_dir)
-    before.pop(row_id, None)
-    tasks.save_let_go(state_dir, {**before, row_id: home.loose[row_id]})
+    path = resolve_note(home.vault, home.notes[row_id])
+    try:
+        before = tasks.read_note(path)
+        after = tasks.archive(before, tasks.field_names(home.vault), tasks.archive_tag(home.vault), now.isoformat(timespec="milliseconds"))
+    except ValueError as error:
+        raise Told("That note is written in a way I can’t change safely. Archive it in Obsidian.") from error
+    write_state(state_dir / "let-go.json", {"id": row_id, "before": before, "after": after})
+    replace_file(path, after)
+
+
+def undo_let_go(vault: Path, row_id: str, state_dir: Path) -> None:
+    last, path = read_json(state_dir / "let-go.json", 8 * tasks.MAX_NOTE), resolve_note(vault, row_id.partition(":")[2])
+    if last.get("id") != row_id or path is None:
+        raise Told("Nothing to undo.")
+    if path.read_bytes() != last["after"].encode():
+        raise Told("That note changed since, so I left it alone.")
+    replace_file(path, last["before"])
 
 
 def goal_answered(vault: Path, name: str, state_dir: Path, now: datetime) -> None:
@@ -336,13 +349,6 @@ def talk_with(state_dir: Path) -> str:
     """Who answers in the conversation about goals. Only the user changes it, never a failure."""
     chosen = read_json(state_dir / "talk-with.json").get("who")
     return chosen if chosen in model.NAMES else model.CHATGPT
-
-
-def undo_let_go(row_id: str, state_dir: Path) -> None:
-    items = tasks.load_let_go(state_dir)
-    if items.pop(row_id, None) is None:
-        raise Told("Nothing to undo.")
-    tasks.save_let_go(state_dir, items)
 
 
 # --- Command line ----------------------------------------------------------------
@@ -431,8 +437,8 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
      "open": lambda: open_row(home(), row, launch),
      "open-goals": lambda: open_goals(vault, args.name, launch),
      "goal-answered": lambda: goal_answered(vault, args.goal, state_dir, now),
-     "let-go": lambda: let_go(home(), row, state_dir),
-     "undo-let-go": lambda: undo_let_go(row, state_dir),
+     "let-go": lambda: let_go(home(), row, state_dir, now),
+     "undo-let-go": lambda: undo_let_go(vault, row, state_dir),
      "stop": lambda: _done(resume.stop(state_dir, said()["line"], now)),
      "line": lambda: _done(resume.change_line(state_dir, row, said()["line"], now)),
      "forget": lambda: _done(resume.forget(state_dir, row, now)),

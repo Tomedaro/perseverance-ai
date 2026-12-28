@@ -90,8 +90,8 @@ said it, and it is in neither the note nor "understood".
 - "rename task": task, text.
 - "task done": task, day (the day they finished it, or empty for today). Whenever they say that a task is done, also in \
 passing. Never because they plan to do it or probably did it.
-- "let go task": task. For what no longer matters to them, not for what they finished. It stays in their notes and leaves \
-their lists.
+- "let go task": task. For what no longer matters to them, not for what they finished. It is archived: it \
+leaves every list and its note stays. When they want a task deleted, this is what you can do.
 - why: always, except for "understood" and "whole goal". One short sentence, at most 140 characters, using only facts \
 given to you.
 `day` is YYYY-MM-DD and `time` HH:MM, or empty when they did not say one and it does not matter. `minutes` is 0 when unknown.
@@ -128,13 +128,13 @@ def _day_and_time(scheduled: str | None) -> str:
 def gather(vault: Path, now: datetime, home_dir: Path) -> dict[str, Any]:
     """The goals note and the open tasks, as they are now."""
     snapshot, row = read_rows(vault, now)
-    note, links, let_go = goals.read_goals_note(vault)[0], goals.load_links(home_dir), tasks.load_let_go(home_dir)
+    note, links = goals.read_goals_note(vault)[0], goals.load_links(home_dir)
     if note is not None and len(note.encode()) > goals.MAX_GOALS_BYTES:
         raise Told("Your goals note is too long to talk about. Shorten it in Obsidian.")
     found = []
     for task in snapshot["tasks"]:
         id = tasks.row_id(task)
-        if tasks.is_open(task) and let_go.get(id) != (task.get("dateModified") or ""):
+        if tasks.is_open(task):
             when = tasks.local_time(task.get("scheduled"), now.tzinfo)
             scheduled = when[0].isoformat() + (f"T{when[1]}" if when[1] else "") if when else None
             found.append({**row(id, title=task["title"]), "scheduled": scheduled})
@@ -399,6 +399,8 @@ def _apply(where: str, text: str | None, change: Mapping[str, Any], names: Mappi
         return where, change["written"]
     if text is None:
         raise ValueError("no task")
+    if kind == "let go task":
+        return where, tasks.archive(text, names, change["tag"], change["stamp"])
     fields: dict[str, str | None] = {names["dateModified"]: f'"{change["stamp"]}"'}
     if kind == "rename task":
         if tasks.has(text, names["title"]):
@@ -406,11 +408,11 @@ def _apply(where: str, text: str | None, change: Mapping[str, Any], names: Mappi
         elif not change["by_file"]:
             raise ValueError("no title")
         where = str(Path(where).with_name(f"{change['title']}.md")) if change["by_file"] else where
-    elif kind in ("move task", "let go task"):
+    elif kind == "move task":
         if change.get("dated") and not tasks.has(text, names["scheduled"]):
             raise ValueError("the day is kept under another name")
-        fields[names["scheduled"]] = f'"{change["scheduled"]}"' if kind == "move task" and change["scheduled"] else None
-        if kind == "move task" and change["minutes"]:
+        fields[names["scheduled"]] = f'"{change["scheduled"]}"' if change["scheduled"] else None
+        if change["minutes"]:
             fields[names["timeEstimate"]] = str(change["minutes"])
     elif kind == "task done":
         fields.update(tasks.done_fields(names, change["status"], change["finished"], text))
@@ -455,7 +457,7 @@ def _shown(raw: Mapping[str, Any], known: Mapping[str, Any], now: datetime, vaul
         was = _day_and_time(task["scheduled"])
         change = {**change, "head": task["title"], "task": task["id"], "rev": task["rev"], "dated": task["dated"], "old": was or "no day"}
         if kind == "let go task":
-            return {**change, "old": was or "loose end", "new": "let go"}
+            return {**change, "old": was or "loose end", "new": "let go", "more": "The note stays, archived."}
         if kind == "task done":
             today = resume.closing_day(now)
             day = date.fromisoformat(raw["day"]) if raw.get("day") else today
@@ -617,6 +619,8 @@ def _prepared(vault: Path, change: dict[str, Any], names: Mapping[str, str], now
         raise ValueError("gone")
     if change["kind"] == "task done":
         change = {**change, "status": tasks.done_status(vault)}
+    if change["kind"] == "let go task":
+        change = {**change, "tag": tasks.archive_tag(vault)}
     if change["kind"] == "rename task":
         change = {**change, "title": tasks.clean_title(change["title"]), "by_file": tasks.title_in_file_name(vault)}
         if change["by_file"] and _linked(vault, note):
@@ -664,11 +668,8 @@ def accept(vault: Path, asked: dict[str, Any], state: State, *, now: datetime, h
 
 
 def _local(home_dir: Path, op: Mapping[str, Any], on: bool) -> None:
-    """What the panel remembers beside the notes: tasks that were let go, and the projects of a renamed goal."""
-    if op["kind"] == "let go task":
-        let_go = {k: v for k, v in tasks.load_let_go(home_dir).items() if k != op["task"]}
-        tasks.save_let_go(home_dir, {**let_go, **({op["task"]: op["stamp"]} if on else {})})
-    elif op["kind"] == "rename goal":
+    """What the panel remembers beside the notes: the projects of a renamed goal."""
+    if op["kind"] == "rename goal":
         goals.rename_links(home_dir, op["goal"], op["text"], on)
 
 

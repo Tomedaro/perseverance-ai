@@ -42,7 +42,7 @@ ColumnLayout {
         picked = id;
         // Something added from the loose ends goes back there when nothing is chosen for it.
         items = next === "" && item.added ? items.filter(i => i.id !== id) : items.map(i => i.id === id ? Object.assign({}, i, {choice:next}) : i);
-        say = next === "let go" ? "Let go. It leaves your days and loose ends, and stays in your vault." : "What you don't mark stays as it is.";
+        say = next === "let go" ? "Let go. It is archived: out of every list, and its note stays." : "What you don't mark stays as it is.";
     }
     // Keys go on to the next thing without a choice, so a day closes with one key each.
     function chooseNext(choice) {

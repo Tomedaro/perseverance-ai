@@ -100,10 +100,10 @@ def _items(snapshot: dict[str, Any], row: Any, zone: ZoneInfo, day: date) -> lis
                 dur=r["estimate"], done=r["status"] == "done") for r in tasks.today_rows(snapshot, zone, day)]
 
 
-def _loose(snapshot: dict[str, Any], row: Any, zone: ZoneInfo, day: date, home_dir: Path) -> list[dict[str, Any]]:
+def _loose(snapshot: dict[str, Any], row: Any, zone: ZoneInfo, day: date) -> list[dict[str, Any]]:
     """Unfinished things from before this day, and those without a day."""
     rows = [row(r["id"], title=r["title"], project=r["project"], since=r["carried_from"] or "")
-            for r, _ in tasks.loose_rows(snapshot, zone, day, tasks.load_let_go(home_dir))]
+            for r in tasks.loose_rows(snapshot, zone, day)]
     return [r for r in rows if not r["fixed"]][:MAX_LOOSE]
 
 
@@ -122,7 +122,7 @@ def view(vault: Path, *, now: datetime, day: date, state: State, home_dir: Path)
     return {"version": 1, "ok": True, "day": day.isoformat(), "tomorrow": day > now.date(), "now": now.hour * 60 + now.minute,
             "kept": day.isoformat() in state.days("kept"),
             "items": [i for i in _items(snapshot, row, now.tzinfo, day) if not i["done"]],
-            "loose": _loose(snapshot, row, now.tzinfo, day, home_dir), "caught": caught, "goals": rows, "projects": projects}
+            "loose": _loose(snapshot, row, now.tzinfo, day), "caught": caught, "goals": rows, "projects": projects}
 
 
 # --- Drafting --------------------------------------------------------------------
@@ -222,8 +222,9 @@ def draft(vault: Path, plan: dict[str, Any], model: Any, state: State) -> dict[s
 # --- Changing notes ---------------------------------------------------------------
 
 def _change(vault: Path, item: dict[str, Any], names: dict[str, str], fields: Any, now: datetime,
-            failed: list[str]) -> dict[str, Any] | None:
-    """What to write in one note. `fields` gets its text and returns the new values. A refusal is told in `failed`."""
+            failed: list[str], tag: str = "") -> dict[str, Any] | None:
+    """What to write in one note. `fields` gets its text and returns the new values; `tag` is added to its tags. A refusal
+    is told in `failed`."""
     note = resolve_note(vault, item["id"].partition(":")[2])
     try:
         before = read_note(note) if note else ""
@@ -233,9 +234,9 @@ def _change(vault: Path, item: dict[str, Any], names: dict[str, str], fields: An
         if item.get("dated") and not tasks.has(before, names["scheduled"]):
             raise ValueError("the day is kept under another name")
         wanted = fields(before)
-        if not wanted:
+        if not wanted and not tag:
             return None
-        after = edit_note(before, {**wanted, names["dateModified"]: f'"{now.isoformat(timespec="milliseconds")}"'})
+        after = edit_note(tasks.add_tag(before, tag) if tag else before, {**wanted, names["dateModified"]: f'"{now.isoformat(timespec="milliseconds")}"'})
     except ValueError:  # also text that is not UTF-8
         failed.append(f"“{item['title']}” is written in a way I can’t change safely. Change it in Obsidian.")
         return None
@@ -371,7 +372,7 @@ def evening(vault: Path, *, now: datetime, state: State, home_dir: Path) -> dict
     items += [row(id, title=task["title"], project=tasks.first_project(task), at="", done=True)
               for task in snapshot["tasks"] if (id := tasks.row_id(task)) not in shown and task.get("completed") is True
               and task.get("archived") is not True and task.get("completedDate") == day.isoformat()]
-    loose = [r for r in _loose(snapshot, row, zone, day, home_dir) if r["id"] not in shown]
+    loose = [r for r in _loose(snapshot, row, zone, day) if r["id"] not in shown]
     left = resume.load(home_dir, now)
     for item in items + loose:
         item["line"] = left["places"].get(item["id"], {"line": ""})["line"]
@@ -388,7 +389,7 @@ def close(vault: Path, plan: dict[str, Any], state: State, *, now: datetime, hom
     if plan["day"] != day.isoformat():
         raise Told("That day is over. Open this again.")
     names, done, following = tasks.field_names(vault), tasks.done_status(vault), (day + timedelta(days=1)).isoformat()
-    changes: list[dict[str, Any]] = []
+    archived, changes = tasks.archive_tag(vault), []
     failed: list[str] = []
     for item in plan["items"]:
         choice, at = item.get("choice"), item.get("at") or ""
@@ -397,9 +398,9 @@ def close(vault: Path, plan: dict[str, Any], state: State, *, now: datetime, hom
         if choice not in ("done", "tomorrow", "let go") or item.get("fixed") or not item["id"].startswith("task:") or \
                 (at and _minutes(at) is None):
             raise Told("I don’t know one of these items. Nothing was changed.")
-        moved = {names["scheduled"]: f'"{following}{"T" + at if at else ""}"' if choice == "tomorrow" else None}
+        moved = {names["scheduled"]: f'"{following}{"T" + at if at else ""}"'} if choice == "tomorrow" else {}
         fields = functools.partial(tasks.done_fields, names, done, day) if choice == "done" else lambda _, moved=moved: moved
-        change = _change(vault, item, names, fields, now, failed)
+        change = _change(vault, item, names, fields, now, failed, archived if choice == "let go" else "")
         if change:
             changes.append({**change, "id": item["id"], "choice": choice, "projects": item.get("projects", [])})
     state.set_journal({"day": plan["day"], "what": "closed", "before": plan["day"] in state.days("closed"),
@@ -407,10 +408,6 @@ def close(vault: Path, plan: dict[str, Any], state: State, *, now: datetime, hom
     made = _write(vault, changes, failed)
     resume.close_day(home_dir, {c["id"]: c["choice"] for c in made},
                      {i["id"]: i["line"] for i in plan["items"] if "line" in i}, now)
-    # Let go lasts until the note changes, so undo needs nothing more than the note itself.
-    gone = {c["id"]: now.isoformat(timespec="milliseconds") for c in made if c["choice"] == "let go"}
-    if gone:
-        tasks.save_let_go(home_dir, {**{k: v for k, v in tasks.load_let_go(home_dir).items() if k not in gone}, **gone})
     state.mark("closed", plan["day"])
     finished = {p.casefold() for c in made if c["choice"] == "done" for p in c["projects"]}
     links = goals.load_links(home_dir)

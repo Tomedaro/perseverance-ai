@@ -12,7 +12,7 @@ Accepted, 2026-12-27, by the user, with change 0021. Extended on 2026-12-28 at h
 
 - **CLOSE THE DAY is the permission,** for the tasks the user marked in that view and no others. A task is never marked done from its time passing, a Start click or observed activity.
 - **DONE writes two fields** besides TaskNotes' modification date: the status, set to the first one TaskNotes is configured to count as completed, and the completion date. If the status is not where the settings say, the note is refused.
-- **TOMORROW and LET GO** change only the scheduled day. Let go is remembered on the laptop, not in the vault.
+- **TOMORROW** changes only the scheduled day. **LET GO** archives the task as TaskNotes does, by adding its archive tag, on home, at the evening close and in the conversation. Until 2026-12-28 it was only remembered on the laptop, so TaskNotes went on showing the task; the user asked for this instead. Perseverance deletes no note.
 - **ADR 0015's limits hold:** every other byte stays, a note that changed since it was read is left alone, and undo restores what nobody edited since.
 - **Repeating tasks are not changed.** TaskNotes finishes one occurrence and moves the next, which only it should do.
 
