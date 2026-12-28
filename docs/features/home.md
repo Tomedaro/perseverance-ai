@@ -1,6 +1,6 @@
 # Home
 
-What the panel shows on Super+I. Reading only, except LET GO, which is remembered on the laptop and not in the vault.
+What the panel shows on Super+I. Reading only, except LET GO, which is remembered on the laptop and not in the vault, and REACHED, which marks a milestone in the goals note and can be undone.
 
 - **Now** holds what is planned with a time around now, else the next thing today. With two tasks at once it asks.
 - **Loose ends** are unfinished tasks from earlier days and tasks without a day. LET GO hides one until its note changes.
@@ -10,10 +10,10 @@ What the panel shows on Super+I. Reading only, except LET GO, which is remembere
 
 ## Goals
 
-- In `Perseverance/Goals.md`, every `##` heading is a goal until a second `#` heading; what follows is background. `- [ ]` lines under a goal are its milestones. They change in Obsidian, or in the [conversation](talk.md) when he accepts it.
+- In `Perseverance/Goals.md`, every `##` heading is a goal until a second `#` heading; what follows is background. `- [ ]` lines under a goal are its milestones. They change in Obsidian, in the [conversation](talk.md) when he accepts it, or by a press on the next one: REACHED.
 - A goal's projects are the user's choice; until then, the project with its name. The choice is kept by heading, so a goal renamed in Obsidian is a new one; the conversation takes the choice along.
 - A goal glows from completions in TaskNotes: today, yesterday, then fading over about a week. Decided in [ADR 0013](../adr/0013-quickshell-home.md).
 
 ## Local state
 
-`~/.local/state/perseverance-ai/home/`: `let-go.json`, `goal-links.json` (heading → projects, `null` = not a goal), `goal-asked.json` ([Still right?](talk.md#still-right)), `resume.json` ([start](start.md)).
+`~/.local/state/perseverance-ai/home/`: `let-go.json`, `goal-links.json` (heading → projects, `null` = not a goal), `goal-asked.json` ([the line on home](talk.md#the-line-on-home)), `resume.json` ([start](start.md)).

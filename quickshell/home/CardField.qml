@@ -12,6 +12,7 @@ Rectangle {
     signal entered()
     signal leave()
     signal edited()
+    function resume() { cardInput.forceActiveFocus() }  // what was typed stays as it is
     function start() { cardInput.forceActiveFocus(); cardInput.selectAll() }
     implicitHeight: 32; radius: 2; color: Theme.p.surface; border.color: typing ? Theme.p.hi : Theme.p.line
     TextInput {

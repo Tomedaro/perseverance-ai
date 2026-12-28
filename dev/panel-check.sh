@@ -6,7 +6,7 @@
 # way, and `click` finds a button by its label. Fixed waits are only for what the panel cannot know about.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-sections=(states walk listen catch plan close goals talk resume coach prepare)
+sections=(states walk listen catch plan close goals talk direction resume coach prepare)
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
   # From this repository's pinned nixpkgs, so that the panel runs in the Quickshell and Qt it is installed with.
@@ -227,19 +227,19 @@ section_talk() {  # the conversation about goals: accept, undo, refuse, no conne
   click ACCEPT; shot talk-written
   grep -qxF 'Speaking twice a week, Tuesday and Thursday evening, 15 minutes.' "$note" || fail "the goals note was not changed"
   click UNDO; unchanged
-  keys w; keys 'drop the photos, and Thursdays are impossible' -s 100 -k Return; shot talk-more
+  keys 'drop the photos, and Thursdays are impossible' -s 100 -k Return; shot talk-more
   where 'One change didn' >/dev/null
   click NO 2                                                      # the move is refused
   click 'ACCEPT ALL 3'; shot talk-all
   grep -qxF -- '- Thursdays are impossible.' "$note" || fail "nothing was remembered"
   [[ $(notes | comm -13 "$tmp/notes-before" - | wc -l) == 2 ]] || fail "not exactly two notes changed"
-  keys -k Escape; shot talk-home; ! where 'Sort the photos' 2>/dev/null || fail "what was let go is still on home"
+  keys -k Escape -s 100 -k Escape; shot talk-home; ! where 'Sort the photos' 2>/dev/null || fail "what was let go is still on home"
   keys g; click 'START OVER'; keys -k Escape -s 100 o; grep -q '^open_uri .*Goals' "$HOME_LOG" || fail "the note was not opened"
   stop_panel; export FAKE_OFFLINE=1
   open_at talk-offline; keys g; keys 'hello' -s 100 -k Return; shot talk-offline
   where 'No connection to ChatGPT' >/dev/null; where hello >/dev/null  # what was typed is still there
   stop_panel; unset FAKE_OFFLINE
-  echo '{"Speak French at work": "2026-11-20", "Clean up": "2026-11-20"}' >"$XDG_STATE_HOME/perseverance-ai/home/goal-asked.json"
+  echo '{"Speak French at work": {"since": "2026-11-20", "reached": []}, "Clean up": {"since": "2026-11-20", "reached": []}}' >"$XDG_STATE_HOME/perseverance-ai/home/goal-asked.json"
   open_at talk-quiet; shot talk-quiet
   click YES; where 'Nothing finished here' >/dev/null                      # answered for the first goal; now the second
   click 'TALK ABOUT IT'; where '“Clean up” has been quiet' >/dev/null; shot talk-about
@@ -248,6 +248,31 @@ section_talk() {  # the conversation about goals: accept, undo, refuse, no conne
     '["talk", "drop the photos, and Thursdays are impossible"]' \
     '["accept", "+ Speaking twice a week, Tuesday and Thursday evening, 15 minutes.", "let go", "+ Thursdays are impossible."]' '["talk", "hello"]' >"$tmp/expected"
   same "$tmp/expected" "$DAY_LOG" "calls"
+}
+section_direction() {  # from "where am I going" to whole goals, then a milestone that is reached
+  day_vault; real_home '# Goals\n\n## Speak French at work\nAround B1.\n'
+  note="$DAY_VAULT/Perseverance/Goals.md"
+  open_at direction; click NO; keys g; click "Help me see where I'm going"; where 'Then let' >/dev/null
+  keys 'Fixing the neighbour bike' -s 100 -k Return; shot direction-understood
+  keys 'One evening, not two' -s 100 -k Return; where 'I can give one evening' >/dev/null
+  ! where 'I can give two evenings' 2>/dev/null || fail "the corrected card is there twice"
+  click ACCEPT; grep -qxF -- '- I can give one evening a week.' "$note" || fail "what was understood was not kept"
+  keys 'Yes, that is it' -s 100 -k Return; shot direction-goals
+  click ACCEPT; click ACCEPT; shot direction-written
+  printf '%s\n' '# Goals' '' '## Speak French at work' 'Around B1.' '' 'There when: I get through an interview without English.' '' '- [ ] Describe my job for two minutes' \
+    '- [ ] A practice interview' '' '## Work with my hands' 'I forget the time when I repair something.' '' 'There when: Someone pays me to repair things.' '' \
+    '- [ ] Repair one thing for a neighbour' '- [ ] A day in a workshop' '- [ ] Know which training I need' '' '# Around the goals' '' '## Where I am going' \
+    '- I want work where I repair and build things.' '- I am tired after eight hours on my feet.' '- I can give one evening a week.' >"$tmp/expected"
+  same "$tmp/expected" "$note" "the goals note"
+  grep -rlqF '2026-12-17T19:30' "$DAY_VAULT" || fail "the first step is no task"
+  keys -k Escape -s 100 -k Escape; shot direction-home
+  click 'Repair one thing for a neighbour'; click 'NOT YET'
+  click 'Repair one thing for a neighbour'; click REACHED; shot direction-reached
+  grep -qxF -- '- [x] Repair one thing for a neighbour' "$note" || fail "the milestone was not marked"
+  click UNDO; same "$tmp/expected" "$note" "the goals note after undo"; ! where 'You reached' 2>/dev/null || fail "it still asks"
+  click 'Repair one thing for a neighbour'; click REACHED; click 'TALK ABOUT IT'; where 'You reached “Repair one' >/dev/null; shot direction-next
+  where 'Two directions, and one evening' >/dev/null              # what was said is still there
+  keys -k Escape -s 100 -k Escape; ! where 'You reached' 2>/dev/null || fail "it asks again"
 }
 section_goals() {  # choose a project, take a heading out of the goals and bring it back
   day_vault; real_home '# Goals\n## Speak French at work\n## Constraints\n# Around the goals\n## Open questions\n'

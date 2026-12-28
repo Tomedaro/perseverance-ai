@@ -190,11 +190,14 @@ def build_home(vault: Path, snapshot: Mapping[str, Any], now: datetime, local: L
 
 
 def read_home(vault: Path, now: datetime, *, kit_dir: Path, state_dir: Path) -> Home:
-    home = build_home(vault, read_snapshot(vault, now), now, Local.read(kit_dir, state_dir, now), goals.read_goals_note(vault)[0])
+    text, rev = goals.read_goals_note(vault)
+    home = build_home(vault, read_snapshot(vault, now), now, Local.read(kit_dir, state_dir, now), text)
+    home.view["goals"]["rev"] = rev  # what a milestone marked as reached is checked against
     rows = home.view["goals"]["rows"]
-    quiet = goals.quiet_goal(state_dir, {row["name"]: row["days"] for row in rows}, now.date()) if home.view["state"] != "incomplete" else None
+    found = [goal for goal in goals.own_goals(text or "", goals.load_links(state_dir)) if rows]
+    ask = goals.attention(state_dir, found, {row["name"]: row["days"] for row in rows}, now.date()) if home.view["state"] != "incomplete" else None
     for row in rows:
-        row["still"] = row["name"] == quiet
+        row["ask"] = {"why": ask[1], "milestone": ask[2]} if ask and ask[0] == row["name"] else None
     home.view["closed"] = resume.closing_day(now).isoformat() in marked_days(state_dir.parent, "closed")
     return home
 
@@ -321,6 +324,13 @@ def let_go(home: Home, row_id: str, state_dir: Path) -> None:
     tasks.save_let_go(state_dir, {**before, row_id: home.loose[row_id]})
 
 
+def goal_answered(vault: Path, name: str, state_dir: Path, now: datetime) -> None:
+    goal = next((g for g in goals.parse_goals(goals.read_goals_note(vault)[0] or "") if g.name == name), None)
+    if goal is None:
+        raise Told(STALE)
+    goals.answered(state_dir, goal, now.date())
+
+
 def undo_let_go(row_id: str, state_dir: Path) -> None:
     items = tasks.load_let_go(state_dir)
     if items.pop(row_id, None) is None:
@@ -357,7 +367,7 @@ def _parser() -> argparse.ArgumentParser:
     allow.add_argument("language")
     allow.add_argument("answer", choices=("yes", "no"))
     sub.add_parser("open-goals").add_argument("name", nargs="?")
-    sub.add_parser("still-right").add_argument("goal")
+    sub.add_parser("goal-answered").add_argument("goal")
     return parser
 
 
@@ -409,7 +419,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
     {"back": lambda: back(state_dir, now=now, desktop=desktop()),
      "open": lambda: open_row(home(), row, launch),
      "open-goals": lambda: open_goals(vault, args.name, launch),
-     "still-right": lambda: goals.still_right(state_dir, args.goal, now.date()),
+     "goal-answered": lambda: goal_answered(vault, args.goal, state_dir, now),
      "let-go": lambda: let_go(home(), row, state_dir),
      "undo-let-go": lambda: undo_let_go(row, state_dir),
      "stop": lambda: _done(resume.stop(state_dir, said()["line"], now)),

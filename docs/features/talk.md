@@ -6,11 +6,17 @@
 - **ACCEPT writes, NO is remembered** for this conversation, so that it is not proposed again. Notes are read anew for each message.
 - **UNDO makes the note again** from what it was, with the other accepted changes. That is why they can be taken back in any order, except when one builds on another.
 - What he wants remembered goes under `## To remember`, below the second `#` heading of the goals note.
-- The conversation lives in the panel: it is there again within half an hour, and gone when the panel restarts.
+- **It goes as deep as what he says.** Something small gets one card. For a direction it asks one question at a time, then says back what it understood, and only then proposes whole goals; that is asked of the model in `talk.INSTRUCTIONS`, not enforced. A card that is worked on is replaced where it stands.
+- Only the nearest milestone gets a task. Plans for later ones would be guesses.
+- The conversation lives in the panel until START OVER or a restart of the panel. What was not accepted is then gone.
 - **Sent to ChatGPT** with each message, never before the first: see the decision. It counts towards the 40 calls a day of [planning](day.md).
 
-## Still right?
+## The goals note
 
-Home asks under one goal at a time when nothing was finished for it in three weeks, counted from the last finished task, his last answer, or the day home first showed the goal. The days are in `~/.local/state/perseverance-ai/home/goal-asked.json`. No model.
+A whole goal is written as its `##` heading, why, `There when: …` and `- [ ]` milestones. Below the second `#`: `## Where I am going` (what the Council understood) and `## To remember`.
 
-Not seen live yet: how good ChatGPT's proposals are with his own notes.
+## The line on home
+
+Home asks about one goal at a time. A milestone that was marked since he last answered comes first, also when it was marked in Obsidian. Otherwise "Still right?" after three weeks without a finished task, counted from the last one, his last answer, or the day home first showed the goal. Kept in `~/.local/state/perseverance-ai/home/goal-asked.json`. No model.
+
+Not seen live yet: how good ChatGPT's questions and goals are with his own life.

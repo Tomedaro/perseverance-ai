@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-28, by the user, from three clickable versions. He chose the conversation with the changes beside it, one quiet line on home, and that only what he asks to be remembered is kept.
+Accepted, 2026-12-28, by the user, from three clickable versions. He chose the conversation with the changes beside it, one quiet line on home, and that only what he asks to be remembered is kept. Extended the same day: the same conversation also covers what he wants from life, with whole goals on one card, instead of a second mode.
 
 ## Context
 
@@ -11,13 +11,16 @@ The terminal planner ([ADR 0010](0010-planning-assistance-before-outcome.md)) ca
 ## Decision
 
 - **ACCEPT is the permission,** for the change on that card and nothing else. ACCEPT ALL covers the cards that are waiting.
-- **The goals note may change by the line:** a line or milestone added, changed or removed, a goal added, renamed or moved to the background part, and something to remember. The code makes the change; the model never supplies the note. The other lines stay as they are.
+- **The goals note may change by the line:** a line or milestone added, changed or removed, a goal renamed or moved to the background part, something to remember, and a whole goal (why, how he would know, milestones, and its first task, which is written together with it). A goal that is there already is only added to; its "There when" line can be replaced.
+- **"What I understood"** replaces the lines under `## Where I am going` in the background part, and shows the old ones. This is why no conversation has to be stored: the next one reads the note. It is sent wherever the goals note is sent, so also when a day is planned.
+- **A milestone is marked as reached** by a press on home or in the conversation, with UNDO.
+- **The rest of the note:** the code makes the change; the model never supplies the note. The other lines stay as they are.
 - **Tasks may be created, moved, given a length, let go or renamed.** ADR 0015's limits hold: only the named fields, a note that changed meanwhile is left alone, repeating tasks are not touched. Marking a task done stays with CLOSE THE DAY.
 - **Renaming a task renames its file** where TaskNotes keeps titles in file names. It is refused when another note links to it, because only Obsidian changes the links along.
 - **Every accepted change has its own UNDO** while the conversation lasts.
 - **Sent with each message, to ChatGPT:** the goals note, names, days, lengths and projects of open tasks, the last finished day of each goal, and the conversation with its accepted, waiting and refused changes. Nothing is sent before his first message.
 - **The conversation is not stored.** Something that will matter later becomes a line in the background part of the goals note, if he accepts it.
-- **Home may show one line without being asked:** "Still right?" under one goal, when nothing was finished for it in three weeks. No model writes it, it does not notify, and YES silences it for three weeks.
+- **Home may show one line without being asked,** under one goal: when a milestone was reached, what the next one needs; or "Still right?" when nothing was finished in three weeks. No model writes it, it does not notify, and one press silences it.
 
 ## Consequences
 

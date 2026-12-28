@@ -230,7 +230,7 @@ def test_missing_and_oversized_goals_notes():
     with tempfile.TemporaryDirectory() as temp:
         vault = vault_in(temp)
         shown = read(vault, temp).view["goals"]
-        assert shown == {"note": False, "rows": [], "projects": [], "not_goals": []}, shown
+        assert shown == {"note": False, "rev": "", "rows": [], "projects": [], "not_goals": []}, shown
         big = "## French\n" + "x" * (40 * 1024)
         view = read(vault, temp, goals=big).view
         assert view["goals"]["note"] is True and view["goals"]["rows"] == []

@@ -2,68 +2,97 @@ import QtQuick
 import QtQuick.Layouts
 
 // The conversation about goals (ADR 0020): what was said on the left, what would change on the right. Nothing is written
-// before ACCEPT, and the conversation is kept only here, until the panel restarts or half an hour has passed.
+// before ACCEPT, and the conversation is kept only here, until START OVER or a restart of the panel.
 Item {
     id: view
     required property var panel  // shell.qml, which holds what the views share and calls the engines
     property var said: []         // {me, text}
     property var changes: []      // as the engine gave them, with state: "new", "yes" or "no"
-    property var chips: []        // ready answers to the first message
+    property var chips: []        // ready answers to what the panel itself asked
+    property string asked: ""     // that question; the answers go once something was said
     property string busy: ""      // what is running: "thinking", "writing"
     property string note: ""      // a refusal, or what was left out
     property string talk: ""      // names this conversation, for UNDO
-    property double touched: 0
     property int turns: 0         // an answer to an older question is ignored
     readonly property var goals: panel.viewData ? panel.viewData.goals.rows : []
     readonly property var waiting: changes.filter(c => c.state === "new")
     readonly property var visibleChanges: changes.filter(c => c.state !== "no")
-    // `about`: the goal home asked about, or "".
+    // `about`: the goal home asked about, or "". What was already said stays; home's question is added to it.
     function open(about) {
         panel.showing = "talk";
-        if (about !== "" || said.length < 2 || Date.now() - touched > 1800000) begin(about);
-        if (about !== "") panel.stillRight(about);
-        Qt.callLater(() => { field.start(); log.end() });
+        let goal = goals.find(g => g.name === about);
+        if (goal && goal.ask) { ask(goal); panel.goalAnswered(about) }
+        else if (said.length < 2) greet();
+        Qt.callLater(() => { field.resume(); log.end() });
     }
-    function begin(about) {
-        turns++; talk = String(Date.now()); changes = []; busy = ""; note = ""; touched = Date.now();
-        let first = goals.length ? goals[0].name : "", goal = goals.find(g => g.name === about);
-        said = [{me:false, text:goal ? "“" + about + "” has been quiet" + (goal.days === null ? "" : " for " + goal.days + " days") + ". Is it still right?"
-            : first === "" ? "What would you like to be able to do a few months from now?"
-            : "Your note has " + (goals.length === 1 ? "one goal, “" + first + "”" : goals.length + " goals, and “" + first + "” comes first") + ". What is on your mind?"}];
-        chips = goal ? ["Still right, but smaller", "Not now", "It has changed"] : first === "" ? [] : ["“" + first + "” is too much right now", "I don't know what to do next", "I have a new goal"];
+    function startOver() { turns++; talk = ""; changes = []; busy = ""; note = ""; greet(); field.resume() }
+    function greet() {
+        let first = goals.length ? "“" + goals[0].name + "”" : "";
+        said = [{me:false, text:first === "" ? "What would you like your life to look like a few years from now? Begin anywhere."
+            : "Your note has " + (goals.length === 1 ? "one goal, " + first : goals.length + " goals, and " + first + " comes first") + ". What is on your mind?"}];
+        asked = said[0].text;
+        chips = first === "" ? ["I don't know yet"] : [first + " is too much right now", "I don't know what to do next", "Help me see where I'm going"];
     }
-    function plain(list) { return list.map(c => ({id:c.id, kind:c.kind, head:c.head, old:c.old, new:c.new, more:c.more})) }
+    function ask(goal) {
+        let next = goal.milestones.find(m => !m.done), name = "“" + goal.name + "”";
+        let text = goal.ask.why === "quiet" ? name + " has been quiet" + (goal.days === null ? "" : " for " + goal.days + " days") + ". Is it still right?"
+            : "You reached “" + goal.ask.milestone + "”. " + (next ? "What does the next one need: “" + next.text + "”?" : "That was the last milestone of " + name + ". Are you there, or is there more?");
+        said = (said.length < 2 ? [] : said).concat([{me:false, text:text}]); asked = text;
+        chips = goal.ask.why === "quiet" ? ["Still right, but smaller", "Not now", "It has changed"] : next ? ["One small step this week", "Not now", "The next one should change"] : ["I'm there", "There is more"];
+    }
+    // From home. The conversation has the UNDO.
+    function reached(goal, milestone) {
+        let change = {id:"home-" + Date.now(), kind:"milestone reached", head:goal + " · your goals note", goal:goal, line:milestone, old:"", new:"✓ " + milestone, more:"", why:"You marked it on home.", rev:panel.viewData.goals.rev, state:"new"};
+        changes = changes.concat([change]); accept([change]);
+    }
+    readonly property var lastReached: changes.filter(c => c.kind === "milestone reached" && c.state === "yes").pop() || null
+    function plain(list) { return list.map(c => ({id:c.id, kind:c.kind, head:c.head, old:c.old, new:c.new, more:c.more, parts:c.parts || []})) }
     function send(text) {
         text = text.trim();
         if (text === "" || busy !== "") return;
+        field.resume();
         let turn = ++turns, before = said;
-        said = said.concat([{me:true, text:text}]); field.text = ""; busy = "thinking"; note = ""; touched = Date.now();
+        said = said.concat([{me:true, text:text}]); field.text = ""; busy = "thinking"; note = ""; if (talk === "") talk = String(Date.now());
         panel.callDay(["talk"], {talk:talk, said:said, waiting:plain(waiting), accepted:plain(changes.filter(c => c.state === "yes")), refused:plain(changes.filter(c => c.state === "no"))},
                       "No answer came back. You can send it again.", r => {
             if (turn !== turns) return;
-            busy = ""; touched = Date.now();
+            busy = "";
             if (!r.ok) { said = before; field.text = text; note = r.error; return }
             said = said.concat([{me:false, text:r.say}]); note = r.left_out;
-            changes = changes.filter(c => !(c.state === "new" && r.drop.includes(c.id))).concat(r.changes.map(c => Object.assign({state:"new"}, c)));
+            // A card that was worked on is replaced where it stands.
+            let fresh = r.changes.map(c => Object.assign({state:"new"}, c)), instead = id => fresh.find(c => c.instead === id);
+            changes = changes.map(c => c.state === "new" && instead(c.id) || c).filter(c => c.state !== "new" || !r.drop.includes(c.id)).concat(fresh.filter(c => c.instead === ""));
         });
     }
     function mark(ids, state) { changes = changes.map(c => ids.includes(c.id) ? Object.assign({}, c, {state:state}) : c) }
     function accept(list) {
         if (busy !== "" || !list.length) return;
-        busy = "writing"; note = ""; touched = Date.now();
+        if (panel.talking) field.resume();
+        busy = "writing"; note = ""; if (talk === "") talk = String(Date.now());
         panel.callDay(["accept"], {talk:talk, changes:list}, "Couldn't write that. Look at your notes before you try again.", r => {
             busy = "";
-            if (!r.ok) { note = r.error; return }
+            if (!r.ok) { note = r.error; refused(list); return }
             mark(r.done, "yes"); note = r.failed.join(" ");
+            if (r.failed.length) refused(list.filter(c => !r.done.includes(c.id)));
+            // What was reached in the conversation is being talked about already.
+            for (let c of list) if (c.kind === "milestone reached" && panel.talking) panel.goalAnswered(c.goal);
             panel.dropDraft(); panel.refresh();
         });
     }
+    // A press on home that could not be written is told there, and leaves no card.
+    function refused(list) {
+        if (panel.talking) return;
+        panel.say(note); changes = changes.filter(c => !list.some(l => l.id === c.id));
+    }
     function takeBack(change) {
         if (busy !== "") return;
+        if (panel.talking) field.resume();
         busy = "writing"; note = "";
         panel.callDay(["take-back"], {talk:talk, id:change.id}, "Couldn't undo that.", r => {
             busy = "";
-            if (r.ok) mark([change.id], "new"); else note = r.error;
+            if (!r.ok) { note = r.error; if (!panel.talking) panel.say(r.error) }
+            else if (change.id.startsWith("home-")) changes = changes.filter(c => c.id !== change.id);
+            else mark([change.id], "new");
             panel.dropDraft(); panel.refresh();
         });
     }
@@ -85,7 +114,7 @@ Item {
     }
     ColumnLayout {
         anchors.fill: parent; spacing: 11
-        Kicker { label: "YOUR GOALS"; side: "the conversation is not kept" }
+        Kicker { label: "YOUR GOALS"; side: "open until you start over, never saved" }
         RowLayout {
             Layout.fillWidth: true; Layout.fillHeight: true; spacing: 22
             ColumnLayout {
@@ -106,7 +135,7 @@ Item {
                 }
                 Told { visible: view.note !== ""; color: Theme.p.hi; text: view.note }
                 Flow {
-                    visible: view.said.length < 2; Layout.fillWidth: true; spacing: 6
+                    visible: view.said.length > 0 && !view.said[view.said.length - 1].me && view.said[view.said.length - 1].text === view.asked; Layout.fillWidth: true; spacing: 6
                     Repeater { model: view.chips; Key { required property string modelData; label: modelData; onPressed: view.send(modelData) } }
                 }
                 CardField {
@@ -128,7 +157,7 @@ Item {
                 Scroll {
                     visible: view.visibleChanges.length > 0
                     onContentHeightChanged: end()
-                    Repeater { model: view.visibleChanges; ChangeCard { required property var modelData; change: modelData; busy: view.busy !== ""; onAccepted: view.accept([modelData]); onRefused: view.mark([modelData.id], "no"); onTakenBack: view.takeBack(modelData) } }
+                    Repeater { model: view.visibleChanges; ChangeCard { required property var modelData; change: modelData; busy: view.busy !== ""; onAccepted: view.accept([modelData]); onRefused: { view.mark([modelData.id], "no"); field.resume() } onTakenBack: view.takeBack(modelData) } }
                 }
             }
         }
@@ -136,7 +165,7 @@ Item {
         RowLayout {
             Layout.fillWidth: true; spacing: 8
             Small { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Sent to ChatGPT with each message: your goals note, task names, days and lengths, and this conversation." }
-            Key { visible: view.said.length > 1; label: "START OVER"; onPressed: { view.begin(""); field.start() } }
+            Key { visible: view.said.length > 1 || view.changes.length > 0; label: "START OVER"; onPressed: view.startOver() }
             Key { visible: view.goals.length > 0; label: "OPEN THE NOTE"; onPressed: view.panel.action("open-goals", null) }
             Key { label: "BACK"; onPressed: view.panel.showing = "home" }
         }

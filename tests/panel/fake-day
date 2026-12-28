@@ -32,6 +32,20 @@ class Model:
         if prompt.startswith("Now:"):
             def change(kind, **more):
                 return {"kind": kind, **dict.fromkeys(("goal", "line", "text", "task", "project", "day", "time"), ""), "minutes": 0, **more}
+            last = prompt.rpartition("THEY: ")[2]
+            if last.startswith("Help me see"):
+                return {"say": "Then let's begin with a day. When did you last forget the time, and what were you doing?", "drop": [], "changes": []}
+            if last.startswith("Fixing"):
+                return {"say": "You want to be the one who makes things work. What is wrong or missing in what I wrote down?", "drop": [], "changes": [
+                    change("understood", points=["I want work where I repair and build things.", "I am tired after eight hours on my feet.", "I can give two evenings a week."])]}
+            if last.startswith("One evening"):
+                return {"say": "One evening, then. Is it right now?", "drop": ["P1"], "changes": [
+                    change("understood", points=["I want work where I repair and build things.", "I am tired after eight hours on my feet.", "I can give one evening a week."])]}
+            if last.startswith("Yes"):
+                return {"say": "Two directions, and one evening. I would begin with the workshop, because it tells you soonest whether this is it. French waits a little.", "drop": [], "changes": [
+                    change("whole goal", goal="Work with my hands", text="I forget the time when I repair something.", there_when="Someone pays me to repair things.",
+                           milestones=["Repair one thing for a neighbour", "A day in a workshop", "Know which training I need"], step="Ask Marie what is broken", day="2026-12-17", time="19:30", minutes=10),
+                    change("whole goal", goal="Speak French at work", there_when="I get through an interview without English.", milestones=["Describe my job for two minutes", "A practice interview"])]}
             if "THEY: French only twice" in prompt and "photos" not in prompt.partition("## The conversation")[2]:
                 return {"say": "Twice a week, 15 minutes. That is less than you hoped and more than now. Is Thursday usually free too?", "drop": [], "changes": [
                     change("add to goal", goal="Speak French at work", text="Speaking twice a week, Tuesday and Thursday evening, 15 minutes.", why="Your note says nothing about when."),

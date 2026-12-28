@@ -179,7 +179,7 @@ ShellRoot {
         else if (proc.verb === "undo-let-go") { say("Undone"); refresh() }
         else hidePanel();
     }
-    function stillRight(goal) { callHome(["still-right", "--", goal], null, "", () => refresh()) }
+    function goalAnswered(goal) { callHome(["goal-answered", "--", goal], null, "", () => refresh()) }
     readonly property real room: window.height - 106  // for a view that scrolls inside itself
     function lateNow() { return (viewData ? homeNow : new Date().getHours() * 60) >= hours.late }
     function plan() { planView.open(lateNow()) }  // late in the evening, tomorrow
@@ -824,7 +824,7 @@ ShellRoot {
                                 visible: more > 0; text: more + " more"
                             }
                         }
-                        GoalsSection { id: goalsSection; panel: root; onTalk: goal => talkView.open(goal); Layout.fillWidth: true }
+                        GoalsSection { id: goalsSection; panel: root; onTalk: goal => talkView.open(goal); onReached: (goal, milestone) => talkView.reached(goal, milestone); undo: talkView.lastReached; onTakenBack: talkView.takeBack(talkView.lastReached); Layout.fillWidth: true }
                     }
                 }
                 Rectangle { x: 34; y: -5; width: heading.implicitWidth + 16; height: 30; color: Theme.p.bg; Glow { id: heading; anchors.centerIn: parent; text: "PERSEVERANCE"; size: 28; font.letterSpacing: 3; color: Theme.p.hi; glow: 0.7 } }

@@ -11,7 +11,11 @@ ColumnLayout {
     function toggleProject(goal, project) {
         panel.linkGoal(goal.name, goal.projects.includes(project) ? goal.projects.filter(p => p !== project) : goal.projects.concat([project]));
     }
+    property var undo: null         // the milestone marked last, while that can be taken back
+    property string reaching: ""    // the goal whose next milestone was pressed
     signal talk(string goal)  // about this goal, or "" for all
+    signal reached(string goal, string milestone)
+    signal takenBack()
     spacing: 15
     Kicker { label: "GOALS"; side: "glow = recent progress · track = your milestones" }
     Key { visible: view.goals.length > 0; label: "TALK ABOUT YOUR GOALS"; onPressed: view.talk("") }
@@ -53,7 +57,15 @@ ColumnLayout {
                                 Rectangle { visible: stoneHover.hovered; z: 5; y: -25; width: tip.implicitWidth + 12; height: 22; color: Theme.p.selected; border.color: Theme.p.line; Small { id: tip; anchors.centerIn: parent; text: stone.modelData.text; color: Theme.p.hi } }
                             }
                         }
-                        Small { y: 22; text: goal.nextIndex >= 0 ? goal.modelData.milestones[goal.nextIndex].text : ""; color: Theme.p.hi }
+                        Small {
+                            y: 22; width: parent.width; elide: Text.ElideRight; text: goal.nextIndex >= 0 ? goal.modelData.milestones[goal.nextIndex].text : ""; color: milestoneMouse.containsMouse ? Theme.p.glow : Theme.p.hi
+                            MouseArea { id: milestoneMouse; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { panel.focusKeys(); view.reaching = view.reaching === goal.modelData.name ? "" : goal.modelData.name } }
+                        }
+                    }
+                    Row {
+                        visible: view.reaching === goal.modelData.name && goal.nextIndex >= 0; spacing: 6
+                        Key { filled: true; label: "REACHED"; onPressed: { view.reaching = ""; view.reached(goal.modelData.name, goal.modelData.milestones[goal.nextIndex].text) } }
+                        Key { label: "NOT YET"; onPressed: view.reaching = "" }
                     }
                     Key { visible: goal.modelData.milestones.length === 0; label: "+ ADD MILESTONES"; onPressed: panel.action("open-goals", {id:goal.modelData.name}) }
                     Small { visible: !goal.modelData.matched && goal.modelData.projects.length > 0; width: parent.width; elide: Text.ElideRight; text: "no tasks in this project yet" }
@@ -64,11 +76,16 @@ ColumnLayout {
                     Row { visible: goal.modelData.next === null; spacing: 8; Small { text: "no next step"; anchors.verticalCenter: parent.verticalCenter } Key { label: "PLAN"; onPressed: panel.plan() } }
                 }
             }
-            RowLayout {  // at most one goal, after three weeks without a finished task
-                visible: goalRow.modelData.still === true; Layout.bottomMargin: 10; spacing: 8
-                Small { color: Theme.p.read; text: "Nothing finished here for three weeks. Still right?" }
-                Key { label: "YES"; onPressed: panel.stillRight(goalRow.modelData.name) }
+            RowLayout {  // at most one goal at a time: a milestone was reached, or nothing was finished for three weeks
+                id: question
+                readonly property var ask: goalRow.modelData.ask || null
+                readonly property bool canUndo: !!ask && ask.why === "reached" && !!view.undo && view.undo.goal === goalRow.modelData.name && view.undo.line === ask.milestone
+                visible: ask !== null; Layout.fillWidth: true; Layout.bottomMargin: 10; spacing: 8
+                Small { Layout.maximumWidth: 520; elide: Text.ElideRight; color: Theme.p.read; text: !question.ask ? "" : question.ask.why === "reached" ? "You reached “" + question.ask.milestone + "”. What does the next one need?" : "Nothing finished here for three weeks. Still right?" }
                 Key { label: "TALK ABOUT IT"; onPressed: view.talk(goalRow.modelData.name) }
+                Key { label: question.ask && question.ask.why === "reached" ? "LATER" : "YES"; onPressed: panel.goalAnswered(goalRow.modelData.name) }
+                Key { visible: question.canUndo; label: "UNDO"; onPressed: view.takenBack() }
+                Item { Layout.fillWidth: true }
             }
             Flow {
                 visible: view.opened === goalRow.modelData.name; Layout.fillWidth: true; Layout.bottomMargin: 12; spacing: 6

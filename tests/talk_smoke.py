@@ -31,7 +31,8 @@ The current job is temporary.
 
 
 def change(kind, **more):
-    return {"kind": kind, "goal": "", "line": "", "text": "", "task": "", "project": "", "day": "", "time": "", "minutes": 0, "why": "They said so.", **more}
+    return {"kind": kind, "goal": "", "line": "", "text": "", "task": "", "project": "", "day": "", "time": "",
+            "there_when": "", "step": "", "points": [], "milestones": [], "minutes": 0, "why": "They said so.", **more}
 
 
 class Talk(Scratch):
@@ -65,10 +66,10 @@ class Talk(Scratch):
 
     def test_what_is_sent_and_nothing_is_written(self):
         before = digest(self.vault)
-        found = self.answer(waiting=[{"id": "x", "kind": "milestone", "head": "French", "new": "+ Call"}], refused=[{"kind": "new goal", "head": "New goal", "new": "+ Chess"}], drop=["P1", "P9"])
+        found = self.answer(waiting=[{"id": "x", "kind": "milestone", "head": "French", "new": "+ Call"}], refused=[{"kind": "whole goal", "head": "Chess", "parts": [{"name": "WHY", "lines": ["Fun."]}]}], drop=["P1", "P9"])
         self.assertEqual((found["say"], found["drop"], digest(self.vault)), ("Twice, then.", ["x"], before))
         for needed in ("Wake up at 7:30.", "| letter | no day | project: French | 30 min", "| speak | 2026-11-30 19:30 |", "repeats", "P1 | milestone",
-                       "do not propose it again\n- P1 | new goal", "THEY: French only twice a week", "- French | nothing finished yet"):
+                       "do not propose it again\n- P1 | whole goal | Chess | why: Fun.", "THEY: French only twice a week", "- French | nothing finished yet"):
             self.assertIn(needed, self.prompt)
         tasks.save_let_go(self.home, {"task:Tasks/letter.md": "2026-11-20T10:00:00Z"})
         self.answer()
@@ -89,7 +90,8 @@ class Talk(Scratch):
         self.answer()
         at = self.label
         bad = [change("add to goal", goal="Chess", text="x"), change("add to goal", goal="Constraints", text="x"), change("add to goal", goal="French", text="## "),
-               change("add to goal", goal="French", text="buy it #task"), change("new goal", goal="french"), change("change line", line="Something else", text="x"),
+               change("add to goal", goal="French", text="buy it #task"), change("whole goal", goal="french", text="x"), change("whole goal", goal="Chess"), change("whole goal", goal="French", text="Good enough to get hired. First priority."),
+               change("milestone reached", goal="French", line="Pass B2"), change("milestone reached", goal="French", line="Something else"), change("understood"), change("change line", line="Something else", text="x"),
                change("change line", line="French", text="x"), change("move task", task=at["drill"], day="2026-12-01"), change("move task", task="T99", day="2026-12-01"),
                change("move task", task=at["letter"], day="2026-11-27"), change("move task", task=at["letter"], day="2026-11-28", time="09:00"),
                change("move task", task=at["letter"]), change("move task", task=at["letter"], day="2026-02-30"), change("new task", text="LETTER"),
@@ -113,22 +115,34 @@ class Talk(Scratch):
                 (change("milestone", goal="Choose a field", text="Three talks"), "is temporary.\n", "is temporary.\n\n- [ ] Three talks\n"),
                 (change("change line", line="A first interview", text="An interview in March"), "A first interview", "An interview in March"),
                 (change("change line", line="- Wake up at 7:30.", text="Wake up at 7."), "at 7:30.", "at 7."),
-                (change("new goal", goal="Clean up", text="Close old things."), "temporary.\n", "temporary.\n\n## Clean up\nClose old things.\n"),
+                (change("milestone reached", goal="French", line="A first interview"), "[ ] A first", "[x] A first"),
+                (change("whole goal", goal="Clean up", text="Close old things."), "temporary.\n", "temporary.\n\n## Clean up\nClose old things.\n"),
+                (change("whole goal", goal="Chess", text="I like it.", there_when="I win one game.", milestones=["Learn an opening", "- [ ] Join a club"]), "temporary.\n",
+                 "temporary.\n\n## Chess\nI like it.\n\nThere when: I win one game.\n\n- [ ] Learn an opening\n- [ ] Join a club\n"),
+                (change("whole goal", goal="French", there_when="I work in French.", milestones=["Pass B2", "A second one"]),
+                 "priority.\n\n- [x] Pass B2\n- [ ] A first interview\n", "priority.\n\nThere when: I work in French.\n\n- [x] Pass B2\n- [ ] A first interview\n- [ ] A second one\n"),
+                (change("understood", points=["I want to choose my work.", "Evenings are short."]), "at 7:30.\n",
+                 "at 7:30.\n\n## Where I am going\n- I want to choose my work.\n- Evenings are short.\n"),
                 (change("rename goal", goal="French", text="Speak French"), "## French", "## Speak French"),
                 (change("remember", text="Thursdays are impossible."), "at 7:30.\n", "at 7:30.\n\n## To remember\n- Thursdays are impossible.\n")):
             self.assertEqual(talk.apply_to_note(NOTE, one), NOTE.replace(old, new), one)
             crlf = NOTE.replace("\n", "\r\n")
             self.assertEqual(talk.apply_to_note(crlf, one), crlf.replace(old.replace("\n", "\r\n"), new.replace("\n", "\r\n")), one)
+        first = talk.apply_to_note(NOTE, change("understood", points=["Old."]))
+        self.assertEqual(talk.apply_to_note(first, change("understood", points=["New.", "More."])), first.replace("- Old.", "- New.\n- More."))
+        self.assertEqual(goals.background_lines(first, "Where I am going"), ["Old."])
+        there = talk.apply_to_note(NOTE, change("whole goal", goal="French", there_when="One."))
+        self.assertEqual(talk.apply_to_note(there, change("whole goal", goal="French", there_when="Two.")), there.replace("One.", "Two."))
         aside = talk.apply_to_note(NOTE, change("put goal aside", goal="French"))
         self.assertEqual([g.name for g in goals.parse_goals(aside)], ["Choose a field"])
         self.assertEqual(sorted(aside.split()), sorted(NOTE.split()))  # every word is still there
 
     def test_a_note_without_background_or_without_anything(self):
         for text in (None, "", "# Goals\n\n## French\nSpeak.\n", "## French\nSpeak.\n", "---\ntags: [x]\n---\n## French\nSpeak.\n"):
-            for one in (change("remember", text="No Thursdays."), change("new goal", goal="Chess", text="Play.")):
+            for one in (change("remember", text="No Thursdays."), change("whole goal", goal="Chess", text="Play.")):
                 before = [g.name for g in goals.parse_goals(text or "")]
                 after = talk.apply_to_note(text, one)
-                self.assertEqual([g.name for g in goals.parse_goals(after)], before + ["Chess"] * (one["kind"] == "new goal"), after)
+                self.assertEqual([g.name for g in goals.parse_goals(after)], before + ["Chess"] * (one["kind"] == "whole goal"), after)
         aside = talk.apply_to_note("# Goals\n## French\nSpeak.\n## Chess\n", change("put goal aside", goal="French"))
         self.assertEqual(aside, "# Goals\n## Chess\n\n# Around the goals\n\n## French\nSpeak.\n")
         with self.assertRaises(ValueError):  # not ours to straighten
@@ -160,7 +174,7 @@ class Talk(Scratch):
             self.back(found[0])
 
     def test_changes_that_build_on_each_other(self):
-        first = self.answer(change("new goal", goal="Chess", text="Play."))["changes"]
+        first = self.answer(change("whole goal", goal="Chess", text="Play."))["changes"]
         self.accept(*first)
         second = self.answer(change("add to goal", goal="Chess", text="On Sundays."))["changes"]
         self.accept(*second)
@@ -208,27 +222,81 @@ class Talk(Scratch):
 
     def test_the_first_goals_note(self):
         self.note.unlink()
-        found = self.answer(change("new goal", goal="French", text="Speak."), change("add to goal", goal="French", text="x"))
+        found = self.answer(change("whole goal", goal="French", text="Speak."), change("add to goal", goal="French", text="x"))
         self.assertEqual((len(found["changes"]), bool(found["left_out"])), (1, True))
         self.accept(*found["changes"])
         self.assertEqual(self.note.read_text(), "# Goals\n\n## French\nSpeak.\n")
         self.back(found["changes"][0])
         self.assertFalse(self.note.exists())
 
-    # Still right?
+    # Whole goals
+
+    def test_a_whole_goal_is_one_card_with_its_first_task(self):
+        found = self.answer(change("whole goal", goal="Chess", text="I like it.", there_when="I win.", milestones=["Learn an opening"], step="Find the board", day="2026-11-29", time="10:00", minutes=20))
+        one = found["changes"][0]
+        self.assertEqual((one["head"], [(p["name"], p["lines"]) for p in one["parts"]]), ("Chess · a new goal", [
+            ("WHY", ["I like it."]), ("THERE WHEN", ["I win."]), ("MILESTONES", ["Learn an opening"]), ("FIRST STEP", ["Find the board", "SUN 29 NOV · 10:00 · 20 min"])]))
+        before = digest(self.vault)
+        self.assertEqual(self.accept(one)["failed"], [])
+        view = home.read_home(self.vault, self.now, kit_dir=self.tmp, state_dir=self.home).view
+        chess = next(g for g in view["goals"]["rows"] if g["name"] == "Chess")
+        self.assertEqual((chess["next"]["title"], chess["milestones"]), ("Find the board", [{"text": "Learn an opening", "done": False}]))
+        self.back(one)
+        self.assertEqual(digest(self.vault), before)
+        # Both or neither: the step's name was taken in the meantime.
+        (self.vault / tasks.tasks_folder(self.vault)).mkdir(parents=True, exist_ok=True)
+        (self.vault / tasks.tasks_folder(self.vault) / "Find the board.md").write_text("mine")
+        before = digest(self.vault)
+        self.assertEqual((self.accept(one)["done"], digest(self.vault)), ([], before))
+
+    def test_a_step_that_does_not_fit_does_not_cost_the_goal(self):
+        for bad in ({"step": "letter"}, {"step": "Go", "day": "2026-11-01"}, {"step": "Go", "minutes": 3}):
+            one = self.answer(change("whole goal", goal="Chess", text="I like it.", **bad))["changes"][0]
+            self.assertEqual((one["step"], [p["name"] for p in one["parts"]]), (None, ["WHY"]))
+
+    def test_a_card_is_worked_on_in_place(self):
+        goal, other = self.answer(change("whole goal", goal="Chess", text="One."), change("whole goal", goal="Go", text="x"))["changes"]
+        said = self.answer(change("understood", points=["One."]))["changes"][0]
+        waiting = [said, goal, other]
+        found = self.answer(change("whole goal", goal="chess", text="Two."), change("understood", points=["Two."]), change("whole goal", goal="Go", text="x"), waiting=waiting)
+        self.assertEqual([(c["head"].split(" ")[0], c["instead"]) for c in found["changes"]], [("chess", goal["id"]), ("What", said["id"]), ("Go", other["id"])])
+        line = self.answer(change("add to goal", goal="French", text="Twice."))["changes"][0]
+        self.assertEqual(self.answer(change("add to goal", goal="French", text="Twice."), waiting=[line])["changes"], [])
+        self.assertEqual(self.answer(change("add to goal", goal="French", text="Once."), waiting=[line], drop=["P1"])["changes"][0]["instead"], line["id"])
+
+    # The line on home
+
+    def asks(self, days=0):
+        view = home.read_home(self.vault, self.now + timedelta(days=days), kit_dir=self.tmp, state_dir=self.home).view
+        return [(g["name"], g["ask"]["why"], g["ask"]["milestone"]) for g in view["goals"]["rows"] if g["ask"]]
 
     def test_a_quiet_goal_is_asked_about_once_in_three_weeks(self):
-        def still(days):
-            view = home.read_home(self.vault, self.now + timedelta(days=days), kit_dir=self.tmp, state_dir=self.home).view
-            return [g["name"] for g in view["goals"]["rows"] if g["still"]]
-        self.assertEqual([still(0), still(20)], [[], []])
-        self.assertEqual(still(21), ["French"])  # one at a time
-        goals.still_right(self.home, "French", (self.now + timedelta(days=21)).date())
-        self.assertEqual([still(21), still(41)], [["Choose a field"], ["Choose a field"]])
+        self.assertEqual([self.asks(0), self.asks(20)], [[], []])
+        self.assertEqual(self.asks(21), [("French", "quiet", "")])  # one at a time
+        home.goal_answered(self.vault, "French", self.home, self.now + timedelta(days=21))
+        self.assertEqual([self.asks(21), self.asks(41)], [[("Choose a field", "quiet", "")]] * 2)
         t(self.vault, "spoke", status="done", completed="2026-12-30", projects=("French",))
-        self.assertEqual(still(45), ["Choose a field"])  # French moved 13 days before
-        goals.still_right(self.home, "Choose a field", (self.now + timedelta(days=45)).date())
-        self.assertEqual([still(45), still(53)], [[], ["French"]])
+        self.assertEqual(self.asks(45), [("Choose a field", "quiet", "")])  # French moved 13 days before
+        home.goal_answered(self.vault, "Choose a field", self.home, self.now + timedelta(days=45))
+        self.assertEqual([self.asks(45), self.asks(53)], [[], [("French", "quiet", "")]])
+
+    def test_a_milestone_that_was_reached_is_asked_about_once(self):
+        self.assertEqual(self.asks(), [])  # what was reached before is old news
+        rev = home.read_home(self.vault, self.now, kit_dir=self.tmp, state_dir=self.home).view["goals"]["rev"]
+        one = {"id": "m", "kind": "milestone reached", "head": "French", "goal": "French", "line": "A first interview", "rev": rev}  # as home sends it
+        self.assertEqual(self.accept(one)["done"], ["m"])
+        self.assertEqual(self.asks(), [("French", "reached", "A first interview")])
+        self.back(one)
+        self.assertEqual((self.asks(), self.note.read_text()), ([], NOTE))
+        self.accept(one)
+        home.goal_answered(self.vault, "French", self.home, self.now)
+        self.assertEqual(self.asks(), [])
+        self.back(one)
+        self.asks()
+        self.note.write_text(NOTE.replace("[ ] A first", "[x] A first"))  # in Obsidian
+        self.assertEqual(self.asks(), [("French", "reached", "A first interview")])
+        with self.assertRaises(Told):
+            home.goal_answered(self.vault, "Chess", self.home, self.now)
 
 
 if __name__ == "__main__":

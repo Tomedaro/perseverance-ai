@@ -86,6 +86,18 @@ def goal_text(note: str, goals: Sequence[str]) -> str:
     return "\n".join(line for name, lines in _sections(note) if name in goals for line, _ in lines).strip()[:MAX_GOAL]
 
 
+def background_lines(note: str, name: str) -> list[str]:
+    """What stands under one heading of the background, without list marks."""
+    found, tops, inside = [], 0, False
+    for line, level, heading in outline(note):
+        tops += level == 1
+        if level in (1, 2):
+            inside = level == 2 and tops > 1 and heading == name
+        elif inside and level == 0 and line.strip():
+            found.append(re.sub(r"^\s*[-*+] ", "", line).strip())
+    return found
+
+
 def own_goals(text: str, links: Mapping[str, list[str] | None]) -> list[Goal]:
     """The goals of the note, without the headings the user said are not goals."""
     return [goal for goal in parse_goals(text) if links.get(goal.name, []) is not None]
@@ -134,25 +146,38 @@ def rename_links(state_dir: Path, old: str, new: str, on: bool) -> None:
     write_state(state_dir / "goal-links.json", {**links, new: links.get(old, [old])} if on else links)
 
 
-# --- Is it still right? -------------------------------------------------------------
+# --- One line on home ----------------------------------------------------------------
 
 
-def _asked(state_dir: Path) -> dict[str, date]:
-    """Goal -> the day home first showed it, or the user last answered."""
-    return {name: date.fromisoformat(day) for name, day in read_json(state_dir / "goal-asked.json").items() if isinstance(day, str)}
+def _asked(state_dir: Path) -> dict[str, dict[str, Any]]:
+    """Goal -> `since`: the day home first showed it or the user last answered; `reached`: the milestones he answered for."""
+    return {name: value for name, value in read_json(state_dir / "goal-asked.json").items()
+            if isinstance(value, dict) and isinstance(value.get("since"), str) and isinstance(value.get("reached"), list)}
 
 
-def still_right(state_dir: Path, name: str, today: date) -> None:
-    """The user answered, or spoke about it. It is quiet again for three weeks."""
-    write_state(state_dir / "goal-asked.json", {**{k: f"{v}" for k, v in _asked(state_dir).items()}, name: f"{today}"})
+def _reached(goal: Goal) -> list[str]:
+    return [words for words, done in goal.milestones if done]
 
 
-def quiet_goal(state_dir: Path, days: Mapping[str, int | None], today: date) -> str | None:
-    """The first goal without a finished task for three weeks. `days` since the last one, None without one: then the
-    three weeks count from when home first showed the goal, which is noted here."""
+def answered(state_dir: Path, goal: Goal, today: date) -> None:
+    """The user answered, or spoke about it. It is quiet for three weeks, or until the next milestone."""
+    write_state(state_dir / "goal-asked.json", {**_asked(state_dir), goal.name: {"since": f"{today}", "reached": _reached(goal)}})
+
+
+def attention(state_dir: Path, found: Sequence[Goal], days: Mapping[str, int | None], today: date) -> tuple[str, str, str] | None:
+    """(goal, "reached", milestone) or (goal, "quiet", ""): the one goal home asks about, if any.
+
+    A milestone that was just reached comes first. A goal is quiet without a finished task for three weeks; `days` is None
+    when there never was one, and the weeks then count from when home first showed the goal, which is noted here."""
     asked = _asked(state_dir)
-    for name in days:
-        if name not in asked:
-            still_right(state_dir, name, today)
-    return next((name for name, passed in days.items() if name in asked and (today - asked[name]).days >= QUIET_DAYS
-                 and (passed is None or passed >= QUIET_DAYS)), None)
+    for goal in found:
+        if goal.name not in asked or not set(asked[goal.name]["reached"]) <= set(_reached(goal)):  # new, or taken back
+            since = asked.get(goal.name, {}).get("since", f"{today}")
+            asked[goal.name] = {"since": since, "reached": [m for m in _reached(goal) if goal.name not in asked or m in asked[goal.name]["reached"]]}
+            write_state(state_dir / "goal-asked.json", asked)
+    for goal in found:
+        if new := [m for m in _reached(goal) if m not in asked[goal.name]["reached"]]:
+            return goal.name, "reached", new[-1]
+    return next(((goal.name, "quiet", "") for goal in found
+                 if (today - date.fromisoformat(asked[goal.name]["since"])).days >= QUIET_DAYS
+                 and (days.get(goal.name) is None or days[goal.name] >= QUIET_DAYS)), None)

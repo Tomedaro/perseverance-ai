@@ -22,32 +22,64 @@ from .model import COUNCIL, Question
 from .notes import ensure_inside, outline, resolve_note
 
 MAX_TASKS = 120
-MAX_SAID = 30  # messages sent along
+MAX_SAID = 60  # messages sent along; a talk about where to go is long
 MAX_WORDS = 1500
-MAX_CHANGES = 6  # in one answer
+MAX_SAY = 900
+MAX_CHANGES = 8  # in one answer
 MAX_TEXT = 240
+MAX_POINTS = 6
 MAX_DAYS = 366  # how far ahead a task may be put
-BACKGROUND, REMEMBERED = "Around the goals", "To remember"
+BACKGROUND, REMEMBERED, DIRECTION = "Around the goals", "To remember", "Where I am going"
+THERE = "There when: "
 
 INSTRUCTIONS = COUNCIL + """
-You talk with them about their goals. Help them see what they want, what is in the way and what is realistic. You see \
-their goals note, their tasks and what was said. Beside the conversation they see the changes you propose, each with \
-before and after, and accept or refuse each one. You never change anything yourself, so never say that something is \
-changed, saved or planned.
+You talk with them about their goals and their life. You see their goals note, their tasks and what was said. Beside \
+the conversation they see the changes you propose as cards, and accept or refuse each one. You never change anything \
+yourself, so never say that something is changed, saved or planned.
+
+Go exactly as deep as what they say.
+
+When they want something small and clear, propose it at once and say so in one or two sentences.
+
+When it is about direction (they do not know what they want, want to change their life or work, have a new or vague \
+aspiration, or ask for help with goals and plans), understand them before you propose anything:
+1. Ask one question at a time, and let each grow out of their last answer. Use what the note already says instead of \
+asking for it. Look for what they want to be able to do and how they want to live, what drew them in before, what they \
+have tried and why it stopped, what they would give up for it, and what time and strength they really have. Ask for a \
+concrete moment or example when an answer is general. When they are stuck, offer two or three real possibilities to \
+react to. Never run through a list of questions.
+2. When you can say it back, usually after three to six answers, propose "understood" and ask what is wrong or missing \
+in it. Do not propose goals in the same answer. Correct the card when they correct you.
+3. When they agree or accept it, propose one "whole goal" for each direction that matters: rarely more than three. Tell \
+them which one you would begin with, and why.
+4. Hold it against their real life: their constraints, the time they named and the goals they already have. When \
+together it is too much, say so and say which should wait. Name a contradiction once, with what they said, and offer a \
+smaller version; then respect their decision.
+If they would rather have a proposal now than another question, propose at once.
+
+When they reached a milestone, ask or propose what the next one needs. Give tasks to the nearest milestone only; plans \
+for later ones would be guesses.
 
 Give three fields:
-- say: your answer, one to three short sentences. Ask at most one question, and only one whose answer matters. It is \
-legitimate to do less, to wait or to stop: say so plainly when it fits.
-- changes: what should be different because of what they just said, usually none to two. None while you are still \
-finding out what they mean. Do what they ask for, and nothing they did not ask for or agree to.
-- drop: labels of waiting changes, like "P1", that no longer fit what they said. To alter a waiting change, drop it and \
-propose the new one.
+- say: your answer. One to three short sentences; up to five when you say something back or explain a choice. At most one \
+question. Plain words, concrete, no list, no summary of the cards. It is legitimate to do less, to wait or to stop.
+- changes: what should be different because of what they said. Often none. Nothing they did not ask for or agree to.
+- drop: labels of waiting changes, like "P1", that no longer fit. To alter a waiting change, drop it and propose it anew, \
+complete.
 
-Each change has a kind, and uses only the fields named here; the others are empty, minutes 0:
+Each change has a kind, and uses only the fields named here; the others are empty, minutes 0, lists empty:
+- "understood": points, two to six short lines in the first person, in their own words where you can: where they want to \
+go, what matters to them, what is in the way, what they can give. Facts and wishes they stated, no diagnosis, no praise. \
+It replaces the earlier lines under "Where I am going", so repeat what still holds.
+- "whole goal": goal (a short name; the exact name if it is in the note already), text (why it matters to them, one \
+sentence in the first person), there_when (how they would know they are there: something one can see or do), milestones \
+(three to six steps on the way in order, each something they can do or show, the first within reach in a few weeks), \
+step (the first task, a concrete action of at most 30 minutes, or empty), day, time and minutes of that step. For a goal \
+that is in the note, leave out what the note says already.
 - "add to goal": goal, text. One new line under a goal, for example how often or how much.
-- "milestone": goal, text. A step they would call an achievement.
+- "milestone": goal, text. One more step they would call an achievement.
+- "milestone reached": goal, line (the milestone, copied exactly). Only when they say they reached it.
 - "change line": line, text. `line` is one line of the note, copied exactly; `text` replaces it, or is empty to remove it.
-- "new goal": goal (a short name), text (what they want, in their words).
 - "rename goal": goal, text (the new name).
 - "put goal aside": goal. It moves to the background part of the note and is no longer suggested.
 - "remember": text. Something about their life that will matter later, such as days that are impossible. Only when they \
@@ -56,19 +88,19 @@ said it, and it is not in the note yet.
 - "move task": task (its label, like "T2"), day, time, minutes. An empty day takes it off its day.
 - "rename task": task, text.
 - "let go task": task. It stays in their notes and leaves their lists.
-- why: always. One short sentence, at most 140 characters, using only facts given to you.
+- why: always, except for "understood" and "whole goal". One short sentence, at most 140 characters, using only facts \
+given to you.
 `day` is YYYY-MM-DD and `time` HH:MM, or empty when they did not say one and it does not matter. `minutes` is 0 when unknown.
 
-Write goals and lines in their own words where you can. Tasks that repeat cannot be changed here, and a task is marked \
-done when they close the day; say so if they ask. Do not invent appointments, deadlines, opening hours, people or \
-progress. No blame, no praise, no counting of missed days. Answer in the language they write in; keep the note in its \
-own language. Plain text only, no lists or headings. Do not use tools.
+Tasks that repeat cannot be changed here, and a task is marked done when they close the day; say so if they ask. Do not \
+invent appointments, deadlines, opening hours, people, feelings or progress. No blame, no flattery, no counting of missed \
+days, no slogans. Answer in the language they write in; keep the note in its own language. Plain text only. Do not use tools.
 """
-KINDS = ("add to goal", "milestone", "change line", "new goal", "rename goal", "put goal aside", "remember", "new task",
-         "move task", "rename task", "let go task")
+KINDS = ("understood", "whole goal", "add to goal", "milestone", "milestone reached", "change line", "rename goal", "put goal aside",
+         "remember", "new task", "move task", "rename task", "let go task")
 _TEXT = {"type": "string"}
-_CHANGE = {"kind": {"type": "string", "enum": list(KINDS)}, **{name: _TEXT for name in ("goal", "line", "text", "task", "project", "day", "time")},
-           "minutes": {"type": "integer"}, "why": _TEXT}
+_CHANGE = {"kind": {"type": "string", "enum": list(KINDS)}, **{name: _TEXT for name in ("goal", "line", "text", "there_when", "step", "task", "project", "day", "time")},
+           **{name: {"type": "array", "items": _TEXT} for name in ("points", "milestones")}, "minutes": {"type": "integer"}, "why": _TEXT}
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["say", "changes", "drop"], "properties": {
     "say": _TEXT, "drop": {"type": "array", "items": _TEXT}, "changes": {"type": "array", "items": {
         "type": "object", "additionalProperties": False, "required": list(_CHANGE), "properties": _CHANGE}}}}
@@ -129,7 +161,8 @@ def build_prompt(asked: Mapping[str, Any], known: Mapping[str, Any], now: dateti
 
 
 def _in_words(change: Mapping[str, Any]) -> str:
-    return " | ".join(one_line(change.get(key), MAX_TEXT) for key in ("kind", "head", "old", "new", "more") if change.get(key))
+    said = [one_line(change.get(key), MAX_TEXT) for key in ("kind", "head", "old", "new", "more") if change.get(key)]
+    return " | ".join(said + [f"{part['name'].lower() or 'lines'}: {' / '.join(part['lines'])}" for part in change.get("parts", [])])
 
 
 # --- What a change does to the goals note --------------------------------------------
@@ -139,6 +172,11 @@ def _line(value: Any) -> str:
     """One line of plain text for the note: no heading, list mark or task tag of its own."""
     text = re.sub(r"^(?:[\s>#*+-]+|\[[ xX]?\]\s)+", "", one_line(value, MAX_TEXT))
     return "" if re.search(r"#task\b", text, re.I) or re.search(r"[\x00-\x1f\x7f]", text) else text
+
+
+def _lines(value: Any, limit: int) -> list[str]:
+    found = [_line(item)[:limit] for item in value] if isinstance(value, list) else []
+    return list(dict.fromkeys(filter(None, found)))[:goals.MAX_MILESTONES]
 
 
 def _name(value: Any) -> str:
@@ -163,11 +201,11 @@ class _Note:
         goal = next((n for n, level in enumerate(self.levels) if level == 2), None)
         if not tops or (goal is not None and goal < tops[0]):  # without a title a second `#` would not end the goals
             start = next((n for n, level in enumerate(self.levels) if level != -1), len(self.lines)) if self.levels[:1] == [-1] else 0
-            self._insert(start, ["# Goals", ""], (1, "Goals"))
+            self.insert(start, ["# Goals", ""], (1, "Goals"))
             tops = [start, *(n + 2 for n in tops)]
         self.end = tops[1] if len(tops) > 1 else len(self.lines)  # of the goals
 
-    def _insert(self, at: int, lines: list[str], *headings: tuple[int, str]) -> None:
+    def insert(self, at: int, lines: list[str], *headings: tuple[int, str]) -> None:
         known = iter(headings)
         marks = [next(known) if line.startswith("#") else (0, "") for line in lines]
         self.lines[at:at], self.levels[at:at], self.names[at:at] = lines, [m[0] for m in marks], [m[1] for m in marks]
@@ -188,7 +226,56 @@ class _Note:
         at = self._last(*section)
         item = bool(_ITEM.match(self.lines[at - 1])) and not self.levels[at - 1]
         line = f"- {mark}{text}" if mark or item else text
-        self._insert(at, [line] if item or at - 1 == section[0] else ["", line])
+        self.insert(at, [line] if item or at - 1 == section[0] else ["", line])
+
+    def fill(self, goal: str, why: str, there: str, steps: list[str]) -> None:
+        """What a goal holds, beside what it holds already."""
+        if why:
+            start, _ = self.section(goal, 0, self.end)
+            self.insert(start + 1, [why])
+            self.end += 1
+        if there:
+            start, stop = self.own_part(self.section(goal, 0, self.end))
+            old = next((n for n in range(start, stop) if self.lines[n].startswith(THERE)), None)
+            if old is not None:
+                self.lines[old] = THERE + there
+            else:  # above the milestones
+                first = next((n for n in range(start, stop) if self.levels[n] == 0 and _ITEM.match(self.lines[n])), None)
+                at = self._last(start, first or stop)
+                self.insert(at, [*([""] if at - 1 != start else []), THERE + there])
+                self.end += 1 + (at - 1 != start)
+        known = {_line_of(line).casefold() for line in self.lines}
+        for step in steps:
+            if step.casefold() in known:
+                continue
+            own = self.own_part(self.section(goal, 0, self.end))
+            old = [n for n in range(*own) if self.levels[n] == 0 and _MILESTONE.match(self.lines[n])]
+            if len(old) >= goals.MAX_MILESTONES:
+                raise ValueError("too many milestones")
+            size = len(self.lines)
+            if old:
+                self.insert(old[-1] + 1, [f"- [ ] {step}"])
+            else:
+                self.add(own, step, "[ ] ")
+            self.end += len(self.lines) - size
+
+    def background(self, name: str, lines: list[str], *, afresh: bool) -> None:
+        """Lines below the goals, under a heading of their own. `afresh`: instead of what is there."""
+        if self.end == len(self.lines):
+            at = self._last(0, self.end)
+            self.insert(at, ["", f"# {BACKGROUND}"], (1, BACKGROUND))
+            self.end = at + 1
+        lines = [f"- {line}" for line in lines]
+        if name not in self.names[self.end:]:
+            self.insert(self._last(self.end, len(self.lines)), ["", f"## {name}", *lines], (2, name))
+            return
+        start, stop = self.section(name, self.end, len(self.lines))
+        last = self._last(start, stop)
+        if afresh:
+            for part in (self.lines, self.levels, self.names):
+                del part[start + 1:last]
+            last = start + 1
+        self.insert(last, lines)
 
     def own_part(self, section: tuple[int, int]) -> tuple[int, int]:
         return section[0], next((n for n in range(section[0] + 1, section[1]) if self.levels[n] > 2), section[1])
@@ -203,25 +290,20 @@ def apply_to_note(text: str | None, change: Mapping[str, Any]) -> str:
     note, kind, before = _Note(text), change["kind"], [g.name for g in goals.parse_goals(text)]
     goal, words = _name(change.get("goal")), _line(change.get("text"))
     expected = list(before)
-    if kind == "new goal":
-        if not goal or goal.casefold() in {n.strip().casefold() for n in note.names if n} or len(before) >= goals.MAX_GOALS:
-            raise ValueError("no new goal")
-        at = note._last(0, note.end)
-        note._insert(at, ["", f"## {goal}", *([words] if words else [])], (2, goal))
-        expected.append(goal)
-    elif kind == "remember":
-        if not words:
-            raise ValueError("nothing to remember")
-        if note.end == len(note.lines):
+    if kind == "whole goal":
+        if goal not in before:
+            if not goal or goal.casefold() in {n.strip().casefold() for n in note.names if n} or len(before) >= goals.MAX_GOALS:
+                raise ValueError("no new goal")
             at = note._last(0, note.end)
-            note._insert(at, ["", f"# {BACKGROUND}"], (1, BACKGROUND))
-            note.end = at + 1
-        if REMEMBERED not in note.names[note.end:]:
-            at = note._last(note.end, len(note.lines))
-            note._insert(at, ["", f"## {REMEMBERED}", f"- {words}"], (2, REMEMBERED))
-        else:
-            start, stop = note.section(REMEMBERED, note.end, len(note.lines))
-            note._insert(note._last(start, stop), [f"- {words}"])
+            note.insert(at, ["", f"## {goal}"], (2, goal))
+            note.end += 2
+            expected.append(goal)
+        note.fill(goal, words, _line(change.get("there_when")), _lines(change.get("milestones"), goals.MAX_MILESTONE_TEXT))
+    elif kind in ("remember", "understood"):
+        name, lines = (REMEMBERED, [words]) if kind == "remember" else (DIRECTION, _lines(change.get("points"), MAX_TEXT))
+        if not lines or not lines[0]:
+            raise ValueError("nothing to keep")
+        note.background(name, lines, afresh=kind == "understood")
     elif kind == "change line":
         wanted = one_line(change.get("line"), goals.MAX_GOALS_BYTES)
         at = [n for n, line in enumerate(note.lines) if note.levels[n] == 0 and wanted
@@ -242,9 +324,15 @@ def apply_to_note(text: str | None, change: Mapping[str, Any]) -> str:
             if len(steps) >= goals.MAX_MILESTONES:
                 raise ValueError("too many milestones")
             if steps:
-                note._insert(steps[-1] + 1, [f"- [ ] {words}"])
+                note.insert(steps[-1] + 1, [f"- [ ] {words}"])
             else:
                 note.add(own, words, "[ ] ")
+        elif kind == "milestone reached":
+            wanted = one_line(change.get("line"), MAX_TEXT)
+            at = [n for n in range(start, stop) if note.levels[n] == 0 and _MILESTONE.match(note.lines[n]) and wanted == _line_of(note.lines[n])]
+            if len(at) != 1 or "[ ]" not in note.lines[at[0]]:
+                raise ValueError("no such milestone")
+            note.lines[at[0]] = note.lines[at[0]].replace("[ ]", "[x]", 1)
         elif kind == "rename goal":
             new = _name(change.get("text"))
             if not new or new.casefold() in {n.strip().casefold() for n in note.names if n}:
@@ -368,11 +456,19 @@ def _shown(raw: Mapping[str, Any], known: Mapping[str, Any], now: datetime, vaul
         if tasks.title_in_file_name(vault) and _linked(vault, vault / task["id"].partition(":")[2]):
             raise ValueError("other notes link to it")
         return {**change, "old": task["title"], "new": title, "title": title}
+    if kind == "whole goal":
+        return _whole_goal(raw, known, now, change)
+    if kind == "understood":
+        points = _lines(raw.get("points"), MAX_TEXT)[:MAX_POINTS]
+        change = {**change, "head": "What I understood · your goals note", "new": "", "why": "", "points": points, "rev": _hash(known["note"]),
+                  "old": " ".join(goals.background_lines(known["note"] or "", DIRECTION)), "parts": [{"name": "", "lines": points}]}
+        apply_to_note(known["note"], change)
+        return change
     apply_to_note(known["note"], raw)  # only to see that it can be done
     goal, text = _name(raw.get("goal")), _line(raw.get("text"))
-    if goal and kind in ("add to goal", "milestone", "rename goal", "put goal aside") and goal not in known["finished"]:
+    if goal and kind in ("add to goal", "milestone", "milestone reached", "rename goal", "put goal aside") and goal not in known["finished"]:
         raise ValueError("no such goal")
-    head = {"new goal": "New goal", "remember": "To remember", "change line": "A line"}.get(kind, goal)
+    head = {"remember": "To remember", "change line": "A line"}.get(kind, goal)
     change = {**change, "head": f"{head} · your goals note", "goal": goal, "text": text, "rev": _hash(known["note"])}
     if kind == "change line":
         return {**change, "line": one_line(raw["line"], goals.MAX_GOALS_BYTES), "old": _line_of(raw["line"]), "new": text or "removed"}
@@ -380,9 +476,39 @@ def _shown(raw: Mapping[str, Any], known: Mapping[str, Any], now: datetime, vaul
         return {**change, "text": _name(raw["text"]), "old": goal, "new": _name(raw["text"])}
     if kind == "put goal aside":
         return {**change, "old": "a goal", "new": "put aside, in the background part"}
-    if kind == "new goal":
-        return {**change, "new": f"+ {goal}", "more": text}
+    if kind == "milestone reached":
+        return {**change, "line": one_line(raw["line"], MAX_TEXT), "new": f"✓ {one_line(raw['line'], MAX_TEXT)}"}
     return {**change, "new": f"+ {text}"}
+
+
+def _whole_goal(raw: Mapping[str, Any], known: Mapping[str, Any], now: datetime, change: dict[str, Any]) -> dict[str, Any]:
+    """A goal with all it needs on one card: why, how he would know, milestones, and the first task."""
+    goal, why, there = _name(raw.get("goal")), _line(raw.get("text")), _line(raw.get("there_when"))
+    if known["links"].get(goal, []) is None:
+        raise ValueError("he said this is no goal")
+    present = {line.casefold() for line in (_line_of(line) for line in (known["note"] or "").splitlines()) if line}
+    why = "" if why.casefold() in present else why
+    steps = [step for step in _lines(raw.get("milestones"), goals.MAX_MILESTONE_TEXT) if step.casefold() not in present]
+    if not (why or there or steps):
+        raise ValueError("nothing new")
+    change = {**change, "head": f"{goal} · {'your goals note' if goal in known['finished'] else 'a new goal'}", "new": "", "why": "", "goal": goal,
+              "text": why, "there_when": there, "milestones": steps, "rev": _hash(known["note"]), "step": None}
+    old = next((line for line in (known["note"] or "").splitlines() if line.startswith(THERE)), "") if goal in known["finished"] else ""
+    if there and old and old in goals.goal_text(known["note"], [goal]).splitlines():
+        change["old"] = old
+    apply_to_note(known["note"], change)
+    parts = [("WHY", [why]), ("THERE WHEN", [there]), ("MILESTONES", steps)]
+    if raw.get("step"):  # a step that does not fit does not cost him the goal
+        project = next((p for p in known["projects"] if p.casefold() in goals.goal_projects(goal, known["links"])), goal)
+        try:
+            step = _shown({**raw, "kind": "new task", "text": raw["step"], "project": project, "why": ""}, {**known, "projects": [*known["projects"], goal]}, now, Path())
+        except ValueError:
+            pass
+        else:
+            change["step"] = {**step, "id": change["id"]}
+            when = " · ".join(filter(None, [_day_and_time(step["scheduled"]), f"{step['minutes']} min" if step["minutes"] else ""]))
+            parts.append(("FIRST STEP", [step["title"], *([when] if when else [])]))
+    return {**change, "parts": [{"name": name, "lines": lines} for name, lines in parts if lines and lines[0]]}
 
 
 def _hash(text: str | None) -> str:
@@ -390,12 +516,11 @@ def _hash(text: str | None) -> str:
 
 
 def check(raw: Any, asked: Mapping[str, Any], known: Mapping[str, Any], now: datetime, vault: Path) -> dict[str, Any]:
-    if not isinstance(raw, dict) or not one_line(raw.get("say"), 600) or not isinstance(raw.get("changes"), list):
+    if not isinstance(raw, dict) or not one_line(raw.get("say"), MAX_SAY) or not isinstance(raw.get("changes"), list):
         raise Refused("model_invalid_output")
     waiting = asked.get("waiting", [])
     drop = [waiting[int(m[1]) - 1]["id"] for label in raw.get("drop") or [] if isinstance(label, str)
             and (m := re.fullmatch(r"P(\d+)", label)) and 0 < int(m[1]) <= len(waiting)]
-    seen = {(c["kind"], c["head"], c["new"]) for c in waiting if c["id"] not in drop}
     changes, missed = [], 0
     for item in raw["changes"][:MAX_CHANGES]:
         try:
@@ -403,11 +528,20 @@ def check(raw: Any, asked: Mapping[str, Any], known: Mapping[str, Any], now: dat
         except (ValueError, KeyError, TypeError, AttributeError):
             missed += 1
             continue
-        if (key := (change["kind"], change["head"], change["new"])) not in seen:
-            seen.add(key)
-            changes.append(change)
+        if any(_same(change, other) for other in changes):
+            continue
+        # A card that is worked on stays where it is. Of what he understood, and of each whole goal, there is only one.
+        old = next((c for c in waiting if c["kind"] == change["kind"] and (c["id"] in drop or change["kind"] in ("understood", "whole goal"))
+                    and (change["kind"] != "whole goal" or c["head"].casefold() == change["head"].casefold())), None)
+        if old is None and any(_same(change, c) for c in waiting):
+            continue
+        changes.append({**change, "instead": old["id"] if old else ""})
     left_out = "" if not missed else "One change didn’t fit your notes, so I left it out." if missed == 1 else f"{missed} changes didn’t fit your notes, so I left them out."
-    return {"ok": True, "say": one_line(raw["say"], 600), "changes": changes, "drop": drop, "left_out": left_out}
+    return {"ok": True, "say": one_line(raw["say"], MAX_SAY), "changes": changes, "drop": drop, "left_out": left_out}
+
+
+def _same(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
+    return _in_words(one) == _in_words(other)
 
 
 def answer(vault: Path, asked: dict[str, Any], model: Any, state: State, *, now: datetime, home_dir: Path) -> dict[str, Any]:
@@ -461,38 +595,42 @@ def _prepared(vault: Path, change: dict[str, Any], names: Mapping[str, str], now
     return note.relative_to(vault.resolve()).as_posix(), change
 
 
+def _planned(vault: Path, change: dict[str, Any], notes: list[dict[str, Any]], names: Mapping[str, str], now: datetime) -> tuple[dict[str, Any], str, dict[str, Any]]:
+    """The journal's entry of a note as this change leaves it, where the note is now, and what was done. Writes nothing."""
+    where, op = _prepared(vault, change, names, now)
+    current = _read(vault / where)
+    if change["kind"] == "new task" and current is not None:
+        raise Told(f"You already have a task called “{change['title']}”.")
+    entry = next((n for n in notes if n["path"] == where), None)
+    if entry is None or current != entry["last"]:
+        if _hash(current) != change.get("rev", ""):
+            raise Told(f"“{change['head']}” changed in the meantime, so I left it alone. Say it again to see it as it is now.")
+        entry = {"base": where, "before": current, "ops": []}
+    path, after = _apply(where, current, op, names)
+    if path != where and (vault / path).exists():
+        raise Told(f"You already have a task called “{change['new']}”.")
+    return {**entry, "path": path, "last": after, "ops": [*entry["ops"], op]}, where, op
+
+
 def accept(vault: Path, asked: dict[str, Any], state: State, *, now: datetime, home_dir: Path) -> dict[str, Any]:
-    """Writes what was accepted, one change after the other. What cannot be written is told and changes nothing."""
+    """Writes what was accepted, one card after the other. What cannot be written is told and changes nothing."""
     names, done, failed = tasks.field_names(vault), [], []
     journal = read_json(state.folder / "talk.json", 64 * 1024 * 1024)
     notes = journal["notes"] if journal.get("talk") == asked["talk"] else []  # what an older conversation did stays done
     for change in asked["changes"]:
-        try:
-            where, op = _prepared(vault, change, names, now)
-            current = _read(vault / where)
-            if change["kind"] == "new task" and current is not None:
-                raise Told(f"You already have a task called “{change['title']}”.")
-            entry = next((n for n in notes if n["path"] == where), None)
-            if entry is None or current != entry["last"]:
-                if _hash(current) != change.get("rev", ""):
-                    raise Told(f"“{change['head']}” changed in the meantime, so I left it alone. Say it again to see it as it is now.")
-                notes = [n for n in notes if n is not entry]
-                entry = {"base": where, "before": current, "path": where, "last": current, "ops": []}
-                notes.append(entry)
-            path, after = _apply(where, current, op, names)
-            if path != where and (vault / path).exists():
-                raise Told(f"You already have a task called “{change['new']}”.")
-            entry.update(path=path, last=after, ops=[*entry["ops"], op])
+        try:  # a whole goal can bring its first task: both or neither
+            planned = [_planned(vault, part, notes, names, now) for part in (change, change.get("step")) if part]
+            notes = [n for n in notes if n["path"] not in {where for _, where, _ in planned}] + [entry for entry, _, _ in planned]
             state.write("talk.json", {"talk": asked["talk"], "notes": notes})  # the way back comes first
-            _put(vault, where, path, after)
+            for entry, where, op in planned:
+                _put(vault, where, entry["path"], entry["last"])
+                _local(home_dir, op, True)
         except Told as error:
             failed.append(str(error))
-            continue
         except (Refused, ValueError):
             failed.append(f"“{change['head']}” can’t be changed safely. Change it in Obsidian.")
-            continue
-        _local(home_dir, op, True)
-        done.append(change["id"])
+        else:
+            done.append(change["id"])
     return {"ok": True, "done": done, "failed": failed}
 
 
@@ -506,24 +644,30 @@ def _local(home_dir: Path, op: Mapping[str, Any], on: bool) -> None:
 
 
 def take_back(vault: Path, asked: dict[str, Any], state: State, *, home_dir: Path) -> dict[str, Any]:
-    """Undoes one accepted change: the note is made again from what it was, with the other changes."""
+    """Undoes one accepted card: each of its notes is made again from what it was, with the other changes."""
     journal = read_json(state.folder / "talk.json", 64 * 1024 * 1024)
     notes = journal.get("notes", []) if journal.get("talk") == asked["talk"] else []
-    entry = next((n for n in notes if any(op["id"] == asked["id"] for op in n["ops"])), None)
-    if entry is None:
+    names, again = tasks.field_names(vault), []
+    for entry in notes:
+        op = next((op for op in entry["ops"] if op["id"] == asked["id"]), None)
+        if op is None:
+            continue
+        if _read(vault / entry["path"]) != entry["last"]:
+            raise Told(f"“{op['head']}” changed since, so I left it alone.")
+        where, text, rest = entry["base"], entry["before"], [o for o in entry["ops"] if o is not op]
+        try:
+            for other in rest:
+                where, text = _apply(where, text, other, names)
+        except ValueError as error:
+            raise Told("Another change builds on this one. Undo that one first.") from error
+        if where != entry["path"] and (vault / where).exists():
+            raise Told(f"There is another “{Path(where).stem}” now, so I left it alone.")
+        again.append((entry, op, {**entry, "path": where, "last": text, "ops": rest}))
+    if not again:
         raise Told("This can’t be undone any more.")
-    op = next(op for op in entry["ops"] if op["id"] == asked["id"])
-    if _read(vault / entry["path"]) != entry["last"]:
-        raise Told(f"“{op['head']}” changed since, so I left it alone.")
-    names, rest = tasks.field_names(vault), [o for o in entry["ops"] if o is not op]
-    where, text = entry["base"], entry["before"]
-    try:
-        for other in rest:
-            where, text = _apply(where, text, other, names)
-        _put(vault, entry["path"], where, text)
-    except ValueError as error:
-        raise Told("Another change builds on this one. Undo that one first.") from error
-    entry.update(path=where, last=text, ops=rest)
+    for entry, op, new in again:
+        _put(vault, entry["path"], new["path"], new["last"])
+        _local(home_dir, op, False)
+        notes = [new if n is entry else n for n in notes]
     state.write("talk.json", {**journal, "notes": [n for n in notes if n["ops"]]})
-    _local(home_dir, op, False)
     return {"ok": True}
