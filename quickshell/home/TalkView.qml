@@ -52,7 +52,7 @@ Item {
     function turn() {
         if (busy !== "") return;
         turned = who === "claude" ? "chatgpt" : "claude"; note = ""; field.resume();
-        panel.callHome(["talk-with", turned], null, "", r => { if (r.ok) note = r.problem });
+        panel.callHome(["talk-with", turned], null, "It answers now, but the choice could not be kept.", r => note = r.ok ? r.problem : r.error);
     }
     function plain(list) { return list.map(c => ({id:c.id, kind:c.kind, head:c.head, old:c.old, new:c.new, more:c.more, parts:c.parts || []})) }
     function send(text) {
