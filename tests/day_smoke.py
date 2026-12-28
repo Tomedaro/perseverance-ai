@@ -206,9 +206,24 @@ class Day(Scratch):
     SET = {"fits": True, "question": "Racontez un moment drôle au travail.", "begin": "L’autre jour…", "example": "L’autre jour, j’ai ri.",
            "words": [{"hint": h, "say": s} for h, s in (("the other day", "l’autre jour"), ("to laugh", "rire"), ("suddenly", "tout à coup"))]}
 
-    def prepare(self, name="speak", reply=None, **more):
+    SPEAK = "task:Tasks/speak.md"
+
+    def prepare(self, name="speak", reply=None, meanwhile=None, **more):
+        """`meanwhile` happens while the model is thinking."""
         model = Model(self.SET if reply is None else reply)
+        if meanwhile:
+            propose = model.propose
+            model.propose = lambda prompt: (meanwhile(), propose(prompt))[1]
         return day.prepare_task(self.vault, f"task:Tasks/{name}.md", model, self.state, now=self.now, home_dir=self.home, **more), model.asked
+
+    def shown(self, name="speak"):
+        """What the panel gets for a task after a fresh read: its set, or None."""
+        found = home.read_home(self.vault, self.now, kit_dir=self.tmp / "kits", state_dir=self.home).tasks.get(f"task:Tasks/{name}.md")
+        seen = prepare.view(prepare.load(self.home), found, full=True)
+        return seen and seen["set"]
+
+    def used(self, missing="", name="speak"):
+        return prepare.said(self.home, f"task:Tasks/{name}.md", self.shown(name)["key"], missing)
 
     def test_nothing_is_prepared_without_a_yes_and_little_is_sent(self):
         t(self.vault, "speak", projects=("French",), estimate=5)
@@ -236,26 +251,118 @@ class Day(Scratch):
         self.prepare()
         self.assertEqual(self.prepare()[1], [])  # it is ready already: nothing is asked
         self.assertIn("Racontez un moment drôle", self.prepare(another=True)[1][0])  # and not repeated
-        self.assertEqual([prepare.put_away(self.home, id), prepare.put_away(self.home, id)], [1, 2])
-        self.assertTrue(prepare.said(self.home, id, " to refuse politely ,\n to insist"))
-        self.assertEqual((prepare.said(self.home, id, ""), prepare.put_away(self.home, id)), (False, None))
+        key = self.shown()["key"]
+        self.assertEqual([prepare.put_away(self.home, id, key), prepare.put_away(self.home, id, key)], [1, 2])
+        self.assertTrue(self.used(" to refuse politely ,\n to insist"))
+        self.assertEqual((prepare.said(self.home, id, key, ""), prepare.put_away(self.home, id, key)), (False, None))
         self.assertIn("## Words they were missing\n- to refuse politely\n- to insist", self.prepare()[1][0])
-        self.assertEqual(prepare.put_away(self.home, id), 1)
-        prepare.said(self.home, id, "to insist")  # still missing
-        self.assertEqual(prepare.load(self.home)["missing"], {"French": ["to insist"]})
+        self.assertEqual(prepare.put_away(self.home, id, self.shown()["key"]), 1)
+        self.used("to insist")  # still missing; and the other one never came
+        self.assertEqual(prepare.load(self.home)["missing"], {"French": ["to refuse politely", "to insist"]})
         self.prepare()
         prepare.allow(self.home, "French", False)
-        self.assertEqual(prepare.load(self.home)["sets"], {})
+        self.assertEqual(prepare.load(self.home)["ready"], {})
         with self.assertRaises(Told):
             self.prepare()
+
+    def test_a_late_answer_does_not_come_back_after_a_no(self):
+        t(self.vault, "speak", projects=("French",))
+        def no(): prepare.allow(self.home, "French", False)
+        prepare.allow(self.home, "French", True)
+        late = {"ok": True, "fits": False, "late": True}
+        self.assertEqual(self.prepare(meanwhile=no)[0], late)
+        self.assertEqual((self.shown(), prepare.load(self.home)["allowed"]), (None, {"French": False}))
+        self.assertEqual(self.prepare(once=True)[0], {"ok": True, "fits": True})  # asked to see one: no standing yes comes of it
+        self.assertEqual(prepare.load(self.home)["allowed"], {"French": False})
+        self.assertEqual(self.prepare(once=True, another=True, meanwhile=no)[0], late)
+        self.assertIsNone(self.shown())
+
+    def test_only_the_newest_request_is_answered(self):
+        t(self.vault, "speak", projects=("French",))
+        prepare.allow(self.home, "French", True)
+        def no_then_yes_and_a_new_one():
+            prepare.allow(self.home, "French", False)
+            prepare.allow(self.home, "French", True)
+            self.prepare(reply={**self.SET, "question": "B"})
+        self.assertTrue(self.prepare(reply={**self.SET, "question": "A"}, meanwhile=no_then_yes_and_a_new_one)[0]["late"])
+        self.assertEqual(self.shown()["question"], "B")
+
+    def test_a_set_belongs_to_the_task_it_was_made_for(self):
+        t(self.vault, "speak", projects=("French",))
+        t(self.vault, "other", projects=("French",))
+        for name in ("French", "Chinese"):
+            prepare.allow(self.home, name, True)
+        self.prepare()
+        self.prepare("other")
+        note = self.vault / "Tasks/speak.md"
+        whole = note.read_text()
+        note.write_text(whole.replace("status: open", "status: open\nplanned: '2026-11-29'"))
+        self.assertIsNotNone(self.shown())  # another day: the same task
+        for before, after in (("French", "Chinese"), ("title: speak", "title: Tell a story"), ("status: open", "status: done"),
+                              ("dateCreated: '2026-11-01", "dateCreated: '2026-11-02")):
+            self.assertIn(before, whole)
+            note.write_text(whole.replace(before, after))
+            self.assertIsNone(self.shown(), after)
+        note.unlink()
+        self.assertIsNone(self.shown())
+        self.assertIsNotNone(self.shown("other"))
+        for change in (note.unlink, lambda: note.write_text(whole.replace("title: speak", "title: Buy stamps"))):
+            note.write_text(whole)  # it goes, or becomes another task, while the model is thinking
+            self.assertTrue(self.prepare(another=True, meanwhile=change)[0]["late"])
+        note.write_text(whole.replace("title: speak", "title: Sort cards"))
+        self.prepare(reply={**self.SET, "fits": False})
+        note.write_text(whole.replace("title: speak", "title: Tell a story"))
+        self.assertEqual(self.prepare()[0], {"ok": True, "fits": True})  # the old "nothing to say" was about another task
+
+    def test_a_missing_word_stays_until_an_exercise_had_it(self):
+        t(self.vault, "speak", projects=("French",))
+        prepare.allow(self.home, "French", True)
+        self.prepare()
+        self.used("to postpone, To  laugh, soudain, to postpone")
+        self.assertEqual(prepare.load(self.home)["missing"], {"French": ["to postpone", "To laugh", "soudain"]})
+        self.prepare()
+        self.used("")  # it had “to laugh”; “soudain” is not “suddenly”, and nobody supplied “to postpone”
+        self.assertEqual(prepare.load(self.home)["missing"], {"French": ["to postpone", "soudain"]})
+        self.prepare(reply={**self.SET, "words": [*self.SET["words"], {"hint": "to postpone", "say": "reporter"}]})
+        self.used("To postpone")  # it was there, and is still missing
+        self.assertEqual(prepare.load(self.home)["missing"], {"French": ["soudain", "To postpone"]})
+        with self.assertRaises(Told):
+            self.prepare(reply=Refused("model_network_error"))
+        self.assertEqual(prepare.load(self.home)["missing"], {"French": ["soudain", "To postpone"]})
+
+    def test_a_late_press_leaves_the_next_set_alone(self):
+        t(self.vault, "speak", projects=("French",))
+        self.prepare(once=True)
+        old = self.shown()["key"]
+        self.prepare(once=True, another=True)
+        self.assertEqual((prepare.said(self.home, self.SPEAK, old, "a word"), prepare.put_away(self.home, self.SPEAK, old)), (False, None))
+        self.assertIsNotNone(self.shown())
+        self.assertEqual((prepare.load(self.home)["missing"], prepare.load(self.home)["refused"]), ({}, {}))
+        self.assertTrue(self.used())
+        self.assertFalse(prepare.said(self.home, self.SPEAK, old, ""))
+
+    def test_other_tasks_and_a_damaged_file_do_no_harm(self):
+        for name in ("speak", "other"):
+            t(self.vault, name, projects=("French",))
+        prepare.allow(self.home, "French", True)
+        self.prepare(meanwhile=lambda: self.prepare("other"))  # both write; neither loses the other
+        self.assertTrue(self.shown() and self.shown("other"))
+        whole = json.loads((self.home / "prepared.json").read_text())
+        damaged = {**whole, "missing": {"French": "x", "German": ["Zug", 4]}, "refused": 7, "asked": {"French": None},
+                   "sets": {self.SPEAK: {**self.SET, "language": "French", "brought": []}},  # as written before this change
+                   "ready": {**whole["ready"], self.SPEAK: {"fits": True, "language": "French"}, "x": 3}}
+        (self.home / "prepared.json").write_text(json.dumps(damaged))
+        state = prepare.load(self.home)
+        self.assertEqual((state["allowed"], state["missing"], list(state["ready"])), ({"French": True}, {"German": ["Zug"]}, ["task:Tasks/other.md"]))
+        self.assertIsNone(self.shown())
+        self.assertEqual(self.prepare()[0], {"ok": True, "fits": True})
 
     def test_an_exercise_that_does_not_fit_or_is_damaged_is_not_shown(self):
         t(self.vault, "speak", projects=("French speaking",))
         prepare.allow(self.home, "French", True)
         self.assertEqual(self.prepare(reply={**self.SET, "fits": False})[0], {"ok": True, "fits": False})
         self.assertEqual(self.prepare()[1], [])  # not asked again and again
-        view = prepare.view(prepare.load(self.home), "task:Tasks/speak.md", ["French speaking"], full=True)
-        self.assertEqual(view, {"language": "French", "allowed": True, "ready": False, "set": None})
+        self.assertIsNone(self.shown())
         saved = (self.home / "prepared.json").read_bytes()
         for bad in ({}, [], {**self.SET, "words": []}, {**self.SET, "words": [{"hint": "x"}] * 5}, {**self.SET, "question": ""},
                     {**self.SET, "example": "x" * 701}, {**self.SET, "begin": 4}):
@@ -265,7 +372,7 @@ class Day(Scratch):
             self.prepare(reply=Refused("model_network_error"), another=True)
         self.assertEqual((self.home / "prepared.json").read_bytes(), saved)
         (self.home / "prepared.json").write_text('{"sets": 4, "allowed"')
-        self.assertIsNone(prepare.view(prepare.load(self.home), "x", ["French"])["allowed"])
+        self.assertEqual(prepare.load(self.home)["allowed"], {})
 
     def test_keeping_a_day_names_what_should_be_prepared(self):
         t(self.vault, "speak", projects=("French",))
@@ -279,7 +386,8 @@ class Day(Scratch):
         self.assertEqual(self.keep(plan, items=plan["items"] + [new])["prepare"], ["task:Tasks/speak.md", f"task:{tasks.tasks_folder(self.vault)}/Parler du métier.md"])
         self.prepare()
         plan = self.view()
-        self.assertNotIn("task:Tasks/speak.md", self.keep(plan)["prepare"])
+        self.assertIn("task:Tasks/speak.md", self.keep(plan)["prepare"])
+        self.assertEqual(self.prepare(), ({"ok": True, "fits": True}, []))  # it is ready: nothing is asked
 
     # Keeping
 

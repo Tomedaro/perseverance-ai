@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
 import os
 import stat
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 MAX_STATE = 256 * 1024
 
@@ -55,6 +56,19 @@ def write_state(path: Path, value: dict[str, Any]) -> None:
     """The panel's own state: nobody else on this computer may read it."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     write_json(path, value)
+
+
+@contextlib.contextmanager
+def locked(path: Path, *, wait: bool = True) -> Iterator[bool]:
+    """Private state that several engines change: read, change and write it under one lock. False: another one has it."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with path.open("w") as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        yield True
 
 
 def read_json(path: Path, limit: int = MAX_STATE) -> dict[str, Any]:

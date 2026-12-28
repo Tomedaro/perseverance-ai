@@ -82,7 +82,7 @@ ShellRoot {
     property string stepSay: ""       // why there is none
     property var steps: []            // offered since "I'm stuck" was pressed
     // Something to say, prepared in advance (change 0027). The engine keeps it; `speaking` is what the card shows of it.
-    property var speaking: null       // {id, question, words, begin, example, shown, begun}
+    property var speaking: null       // {id, key, question, words, begin, example, shown, begun}
     property string preparing: ""     // the task something is being prepared for
     property var toPrepare: []
     property string prepareSay: ""
@@ -264,7 +264,7 @@ ShellRoot {
         // Anything but the small fire stays where it was opened, until it is done.
         if (state === "full" && speakable() && coachNote === "") {
             state = "speak";
-            if (!speaking || speaking.id !== onTask.id || speaking.question !== onTask.prepare.set.question)
+            if (!speaking || speaking.id !== onTask.id || speaking.key !== onTask.prepare.set.key)
                 speaking = Object.assign({id:onTask.id, shown:[], begun:false}, onTask.prepare.set);
         }
         coachMonitor = ["", "small"].includes(state) ? "" : ["full", "speak"].includes(state) ? coachMonitor : coachWhere || (screenForFocus("") || {name:""}).name;
@@ -321,7 +321,7 @@ ShellRoot {
         callDay(["prepare", preparing], null, "Nothing could be prepared. START works as always.", r => {
             preparing = "";
             if (!r.ok) { toPrepare = []; prepareSay = r.error }
-            else if (!toPrepare.length) prepareSay = "";
+            else if (!toPrepare.length && !r.late) prepareSay = "";
             refresh(); prepareNext();
         });
     }
@@ -330,6 +330,7 @@ ShellRoot {
             if (!r.ok) { prepareSay = r.error; return }
             if (learning && learning.prepare) patchLearning({prepare:Object.assign({}, learning.prepare, {allowed:yes})});
             prepareSay = yes ? "Yes. The first one takes a few seconds." : "Nothing will be prepared for " + language + ".";
+            if (!yes) toPrepare = [];  // what another language still needs is prepared at START
             if (yes && id !== "") prepareRows([id]);
             refresh();
         });
@@ -338,39 +339,46 @@ ShellRoot {
         if (preparing !== "") return;
         preparing = row.id; prepareSay = "Preparing one. It starts by itself in a few seconds.";
         callDay(["prepare", row.id, "--once"], null, "Nothing came back this time.", r => {
-            preparing = ""; prepareSay = !r.ok ? r.error : r.fits ? "" : "“" + row.title + "” is not something to say aloud, so nothing was prepared.";
-            if (r.ok && r.fits && shown) action("start", row);
+            preparing = ""; prepareSay = !r.ok ? r.error : r.fits || r.late ? "" : "“" + row.title + "” is not something to say aloud, so nothing was prepared.";
+            if (r.ok && r.fits && shown && !onTask) action("start", row); else refresh();
         });
     }
     function toggleWord(index) { speaking = Object.assign({}, speaking, {shown:speaking.shown.includes(index) ? speaking.shown.filter(i => i !== index) : speaking.shown.concat([index])}) }
     function showBeginning() { speaking = Object.assign({}, speaking, {begun:true}) }
     function anotherQuestion() {
         if (!onTask || preparing !== "") return;
-        preparing = onTask.id; putAwayId = ""; coachNote = ""; showCoach("preparing");
-        callDay(["prepare", onTask.id, "--another"].concat(onTask.prepare && onTask.prepare.allowed === true ? [] : ["--once"]), null, "Nothing came back this time.", r => {
+        let id = onTask.id;
+        preparing = id; putAwayId = ""; coachNote = ""; showCoach("preparing");
+        callDay(["prepare", id, "--another"].concat(onTask.prepare && onTask.prepare.allowed === true ? [] : ["--once"]), null, "Nothing came back this time.", r => {
             preparing = "";
-            if (!r.ok && coach === "preparing") { coachNote = r.error; showCoach("full") }
+            if (coach === "preparing" && onTask && onTask.id === id && !(r.ok && r.fits)) { coachNote = !r.ok ? r.error : r.late ? "Nothing new was prepared." : "Nothing to say aloud came back for this task."; showCoach("full") }
             refresh();  // the card shows it once home has read it
         });
     }
+    // A reply is about the exercise it was sent for: another task may have been started meanwhile.
+    function aboutSpeaking(verb, input, then) {
+        if (!onTask || !speaking || speaking.id !== onTask.id) return;
+        let id = onTask.id, key = speaking.key;
+        callHome([verb, id, key], input, "", r => { if (onTask && onTask.id === id && speaking && speaking.key === key) then(r); refresh() });
+    }
     function answered(missing) {
-        if (!onTask) return;
-        callHome(["said", onTask.id], {missing:missing}, "", r => {
-            coachTold = missing.trim() === "" ? "Good. That was one real answer." : r.ok ? "The next one will bring back “" + missing.trim() + "”." : "Good. The word couldn't be saved.";
-            speaking = null; showCoach("after"); refresh();
+        aboutSpeaking("said", {missing:missing}, r => {
+            coachTold = missing.trim() === "" ? "Done with this one." : r.ok ? "“" + missing.trim() + "” is saved for practice." : "Couldn't save the word.";
+            speaking = null; showCoach("after");
         });
     }
     function putAway() {
-        callHome(["put-away", onTask.id], null, "", r => {
-            putAwayId = onTask ? onTask.id : ""; offerStop = r.ok && r.times > 1;
-            coachNote = offerStop ? "Put away " + (r.times === 2 ? "twice" : r.times + " times") + " in a row. Shall I stop preparing for " + onTask.prepare.language + "?" : "Put away. The task is yours as it was.";
+        aboutSpeaking("put-away", null, r => {
+            offerStop = r.ok && r.times > 1;
+            if (r.ok) putAwayId = onTask.id;
+            coachNote = !r.ok ? "That one was already gone." : offerStop ? "Put away " + (r.times === 2 ? "twice" : r.times + " times") + " in a row. Shall I stop preparing for " + onTask.prepare.language + "?" : "Put away. The task is yours as it was.";
             showCoach("full");
         });
     }
     function bringBack() { putAwayId = ""; coachNote = ""; offerStop = false; showCoach("full") }
     function stopPreparing() {
         let language = onTask.prepare.language;
-        callHome(["allow", language, "no"], null, "Couldn't save that. Try again.", r => { putAwayId = ""; offerStop = false; coachNote = r.ok ? "Nothing will be prepared for " + language + ". You can change that on home." : r.error; showCoach("full"); refresh() });
+        callHome(["allow", language, "no"], null, "Couldn't save that. Try again.", r => { toPrepare = []; putAwayId = ""; offerStop = false; coachNote = r.ok ? "Nothing will be prepared for " + language + ". You can change that on home." : r.error; showCoach("full"); refresh() });
     }
     // The step becomes the task's line: private, and the first thing to change when the user stops.
     function takeStep() {

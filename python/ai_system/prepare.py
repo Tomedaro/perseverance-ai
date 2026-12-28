@@ -4,18 +4,24 @@ For a project that is a language, once the user said yes: a question to answer a
 example that is shown afterwards. `day.prepare_task` makes the call. Everything is one private file in the panel's state:
 
     allowed   by language: what the user answered
-    sets      by task: what is ready, until it was used
-    missing   by language: words the user said he was missing, until one of the next sets brought them back
+    asking    by task: the request whose answer is still wanted; a NO or a newer request ends it
+    ready     by task: what is ready, until it was used; it belongs to that task as it was, not to whatever lies at its path
+    missing   by language: words the user said he was missing, until he used a set that had them
     asked     by language: the last questions, so that they are not repeated
     refused   by language: how often in a row a set was put away
 """
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import re
+import unicodedata
+import uuid
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
-from .files import Refused, one_line, read_json, write_state
+from . import tasks
+from .files import Refused, locked, one_line, read_json, write_state
 from .model import Question
 
 LANGUAGES = {name: language for language, names in {
@@ -23,8 +29,8 @@ LANGUAGES = {name: language for language, names in {
     "Spanish": "spanish español испанский", "Italian": "italian italiano итальянский", "Chinese": "chinese mandarin 中文 китайский",
     "Russian": "russian русский", "Japanese": "japanese 日本語 японский", "Portuguese": "portuguese português португальский",
 }.items() for name in names.split()}
-MAX_SETS, MAX_MISSING, MAX_ASKED = 30, 12, 6
-WORDS = (3, 6)  # how many are taken; five are asked for
+MAX_TASKS, MAX_MISSING, MAX_ASKED = 30, 12, 6
+WORDS = (3, 6)  # how many are accepted; five are asked for
 LONGEST = {"question": 220, "begin": 120, "example": 700}  # beyond what is asked for, it is not shown
 MAX_WORD = 60
 
@@ -60,74 +66,137 @@ def language(projects: Sequence[str]) -> str | None:
     return next((LANGUAGES[word] for p in projects if (word := (p.casefold().split() or [""])[0]) in LANGUAGES), None)
 
 
+def about(task: Mapping[str, Any] | None) -> str:
+    """Which task a set was made for. A path can be used again, and a task can become another one under the same path."""
+    if not task:
+        return ""
+    said = (language(tasks.projects_of(task)), task.get("title"), task.get("dateCreated"))
+    return hashlib.sha256(repr(said).encode()).hexdigest()
+
+
 # --- The file ------------------------------------------------------------------------
 
 
+def _whole(found: Any) -> bool:
+    try:
+        check(found)
+    except Refused:
+        return False
+    return all(isinstance(found.get(part), str) for part in ("key", "about", "language"))
+
+
 def load(state_dir: Path) -> dict[str, dict[str, Any]]:
+    """What is damaged is left out by itself, so that it takes no answer or word along."""
     data = read_json(state_dir / "prepared.json")
-    return {part: value if isinstance(value := data.get(part), dict) else {} for part in ("allowed", "sets", "missing", "asked", "refused")}
+    fits = {"allowed": lambda v: isinstance(v, bool), "ready": _whole, "missing": lambda v: isinstance(v, list),
+            "asking": lambda v: isinstance(v, dict), "asked": lambda v: isinstance(v, list), "refused": lambda v: type(v) is int}
+    state = {part: {k: v for k, v in found.items() if good(v)} if isinstance(found := data.get(part), dict) else {} for part, good in fits.items()}
+    for part in ("missing", "asked"):
+        state[part] = {name: [w for w in words if isinstance(w, str)] for name, words in state[part].items()}
+    return state
 
 
-def _save(state_dir: Path, state: dict[str, Any]) -> None:
-    write_state(state_dir / "prepared.json", state)
+@contextlib.contextmanager
+def _change(state_dir: Path) -> Iterator[dict[str, dict[str, Any]]]:
+    """The card, home and a request under way all write here. Never held while a model is asked."""
+    with locked(state_dir / "prepared.lock"):
+        state = load(state_dir)
+        yield state
+        write_state(state_dir / "prepared.json", state)
+
+
+def _put(state: dict[str, dict[str, Any]], part: str, row_id: str, value: dict[str, Any]) -> None:
+    state[part].pop(row_id, None)
+    state[part] = dict([*state[part].items(), (row_id, value)][-MAX_TASKS:])
 
 
 def allow(state_dir: Path, name: str, yes: bool) -> bool:
     if name not in LANGUAGES.values():
         return False
-    state = load(state_dir)
-    state["allowed"][name] = yes
-    state["refused"].pop(name, None)
-    if not yes:
-        state["sets"] = {k: v for k, v in state["sets"].items() if v["language"] != name}
-    _save(state_dir, state)
+    with _change(state_dir) as state:
+        state["allowed"][name] = yes
+        state["refused"].pop(name, None)
+        if not yes:
+            for part in ("ready", "asking"):
+                state[part] = {k: v for k, v in state[part].items() if v.get("language") != name}
     return True
 
 
-def store(state_dir: Path, row_id: str, name: str, found: dict[str, Any], brought: list[str]) -> None:
-    state = load(state_dir)
-    state["sets"].pop(row_id, None)
-    state["sets"] = dict([*state["sets"].items(), (row_id, {**found, "language": name, "brought": brought})][-MAX_SETS:])
-    if found["fits"]:
-        state["asked"][name] = [*state["asked"].get(name, []), found["question"]][-MAX_ASKED:]
-    _save(state_dir, state)
+def begin(state_dir: Path, row_id: str, name: str, *, once: bool) -> str | None:
+    """A key for one request; None when there is no yes any more. `once`: he asked to see one, which is no standing yes."""
+    with _change(state_dir) as state:
+        if not once and state["allowed"].get(name) is not True:
+            return None
+        key = uuid.uuid4().hex
+        _put(state, "asking", row_id, {"key": key, "language": name})
+    return key
 
 
-def said(state_dir: Path, row_id: str, missing: Any) -> bool:
-    """The set was used. The words it brought back are done with; the ones missing now come next time."""
-    state = load(state_dir)
-    used = state["sets"].pop(row_id, None)
-    if used is None:
-        return False
-    name = used["language"]
-    words = [w for part in re.split(r"[,;\n]", missing if isinstance(missing, str) else "") if (w := one_line(part, 60))]
-    kept = [w for w in state["missing"].get(name, []) if w not in used["brought"] and w not in words]
-    state["missing"][name] = [*kept, *words][-MAX_MISSING:]
-    state["refused"].pop(name, None)
-    _save(state_dir, state)
+def end(state_dir: Path, row_id: str, key: str) -> None:
+    with _change(state_dir) as state:
+        if state["asking"].get(row_id, {}).get("key") == key:
+            del state["asking"][row_id]
+
+
+def store(state_dir: Path, row_id: str, key: str, task: Mapping[str, Any], found: dict[str, Any]) -> bool:
+    """False when the answer is no longer wanted: he said no, or asked again, while the model was thinking."""
+    with _change(state_dir) as state:
+        asking = state["asking"].get(row_id, {})
+        if asking.get("key") != key:
+            return False
+        name = asking["language"]
+        _put(state, "ready", row_id, {**found, "key": key, "about": about(task), "language": name})
+        if found["fits"]:
+            state["asked"][name] = [*state["asked"].get(name, []), found["question"]][-MAX_ASKED:]
     return True
 
 
-def put_away(state_dir: Path, row_id: str) -> int | None:
+def _plain(words: str) -> str:
+    """To compare a word he asked for with one that came: the whole of it, with its accents."""
+    return " ".join(unicodedata.normalize("NFC", words).replace("’", "'").split()).strip(" .,;:…«»“”\"").casefold()
+
+
+def said(state_dir: Path, row_id: str, key: str, missing: Any) -> bool:
+    """This set was used. A word he was missing is done with when it was in it, unless he names it again."""
+    with _change(state_dir) as state:
+        used = state["ready"].get(row_id)
+        if not used or used["key"] != key or not used["fits"]:
+            return False
+        del state["ready"][row_id]
+        name, given = used["language"], {_plain(text) for word in used["words"] for text in word.values()}
+        words = {_plain(w): w for part in re.split(r"[,;\n]", missing if isinstance(missing, str) else "") if (w := one_line(part, MAX_WORD))}
+        kept = [w for w in state["missing"].get(name, []) if _plain(w) not in given | words.keys()]
+        state["missing"][name] = [*kept, *words.values()][-MAX_MISSING:]
+        state["refused"].pop(name, None)
+    return True
+
+
+def put_away(state_dir: Path, row_id: str, key: str) -> int | None:
     """How often in a row something prepared for this language was put away. The set stays until it is used."""
-    state = load(state_dir)
-    if row_id not in state["sets"]:
-        return None
-    name = state["sets"][row_id]["language"]
-    state["refused"][name] = state["refused"].get(name, 0) + 1
-    _save(state_dir, state)
-    return state["refused"][name]
+    with _change(state_dir) as state:
+        found = state["ready"].get(row_id)
+        if not found or found["key"] != key:
+            return None
+        name = found["language"]
+        state["refused"][name] = state["refused"].get(name, 0) + 1
+        return state["refused"][name]
 
 
-def view(state: Mapping[str, Any], row_id: str, projects: Sequence[str], *, full: bool = False) -> dict[str, Any] | None:
-    """For the panel; None when the task practises no language. `full`: with the set itself, for the card."""
-    name = language(projects)
+def ready(state: Mapping[str, Any], task: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What was prepared for this task, as long as it is still the same one."""
+    found = state["ready"].get(tasks.row_id(task))
+    return found if found and found["about"] == about(task) else None
+
+
+def view(state: Mapping[str, Any], task: Mapping[str, Any] | None, *, full: bool = False) -> dict[str, Any] | None:
+    """For the panel; None when the task is over or practises no language. `full`: with the set itself, for the card."""
+    name = language(tasks.projects_of(task)) if task and tasks.is_open(task) else None
     if name is None:
         return None
-    ready = state["sets"].get(row_id)
-    ready = ready if ready and ready["fits"] else None
-    return {"language": name, "allowed": state["allowed"].get(name), "ready": ready is not None,
-            **({"set": ready and {k: ready[k] for k in ("question", "words", "begin", "example")}} if full else {})}
+    found = ready(state, task)
+    found = found if found and found["fits"] else None
+    return {"language": name, "allowed": state["allowed"].get(name), "ready": found is not None,
+            **({"set": found and {k: found[k] for k in ("key", "question", "words", "begin", "example")}} if full else {})}
 
 
 # --- The call ------------------------------------------------------------------------

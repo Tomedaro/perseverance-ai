@@ -92,7 +92,7 @@ def _with_local(row: dict[str, Any], task: Mapping[str, Any] | None, local: Loca
     return {**row, "opens": kit.opens if kit else None,
             "kit": kit and {"labels": [step.label for step in kit.steps], "all": not kit.note, "workspace": kit.workspace},
             "scope": next(iter(_scope(task, local.kits)), None) if task else None,
-            "prepare": prepare.view(local.prepared, row.get("id") or tasks.row_id(task), tasks.projects_of(task), full=full),
+            "prepare": prepare.view(local.prepared, task, full=full),
             **({} if full else {"line": local.left["places"].get(row["id"], {"line": ""})["line"],
                                 "finished": row["id"] in local.left["finished"]})}
 
@@ -372,6 +372,8 @@ def _parser() -> argparse.ArgumentParser:
     for name in ("stop", "finish"):
         sub.choices[name].add_argument("--look", action="store_true", help="also name the open applications")
     sub.choices["retry"].add_argument("indexes", type=int, nargs="+")
+    for name in ("said", "put-away"):
+        sub.choices[name].add_argument("key", help="of the exercise it is about")
     allow = sub.add_parser("allow")
     allow.add_argument("language")
     allow.add_argument("answer", choices=("yes", "no"))
@@ -424,7 +426,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
         return {"ok": True, "opens": remember(home(), row, chosen["keep"], chosen["all"] is True, now=now, workspace=chosen["workspace"],
                                               kit_dir=kit_dir, apps=apps())}
     if command == "put-away":
-        times = prepare.put_away(state_dir, row)
+        times = prepare.put_away(state_dir, row, args.key)
         _done(times)
         return {"ok": True, "times": times}
     if command == "pause":
@@ -458,7 +460,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
      "line": lambda: _done(resume.change_line(state_dir, row, said()["line"], now)),
      "forget": lambda: _done(resume.forget(state_dir, row, now)),
      "undo-place": lambda: _done(resume.undo(state_dir)),
-     "said": lambda: _done(prepare.said(state_dir, row, said()["missing"])),
+     "said": lambda: _done(prepare.said(state_dir, row, args.key, said()["missing"])),
      "allow": lambda: _done(prepare.allow(state_dir, args.language, args.answer == "yes"))}[command]()
     return {"ok": True, **look}
 

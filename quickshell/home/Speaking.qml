@@ -32,10 +32,10 @@ ColumnLayout {
             CardField { id: missing; Layout.fillWidth: true; hint: "For example: to refuse politely"; onEntered: speaking.panel.answered(text); onLeave: speaking.panel.showCoach("full") }
             Flow {
                 Layout.fillWidth: true; spacing: 8
-                Key { filled: true; label: missing.text.trim() === "" ? "DONE" : "KEEP IT FOR NEXT TIME"; onPressed: speaking.panel.answered(missing.text) }
+                Key { filled: true; label: missing.text.trim() === "" ? "DONE" : "SAVE THE WORD"; onPressed: speaking.panel.answered(missing.text) }
                 Key { label: "ONCE MORE"; onPressed: speaking.panel.showCoach("full") }
             }
         } }
     }
-    Small { Layout.fillWidth: true; wrapMode: Text.Wrap; text: speaking.said ? "This word goes to ChatGPT when it prepares the next one. It is not put in Anki." : "Speak to the room. Nothing listens and nothing is recorded." }
+    Small { Layout.fillWidth: true; wrapMode: Text.Wrap; text: speaking.said ? "This word goes to ChatGPT with the next request, until an exercise has it. It is not put in Anki." : "Speak to the room. Nothing listens and nothing is recorded." }
 }

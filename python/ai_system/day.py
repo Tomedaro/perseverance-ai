@@ -324,13 +324,12 @@ def keep(vault: Path, plan: dict[str, Any], state: State, *, now: datetime, home
 
 
 def _to_prepare(items: list[dict[str, Any]], made: list[dict[str, Any]], home_dir: Path) -> list[str]:
-    """The row IDs of this day's tasks for which something should be ready and is not."""
-    ready, created, found = prepare.load(home_dir), {c["title"]: c["path"] for c in made if c["before"] is None}, []
+    """The row IDs of this day's tasks for which something should be ready. `prepare_task` knows whether it is already."""
+    allowed, created, found = prepare.load(home_dir)["allowed"], {c["title"]: c["path"] for c in made if c["before"] is None}, []
     for item in items:
         kind, _, rest = item["id"].partition(":")
         id = item["id"] if kind == "task" else f"task:{created[rest]}" if kind == "new" and rest in created else None
-        name = prepare.language(item.get("projects") or [item.get("project") or ""])
-        if id and ready["allowed"].get(name) is True and id not in ready["sets"]:
+        if id and allowed.get(prepare.language(item.get("projects") or [item.get("project") or ""])) is True:
             found.append(id)
     return found
 
@@ -466,17 +465,29 @@ def smaller(asked: Any, model: Any, state: State) -> dict[str, Any]:
 def prepare_task(vault: Path, row_id: str, model: Any, state: State, *, now: datetime, home_dir: Path,
                  once: bool = False, another: bool = False) -> dict[str, Any]:
     """Something to say for one task. Only for a language the user said yes to, or `once`, when he asked to see one."""
-    task = next((t for t in read_rows(vault, now)[0]["tasks"] if tasks.row_id(t) == row_id and tasks.is_open(t)), None)
-    name, ready = prepare.language(tasks.projects_of(task)), prepare.load(home_dir)
-    if name is None or not (once or ready["allowed"].get(name) is True):
+    def read() -> dict[str, Any] | None:
+        return next((t for t in read_rows(vault, now)[0]["tasks"] if tasks.row_id(t) == row_id and tasks.is_open(t)), None)
+
+    task, known = read(), prepare.load(home_dir)
+    name = prepare.language(tasks.projects_of(task))
+    if name is None or not (once or known["allowed"].get(name) is True):
         raise Told(home.STALE)
-    if row_id in ready["sets"] and not another:
-        return {"ok": True, "fits": ready["sets"][row_id]["fits"]}
+    if (ready := prepare.ready(known, task)) and not another:
+        return {"ok": True, "fits": ready["fits"]}
     note, links = goals.read_goals_note(vault)[0] or "", goals.load_links(home_dir)
     mine = [g.name for g in goals.own_goals(note, links) if tasks.names_of(task) & goals.goal_projects(g.name, links)]
-    found = ask(prepare.QUESTION, prepare.build_prompt(task["title"], name, goals.goal_text(note, mine), ready), prepare.check, model, state)
-    prepare.store(home_dir, row_id, name, found, ready["missing"].get(name, []))
-    return {"ok": True, "fits": found["fits"]}
+    prompt = prepare.build_prompt(task["title"], name, goals.goal_text(note, mine), known)
+    key = prepare.begin(home_dir, row_id, name, once=once)
+    if key is None:
+        raise Told(home.STALE)
+    try:
+        found = ask(prepare.QUESTION, prompt, prepare.check, model, state)
+        # Meanwhile he may have said no or asked again (the key), and the task may be over or another one.
+        if prepare.about(read()) == prepare.about(task) and prepare.store(home_dir, row_id, key, task, found):
+            return {"ok": True, "fits": found["fits"]}
+        return {"ok": True, "fits": False, "late": True}
+    finally:
+        prepare.end(home_dir, row_id, key)
 
 
 def main(argv: list[str] | None = None) -> int:

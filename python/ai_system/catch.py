@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import fcntl
 import json
 import re
 import sys
@@ -26,7 +25,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from . import settings
-from .files import Refused, Told, one_line, read_json, write_json, write_state
+from .files import Refused, Told, locked, one_line, read_json, write_json, write_state
 from .model import COUNCIL, DAILY_CALLS, Question, problem
 from .notes import Target, resolve_note, target_uri
 from .tasks import TaskProposal, clean_title, create_task, tasks_folder
@@ -235,16 +234,8 @@ class State:
             yield value
             write_state(self.path, value)
 
-    @contextlib.contextmanager
-    def lock(self, name: str, *, wait: bool = True) -> Iterator[bool]:
-        self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with (self.folder / name).open("w") as file:
-            try:
-                fcntl.flock(file, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
-            except BlockingIOError:
-                yield False
-                return
-            yield True
+    def lock(self, name: str, *, wait: bool = True) -> contextlib.AbstractContextManager[bool]:
+        return locked(self.folder / name, wait=wait)
 
 
 def resolve_day(said: Any, caught: date) -> date | None:

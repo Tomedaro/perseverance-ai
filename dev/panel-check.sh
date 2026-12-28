@@ -448,7 +448,7 @@ section_prepare() {  # something to say: asked once, prepared, used on the card,
   prepared() { python3 -c '
 import json, sys
 state = json.load(open(sys.argv[1]))
-found = [state["allowed"], {k.split("/")[1]: v["question"] for k, v in state["sets"].items()}, state["missing"]]
+found = [state["allowed"], {k.split("/")[1]: v["question"] for k, v in state["ready"].items()}, state["missing"]]
 sys.exit(found != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/home/prepared.json" "$1" || fail "what is prepared is not $1"; }
   state="$XDG_STATE_HOME/perseverance-ai/home"
   open_at prepare; keys x; shot prepare-ask
@@ -462,7 +462,7 @@ sys.exit(found != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/hom
   keys -k Return; shot prepare-speak
   click 'to unwind'; click 'HOW COULD IT BEGIN?'; shot prepare-help; where 'décompresser' >/dev/null
   click "I'VE SAID IT"; keys 'to refuse' -s 100; shot prepare-said
-  click 'KEEP IT FOR NEXT TIME'; shot prepare-after
+  click 'SAVE THE WORD'; where '“to refuse” is saved' >/dev/null; shot prepare-after
   prepared '[{"French": true}, {}, {"French": ["to refuse"]}]'
   click 'ONE MORE'; where 'Qui avez-vous vu dimanche' >/dev/null
   click 'NOT THIS'; shot prepare-away
