@@ -6,7 +6,7 @@
 # way, and `click` finds a button by its label. Fixed waits are only for what the panel cannot know about.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-sections=(states walk listen catch plan close goals resume coach prepare)
+sections=(states walk listen catch plan close goals talk resume coach prepare)
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
   # From this repository's pinned nixpkgs, so that the panel runs in the Quickshell and Qt it is installed with.
@@ -41,7 +41,7 @@ cleanup() { kill ${qs_pid:-} ${pointer_PID:-} ${keyboard_pid:-} ${sway_pid:-} 2>
 trap cleanup EXIT
 trap 'echo "failed at line $LINENO: $BASH_COMMAND" >&2; grim "$out/$PANEL_SECTION-failed.png" 2>/dev/null || true' ERR
 export XDG_RUNTIME_DIR="$tmp" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman QT_QPA_PLATFORM=wayland
-export XDG_STATE_HOME="$tmp/state" PERSEVERANCE_REDUCED_MOTION=1 PERSEVERANCE_CHECK=1 PERSEVERANCE_PLAN_CMD=/bin/true
+export XDG_STATE_HOME="$tmp/state" PERSEVERANCE_REDUCED_MOTION=1 PERSEVERANCE_CHECK=1
 export PERSEVERANCE_HOME_CMD="$root/tests/panel/fake-home" FAKE_STATE=today FAKE_STATE_FILE="$tmp/fake-state" FAKE_LOG="$out/$PANEL_SECTION-argv.log"
 # As installed: all three helpers are there. Nothing is caught yet; the sections put in what they need.
 export PERSEVERANCE_LISTEN_CMD="$root/tests/panel/fake-listen" LISTEN_LOG="$out/$PANEL_SECTION-listen.log"
@@ -141,7 +141,7 @@ section_walk() {
   keys -k o; toggle
   keys -k Down -k Down -k Down -k l; keys -k u
   keys -k 1 -k 2 -k 3 -k 0 -k p; where 'KEEP THIS DAY' >/dev/null; keys -k Escape
-  keys -k g; toggle
+  keys -k g; click 'OPEN THE NOTE'; toggle
   keys -k Escape
   printf '%s\n' '["view"]' '["view"]' '["start","task:kit"]' '["view"]' '["view"]' '["start","task:plain"]' '["view"]' '["view"]' \
     '["open","task:kit"]' '["view"]' '["let-go","task:loose1"]' '["view"]' '["undo-let-go","task:loose1"]' '["view"]' \
@@ -219,6 +219,36 @@ section_close() {  # one task finished, one loose end that was finished too, the
   open_at evening-late closeOn; shot evening-late
 }
 
+section_talk() {  # the conversation about goals: accept, undo, refuse, no connection; then a goal that has been quiet
+  day_vault; real_home '# Goals\n\n## Speak French at work\nAround B1.\n\n## Clean up\n'
+  note="$DAY_VAULT/Perseverance/Goals.md"
+  open_at talk; click NO; keys g; shot talk-open
+  keys 'French only twice a week' -s 100 -k Return; shot talk-changes; unchanged
+  click ACCEPT; shot talk-written
+  grep -qxF 'Speaking twice a week, Tuesday and Thursday evening, 15 minutes.' "$note" || fail "the goals note was not changed"
+  click UNDO; unchanged
+  keys w; keys 'drop the photos, and Thursdays are impossible' -s 100 -k Return; shot talk-more
+  where 'One change didn' >/dev/null
+  click NO 2                                                      # the move is refused
+  click 'ACCEPT ALL 3'; shot talk-all
+  grep -qxF -- '- Thursdays are impossible.' "$note" || fail "nothing was remembered"
+  [[ $(notes | comm -13 "$tmp/notes-before" - | wc -l) == 2 ]] || fail "not exactly two notes changed"
+  keys -k Escape; shot talk-home; ! where 'Sort the photos' 2>/dev/null || fail "what was let go is still on home"
+  keys g; click 'START OVER'; keys -k Escape -s 100 o; grep -q '^open_uri .*Goals' "$HOME_LOG" || fail "the note was not opened"
+  stop_panel; export FAKE_OFFLINE=1
+  open_at talk-offline; keys g; keys 'hello' -s 100 -k Return; shot talk-offline
+  where 'No connection to ChatGPT' >/dev/null; where hello >/dev/null  # what was typed is still there
+  stop_panel; unset FAKE_OFFLINE
+  echo '{"Speak French at work": "2026-11-20", "Clean up": "2026-11-20"}' >"$XDG_STATE_HOME/perseverance-ai/home/goal-asked.json"
+  open_at talk-quiet; shot talk-quiet
+  click YES; where 'Nothing finished here' >/dev/null                      # answered for the first goal; now the second
+  click 'TALK ABOUT IT'; where '“Clean up” has been quiet' >/dev/null; shot talk-about
+  keys -k Escape -s 100 -k Escape; ! where 'Nothing finished here' 2>/dev/null || fail "it asks again"
+  printf '%s\n' '["talk", "French only twice a week"]' '["accept", "+ Speaking twice a week, Tuesday and Thursday evening, 15 minutes."]' '["take-back"]' \
+    '["talk", "drop the photos, and Thursdays are impossible"]' \
+    '["accept", "+ Speaking twice a week, Tuesday and Thursday evening, 15 minutes.", "let go", "+ Thursdays are impossible."]' '["talk", "hello"]' >"$tmp/expected"
+  same "$tmp/expected" "$DAY_LOG" "calls"
+}
 section_goals() {  # choose a project, take a heading out of the goals and bring it back
   day_vault; real_home '# Goals\n## Speak French at work\n## Constraints\n# Around the goals\n## Open questions\n'
   linked() { python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])) != json.loads(sys.argv[2]))' \

@@ -8,7 +8,6 @@ import QtQuick.Layouts
 ShellRoot {
     id: root
     readonly property string engine: Quickshell.env("PERSEVERANCE_HOME_CMD")
-    readonly property string planner: Quickshell.env("PERSEVERANCE_PLAN_CMD") || "perseverance-open"
     readonly property string listener: Quickshell.env("PERSEVERANCE_LISTEN_CMD")
     readonly property string catcher: Quickshell.env("PERSEVERANCE_CATCH_CMD")
     readonly property string dayer: Quickshell.env("PERSEVERANCE_DAY_CMD")
@@ -35,10 +34,11 @@ ShellRoot {
     property string listening: ""    // the moment being played
     property string listenNext: ""   // pressed while another clip was still stopping
     property var listenLast: ({})    // last clip ID per moment, for rotation
-    property string showing: "home"   // or "plan", "evening"
+    property string showing: "home"   // or "plan", "evening", "talk"
     onShowingChanged: if (showing !== "home") { kept = ""; caughtSection.opened = ""; stopListening() }
     readonly property bool planning: showing === "plan"
     readonly property bool closing: showing === "evening"
+    readonly property bool talking: showing === "talk"
     property string kept: ""          // after keeping: what happened, with UNDO
     property bool keptUndo: false
     property double viewReadAt: 0
@@ -81,7 +81,7 @@ ShellRoot {
     function clockAfter(start, since) { return Math.min(1439, start + Math.max(0, Math.floor((time - since) / 60000))) }
     readonly property int homeNow: viewData ? clockAfter(Days.minutesOf(viewData.clock), viewReadAt) : hours.first
     readonly property bool isEvening: !!viewData && viewData.state !== "incomplete" && !viewData.closed && (homeNow >= hours.evening || homeNow < hours.night)
-    readonly property var page: planning ? planView : closing ? eveningView : body
+    readonly property var page: planning ? planView : closing ? eveningView : talking ? talkView : body
     // Answers come first; the loose ends give way so the panel stays short.
     readonly property int looseShown: 3
     readonly property bool resumable: !!viewData && viewData.state !== "incomplete" && !crashed && problems === null
@@ -179,7 +179,8 @@ ShellRoot {
         else if (proc.verb === "undo-let-go") { say("Undone"); refresh() }
         else hidePanel();
     }
-    function askPlanner() { Quickshell.execDetached([planner]); hidePanel() }
+    function stillRight(goal) { callHome(["still-right", "--", goal], null, "", () => refresh()) }
+    readonly property real room: window.height - 106  // for a view that scrolls inside itself
     function lateNow() { return (viewData ? homeNow : new Date().getHours() * 60) >= hours.late }
     function plan() { planView.open(lateNow()) }  // late in the evening, tomorrow
     // Resume (change 0023): the engine owns the places; the panel shows them and passes on what was pressed.
@@ -613,6 +614,7 @@ ShellRoot {
             Keys.onPressed: event => {
                 if (root.planning) { planView.key(event); return }
                 if (root.closing) { eveningView.key(event); return }
+                if (root.talking) { talkView.key(event); return }
                 if (caughtSection.key(event)) { event.accepted = true; return }
                 if (root.learnKey(event)) { event.accepted = true; return }
                 if (event.key === Qt.Key_Escape) root.hidePanel();
@@ -629,7 +631,7 @@ ShellRoot {
                 else if (event.text === "u") { if (root.undoRow) root.action("undo-let-go", root.undoRow) }
                 else if (event.text === "p") root.plan();
                 else if (event.text === "e") eveningView.open();
-                else if (event.text === "g") root.action("open-goals", null);
+                else if (event.text === "g") talkView.open("");
                 else if (event.text === "c") caughtSection.write();
                 else if ("1230".includes(event.text) && event.text !== "") root.fit = ({"1":5,"2":15,"3":45,"0":0})[event.text];
                 else return;
@@ -652,8 +654,9 @@ ShellRoot {
                     contentHeight: root.page.implicitHeight; clip: true; boundsBehavior: Flickable.StopAtBounds
                     PlanView { id: planView; panel: root; visible: root.planning; width: parent.width }
                     EveningView { id: eveningView; panel: root; visible: root.closing; width: parent.width }
+                    TalkView { id: talkView; panel: root; visible: root.talking; width: parent.width }
                     ColumnLayout {
-                        id: body; visible: !root.planning && !root.closing; width: parent.width; spacing: 15
+                        id: body; visible: root.showing === "home"; width: parent.width; spacing: 15
                         Kicker {
                             readonly property int ahead: root.viewData ? root.viewData.today.rows.reduce((n, r) => n + (r.status !== "done" && (r.time === "—" || Days.minutesOf(r.time) + (r.estimate || 0) > root.homeNow) ? r.estimate || 0 : 0), 0) : 0
                             label: root.reading ? "READING…" : "TODAY"
@@ -821,12 +824,12 @@ ShellRoot {
                                 visible: more > 0; text: more + " more"
                             }
                         }
-                        GoalsSection { id: goalsSection; panel: root; Layout.fillWidth: true }
+                        GoalsSection { id: goalsSection; panel: root; onTalk: goal => talkView.open(goal); Layout.fillWidth: true }
                     }
                 }
                 Rectangle { x: 34; y: -5; width: heading.implicitWidth + 16; height: 30; color: Theme.p.bg; Glow { id: heading; anchors.centerIn: parent; text: "PERSEVERANCE"; size: 28; font.letterSpacing: 3; color: Theme.p.hi; glow: 0.7 } }
                 Rectangle { anchors.right: parent.right; anchors.rightMargin: 34; y: 0; width: dateText.implicitWidth + 16; height: 20; color: Theme.p.bg; Small { id: dateText; anchors.centerIn: parent; text: root.viewData ? root.viewData.date + " · " + root.viewData.clock : "" } }
-                Rectangle { x: 34; y: parent.height - 20; width: hints.implicitWidth + 16; height: 20; color: Theme.p.bg; Small { id: hints; anchors.centerIn: parent; text: root.planning ? "↑↓ select   ← → move   x leave out   + add   w words   k keep this day   esc back" : root.closing ? "↑↓ select   d done   t tomorrow   w its line   l let go   + something else   k close the day   esc back" : root.asking !== "" ? "⏎ save   esc back" : (root.onTask ? "s stop here   n back to it   " : root.placeTask ? "n continue   " : "") + "c catch   ↑↓ select   ⏎ start   o note   l let go   " + (root.onTask || root.placeTask ? "" : "u undo   1–3 fit · 0 any   ") + "p plan   e evening   g goals   esc close" } }
+                Rectangle { x: 34; y: parent.height - 20; width: hints.implicitWidth + 16; height: 20; color: Theme.p.bg; Small { id: hints; anchors.centerIn: parent; text: root.planning ? "↑↓ select   ← → move   x leave out   + add   w words   k keep this day   esc back" : root.talking ? "⏎ send   esc out of the field, then back   w write   o open the note" : root.closing ? "↑↓ select   d done   t tomorrow   w its line   l let go   + something else   k close the day   esc back" : root.asking !== "" ? "⏎ save   esc back" : (root.onTask ? "s stop here   n back to it   " : root.placeTask ? "n continue   " : "") + "c catch   ↑↓ select   ⏎ start   o note   l let go   " + (root.onTask || root.placeTask ? "" : "u undo   1–3 fit · 0 any   ") + "p plan   e evening   g goals   esc close" } }
             }
         }
     }

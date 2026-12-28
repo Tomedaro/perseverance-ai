@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""The conversation about goals (ADR 0020): the real reader, scratch vaults and a scripted model."""
+from __future__ import annotations
+
+import unittest
+from datetime import timedelta
+
+from ai_system import goals, home, talk, tasks
+from ai_system.files import Refused, Told
+from day_smoke import Model, Scratch
+from home_smoke import t
+from same_vault import reuse_reads
+from tasknotes_reader_smoke import digest
+
+NOTE = """# Goals
+
+## French
+Good enough to get hired. First priority.
+
+- [x] Pass B2
+- [ ] A first interview
+
+## Choose a field
+The current job is temporary.
+
+# Around the goals
+
+## Constraints
+- Wake up at 7:30.
+"""
+
+
+def change(kind, **more):
+    return {"kind": kind, "goal": "", "line": "", "text": "", "task": "", "project": "", "day": "", "time": "", "minutes": 0, "why": "They said so.", **more}
+
+
+class Talk(Scratch):
+    def setUp(self):
+        super().setUp()
+        self.note = self.vault / goals.GOALS_NOTE
+        self.note.write_text(NOTE)
+        t(self.vault, "letter", projects=("French",), estimate=30)
+        t(self.vault, "speak", scheduled="2026-11-30T19:30", projects=("French",))
+        t(self.vault, "photos", scheduled="2026-11-26")
+        t(self.vault, "drill", scheduled="2026-11-20", extra="recurrence: 'FREQ=DAILY'\n")
+
+    def answer(self, *changes, said="French only twice a week", drop=(), **more):
+        model = Model({"say": "Twice, then.", "changes": list(changes), "drop": list(drop)})
+        asked = {"talk": "1", "said": [{"me": True, "text": said}], **more}
+        found = talk.answer(self.vault, asked, model, self.state, now=self.now, home_dir=self.home)
+        self.prompt = model.asked[0]
+        self.label = {line.split(" | ")[1]: line.split(" | ")[0][2:] for line in self.prompt.splitlines() if line.startswith("- T")}
+        return found
+
+    def accept(self, *changes, talk_id="1"):
+        return talk.accept(self.vault, {"talk": talk_id, "changes": list(changes)}, self.state, now=self.now, home_dir=self.home)
+
+    def back(self, one):
+        return talk.take_back(self.vault, {"talk": "1", "id": one["id"]}, self.state, home_dir=self.home)
+
+    def shown(self, *changes, **more):
+        return [(c["head"], c["old"], c["new"], c["more"]) for c in self.answer(*changes, **more)["changes"]]
+
+    # Asking
+
+    def test_what_is_sent_and_nothing_is_written(self):
+        before = digest(self.vault)
+        found = self.answer(waiting=[{"id": "x", "kind": "milestone", "head": "French", "new": "+ Call"}], refused=[{"kind": "new goal", "head": "New goal", "new": "+ Chess"}], drop=["P1", "P9"])
+        self.assertEqual((found["say"], found["drop"], digest(self.vault)), ("Twice, then.", ["x"], before))
+        for needed in ("Wake up at 7:30.", "| letter | no day | project: French | 30 min", "| speak | 2026-11-30 19:30 |", "repeats", "P1 | milestone",
+                       "do not propose it again\n- P1 | new goal", "THEY: French only twice a week", "- French | nothing finished yet"):
+            self.assertIn(needed, self.prompt)
+        tasks.save_let_go(self.home, {"task:Tasks/letter.md": "2026-11-20T10:00:00Z"})
+        self.answer()
+        self.assertNotIn("letter", self.prompt)
+
+    def test_changes_are_shown_as_before_and_after(self):
+        self.answer()
+        at = self.label
+        self.assertEqual(self.shown(
+            change("add to goal", goal="French", text="Twice a week."), change("change line", line="The current job is temporary.", text=""),
+            change("move task", task=at["letter"], day="2026-12-01", time="19:30", minutes=15), change("move task", task=at["speak"]),
+            change("let go task", task=at["photos"]), change("new task", text="Call: the school?", project="French", day="2026-11-29", minutes=10)),
+            [("French · your goals note", "", "+ Twice a week.", ""), ("A line · your goals note", "The current job is temporary.", "removed", ""),
+             ("letter", "no day", "TUE 01 DEC · 19:30 · 15 min", ""), ("speak", "MON 30 NOV · 19:30", "no day", ""),
+             ("photos", "THU 26 NOV", "let go", ""), ("New task", "", "+ Call the school", "SUN 29 NOV · 10 min · French")])
+
+    def test_what_does_not_fit_is_left_out_and_said(self):
+        self.answer()
+        at = self.label
+        bad = [change("add to goal", goal="Chess", text="x"), change("add to goal", goal="Constraints", text="x"), change("add to goal", goal="French", text="## "),
+               change("add to goal", goal="French", text="buy it #task"), change("new goal", goal="french"), change("change line", line="Something else", text="x"),
+               change("change line", line="French", text="x"), change("move task", task=at["drill"], day="2026-12-01"), change("move task", task="T99", day="2026-12-01"),
+               change("move task", task=at["letter"], day="2026-11-27"), change("move task", task=at["letter"], day="2026-11-28", time="09:00"),
+               change("move task", task=at["letter"]), change("move task", task=at["letter"], day="2026-02-30"), change("new task", text="LETTER"),
+               change("rename task", task=at["letter"], text="photos"), change("rename goal", goal="French", text="Choose a field"), {"kind": "erase all"}, "text"]
+        for one in bad:
+            found = self.answer(one)
+            self.assertEqual((found["changes"], "didn’t fit" in found["left_out"]), ([], True), one)
+        for reply in ({}, {"say": "", "changes": [], "drop": []}, []):
+            with self.assertRaisesRegex(Told, "send it again"):
+                talk.answer(self.vault, {"talk": "1", "said": [{"me": True, "text": "x"}]}, Model(reply), self.state, now=self.now, home_dir=self.home)
+        with self.assertRaisesRegex(Told, "limit"):
+            talk.answer(self.vault, {"talk": "1", "said": [{"me": True, "text": "x"}]}, Model(Refused("model_usage_limit")), self.state, now=self.now, home_dir=self.home)
+
+    # The goals note
+
+    def test_each_change_of_the_note(self):
+        for one, old, new in (
+                (change("add to goal", goal="Choose a field", text="- Small steps."), "is temporary.\n", "is temporary.\n\nSmall steps.\n"),
+                (change("add to goal", goal="French", text="Twice a week."), "interview\n", "interview\n- Twice a week.\n"),
+                (change("milestone", goal="French", text="[ ] A call"), "interview\n", "interview\n- [ ] A call\n"),
+                (change("milestone", goal="Choose a field", text="Three talks"), "is temporary.\n", "is temporary.\n\n- [ ] Three talks\n"),
+                (change("change line", line="A first interview", text="An interview in March"), "A first interview", "An interview in March"),
+                (change("change line", line="- Wake up at 7:30.", text="Wake up at 7."), "at 7:30.", "at 7."),
+                (change("new goal", goal="Clean up", text="Close old things."), "temporary.\n", "temporary.\n\n## Clean up\nClose old things.\n"),
+                (change("rename goal", goal="French", text="Speak French"), "## French", "## Speak French"),
+                (change("remember", text="Thursdays are impossible."), "at 7:30.\n", "at 7:30.\n\n## To remember\n- Thursdays are impossible.\n")):
+            self.assertEqual(talk.apply_to_note(NOTE, one), NOTE.replace(old, new), one)
+            crlf = NOTE.replace("\n", "\r\n")
+            self.assertEqual(talk.apply_to_note(crlf, one), crlf.replace(old.replace("\n", "\r\n"), new.replace("\n", "\r\n")), one)
+        aside = talk.apply_to_note(NOTE, change("put goal aside", goal="French"))
+        self.assertEqual([g.name for g in goals.parse_goals(aside)], ["Choose a field"])
+        self.assertEqual(sorted(aside.split()), sorted(NOTE.split()))  # every word is still there
+
+    def test_a_note_without_background_or_without_anything(self):
+        for text in (None, "", "# Goals\n\n## French\nSpeak.\n", "## French\nSpeak.\n", "---\ntags: [x]\n---\n## French\nSpeak.\n"):
+            for one in (change("remember", text="No Thursdays."), change("new goal", goal="Chess", text="Play.")):
+                before = [g.name for g in goals.parse_goals(text or "")]
+                after = talk.apply_to_note(text, one)
+                self.assertEqual([g.name for g in goals.parse_goals(after)], before + ["Chess"] * (one["kind"] == "new goal"), after)
+        aside = talk.apply_to_note("# Goals\n## French\nSpeak.\n## Chess\n", change("put goal aside", goal="French"))
+        self.assertEqual(aside, "# Goals\n## Chess\n\n# Around the goals\n\n## French\nSpeak.\n")
+        with self.assertRaises(ValueError):  # not ours to straighten
+            talk.apply_to_note("# Goals\r\n## French\nSpeak.\n", change("remember", text="x"))
+
+    # Accepting and taking back
+
+    def test_every_accepted_change_can_be_taken_back_in_any_order(self):
+        self.answer()
+        at, before = self.label, digest(self.vault)
+        found = self.answer(change("add to goal", goal="French", text="Twice a week."), change("remember", text="No Thursdays."),
+                            change("move task", task=at["letter"], day="2026-12-01", time="19:30", minutes=15), change("let go task", task=at["photos"]),
+                            change("new task", text="Ask Marie", project="French", day="2026-11-29"))["changes"]
+        for order in (found, found[::-1], found[2:] + found[:2]):
+            self.assertEqual(self.accept(*found), {"ok": True, "done": [c["id"] for c in found], "failed": []})
+            letter = self.text("letter")
+            self.assertIn('planned: "2026-12-01T19:30"', letter.replace("'", '"'))
+            self.assertIn("estimate: 15", letter)
+            self.assertNotIn("planned", self.text("photos"))
+            self.assertIn("Twice a week.", self.note.read_text())
+            self.assertTrue((self.vault / tasks.tasks_folder(self.vault) / "Ask Marie.md").is_file())
+            loose = home.read_home(self.vault, self.now, kit_dir=self.tmp, state_dir=self.home).view["loose"]["rows"]
+            self.assertNotIn("photos", [r["title"] for r in loose])
+            for one in order:
+                self.assertEqual(self.back(one), {"ok": True})
+            self.assertEqual(digest(self.vault), before)
+            self.assertEqual(tasks.load_let_go(self.home), {})
+        with self.assertRaisesRegex(Told, "any more"):
+            self.back(found[0])
+
+    def test_changes_that_build_on_each_other(self):
+        first = self.answer(change("new goal", goal="Chess", text="Play."))["changes"]
+        self.accept(*first)
+        second = self.answer(change("add to goal", goal="Chess", text="On Sundays."))["changes"]
+        self.accept(*second)
+        with self.assertRaisesRegex(Told, "builds on this one"):
+            self.back(first[0])
+        self.back(second[0])
+        self.back(first[0])
+        self.assertEqual(self.note.read_text(), NOTE)
+
+    def test_a_note_changed_meanwhile_is_left_alone(self):
+        self.answer()
+        found = self.answer(change("move task", task=self.label["letter"], day="2026-12-01"), change("remember", text="No Thursdays."))["changes"]
+        t(self.vault, "letter", projects=("French",), estimate=45)
+        self.note.write_text(NOTE + "\nMine.\n")
+        before = digest(self.vault)
+        result = self.accept(*found)
+        self.assertEqual((result["done"], len(result["failed"]), digest(self.vault)), ([], 2, before))
+        fresh = self.answer(change("remember", text="No Thursdays."))["changes"]
+        self.accept(*fresh)
+        self.note.write_text(self.note.read_text() + "More.\n")
+        with self.assertRaisesRegex(Told, "changed since"):
+            self.back(fresh[0])
+        with self.assertRaisesRegex(Told, "any more"):  # another conversation
+            talk.take_back(self.vault, {"talk": "2", "id": fresh[0]["id"]}, self.state, home_dir=self.home)
+
+    def test_renaming(self):
+        goals.save_link(self.home, "French", ["Work"])
+        self.answer()
+        found = self.answer(change("rename task", task=self.label["letter"], text="Write l’abbé's letter"), change("rename goal", goal="French", text="Speak French"))["changes"]
+        before = digest(self.vault)
+        self.assertEqual(self.accept(*found)["failed"], [])
+        self.assertFalse((self.vault / "Tasks/letter.md").exists())
+        titles = [row["title"] for row in self.answer()["changes"]] or list(self.label)
+        self.assertIn("Write l’abbé's letter", titles)
+        self.assertEqual(goals.load_links(self.home)["Speak French"], ["Work"])
+        for one in found:
+            self.back(one)
+        self.assertEqual((digest(self.vault), goals.load_links(self.home)), (before, {"French": ["Work"]}))
+        # Only Obsidian can change links along.
+        self.accept(*[c for c in found if c["kind"] == "rename goal"])
+        self.answer()
+        (self.vault / "Daily/x.md").write_text("See [[Tasks/letter|it]].\n")
+        self.assertEqual(self.answer(change("rename task", task=self.label["letter"], text="Other"))["changes"], [])
+        self.assertIn("Other notes link", self.accept(found[0])["failed"][0])
+
+    def test_the_first_goals_note(self):
+        self.note.unlink()
+        found = self.answer(change("new goal", goal="French", text="Speak."), change("add to goal", goal="French", text="x"))
+        self.assertEqual((len(found["changes"]), bool(found["left_out"])), (1, True))
+        self.accept(*found["changes"])
+        self.assertEqual(self.note.read_text(), "# Goals\n\n## French\nSpeak.\n")
+        self.back(found["changes"][0])
+        self.assertFalse(self.note.exists())
+
+    # Still right?
+
+    def test_a_quiet_goal_is_asked_about_once_in_three_weeks(self):
+        def still(days):
+            view = home.read_home(self.vault, self.now + timedelta(days=days), kit_dir=self.tmp, state_dir=self.home).view
+            return [g["name"] for g in view["goals"]["rows"] if g["still"]]
+        self.assertEqual([still(0), still(20)], [[], []])
+        self.assertEqual(still(21), ["French"])  # one at a time
+        goals.still_right(self.home, "French", (self.now + timedelta(days=21)).date())
+        self.assertEqual([still(21), still(41)], [["Choose a field"], ["Choose a field"]])
+        t(self.vault, "spoke", status="done", completed="2026-12-30", projects=("French",))
+        self.assertEqual(still(45), ["Choose a field"])  # French moved 13 days before
+        goals.still_right(self.home, "Choose a field", (self.now + timedelta(days=45)).date())
+        self.assertEqual([still(45), still(53)], [[], ["French"]])
+
+
+if __name__ == "__main__":
+    with reuse_reads():
+        unittest.main()

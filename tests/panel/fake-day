@@ -29,6 +29,16 @@ class Model:
                     "words": [{"hint": h, "say": s} for h, s in (("to unwind", "décompresser"), ("in the end", "finalement"),
                               ("to take a walk", "se promener"), ("to run into someone", "tomber sur quelqu’un"), ("all of a sudden", "tout à coup"))],
                     "begin": "Dimanche, je suis…", "example": "Dimanche, je suis sorti me promener. Finalement, je suis tombé sur un ami."}
+        if prompt.startswith("Now:"):
+            def change(kind, **more):
+                return {"kind": kind, **dict.fromkeys(("goal", "line", "text", "task", "project", "day", "time"), ""), "minutes": 0, **more}
+            if "THEY: French only twice" in prompt and "photos" not in prompt.partition("## The conversation")[2]:
+                return {"say": "Twice a week, 15 minutes. That is less than you hoped and more than now. Is Thursday usually free too?", "drop": [], "changes": [
+                    change("add to goal", goal="Speak French at work", text="Speaking twice a week, Tuesday and Thursday evening, 15 minutes.", why="Your note says nothing about when."),
+                    change("move task", task="T2", day="2026-12-15", time="19:30", minutes=15, why="The first of the two evenings.")]}
+            return {"say": "Then it goes. And Thursdays stay free.", "drop": [], "changes": [
+                change("let go task", task="T3", why="You said it no longer matters."), change("remember", text="Thursdays are impossible.", why="It matters for every plan."),
+                change("move task", task="T9", day="2026-12-16", why="There is no such task.")]}
         if prompt.startswith("The task:"):
             return {"step": "Say it in English first, then only the first sentence in French." if "already offered" in prompt else
                     "Say one sentence: where were you on Saturday at ten?"}
@@ -42,11 +52,12 @@ class Model:
 
 verb, args = sys.argv[1], sys.argv[1:]
 if verb not in ("view", "evening"):
-    text = sys.stdin.read() if verb in ("draft", "keep", "close", "smaller") else ""
+    text = sys.stdin.read() if verb in ("draft", "keep", "close", "smaller", "talk", "accept", "take-back") else ""
     sys.stdin = io.StringIO(text)
     told = [f"{i['at'] or '-'} {i['title']}" for i in json.loads(text)["items"]] if verb == "keep" else \
         [f"{i['choice']}: {i['title']}" for i in json.loads(text)["items"]] if verb == "close" else \
-        [json.loads(text)["words"]] if verb == "draft" else [json.loads(text)] if verb == "smaller" else []
+        [json.loads(text)["words"]] if verb == "draft" else [json.loads(text)] if verb == "smaller" else \
+        [json.loads(text)["said"][-1]["text"]] if verb == "talk" else [c["new"] for c in json.loads(text)["changes"]] if verb == "accept" else []
     with open(os.environ["DAY_LOG"], "a", encoding="utf-8") as log:
         log.write(json.dumps([*args, *told], ensure_ascii=False) + "\n")
 with mock.patch.object(day.time, "time", lambda: MOMENT), mock.patch.object(model.CodexModel, "from_path", lambda **_: Model()):

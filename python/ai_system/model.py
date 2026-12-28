@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from . import settings
-from .files import Refused
+from .files import Refused, one_line
 
 DAILY_CALLS = 40  # for each engine
 
@@ -220,7 +220,10 @@ class Question:
         return CodexModel.from_path(model=settings.MODEL, schema=self.schema, instructions=self.instructions,
                                     timeout_seconds=self.seconds)
 
-    def told(self, code: str) -> str:
+    def told(self, code: str, detail: str = "") -> str:
+        if code == "model_usage_limit" and detail:  # when it ends, as ChatGPT says it
+            when = one_line(detail, 60)
+            return f"{PROBLEMS[code]} {when[:1].upper()}{when[1:]}. {self.instead}"
         return f"{PROBLEMS[code]} {self.instead}" if code in PROBLEMS else self.nothing
 
     def limit(self, calls: int) -> str:

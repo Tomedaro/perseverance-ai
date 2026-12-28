@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from ai_system import catch, day, goals, home, prepare, resume, tasks
+from ai_system import catch, day, daybook, goals, home, prepare, resume, tasks
 from ai_system.files import Refused, Told
 from home_smoke import t
 from same_vault import reuse_reads
@@ -41,7 +41,9 @@ class Model:
         return self.reply
 
 
-class Day(unittest.TestCase):
+class Scratch(unittest.TestCase):
+    """A scratch vault and private state on Saturday 28 November, 12:15."""
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -58,15 +60,17 @@ class Day(unittest.TestCase):
         redirect.__enter__()
         self.addCleanup(redirect.__exit__, None, None, None)
 
+    def text(self, name):
+        return (self.vault / f"Tasks/{name}.md").read_text()
+
+
+class Day(Scratch):
     def view(self, tomorrow=False, now=None):
         now = now or self.now
         return day.view(self.vault, now=now, day=now.date() + timedelta(days=tomorrow), state=self.state, home_dir=self.home)
 
     def keep(self, plan, **more):
         return day.keep(self.vault, {**plan, **more}, self.state, now=self.now, home_dir=self.home)
-
-    def text(self, name):
-        return (self.vault / f"Tasks/{name}.md").read_text()
 
     def thought(self, title="Go to the church", wanted="2026-11-28", time="", **plan):
         id, root = str(uuid.uuid4()), self.vault / catch.FOLDER
@@ -177,7 +181,7 @@ class Day(unittest.TestCase):
                 day.draft(self.vault, plan, Model(Refused(code)), self.state)
         with self.assertRaisesRegex(Told, "try again"):
             day.draft(self.vault, plan, Model({"say": 1}), self.state)
-        with mock.patch.object(day, "DAILY_CALLS", 5), self.assertRaisesRegex(Told, "limit"):
+        with mock.patch.object(daybook, "DAILY_CALLS", 5), self.assertRaisesRegex(Told, "limit"):
             day.draft(self.vault, plan, Model({}), self.state)
         self.assertEqual(digest(self.vault), before)
 
@@ -195,7 +199,7 @@ class Day(unittest.TestCase):
         for bad in ({}, {"step": " "}, {"step": 4}, {"step": "x" * 161}, []):
             with self.assertRaisesRegex(Told, "ask again"):
                 day.smaller(asked, Model(bad), self.state)
-        with mock.patch.object(day, "DAILY_CALLS", 10), self.assertRaisesRegex(Told, "10 questions today"):
+        with mock.patch.object(daybook, "DAILY_CALLS", 10), self.assertRaisesRegex(Told, "10 questions today"):
             day.smaller(asked, Model({"step": "x"}), self.state)
 
     # Something to say (change 0027)
@@ -536,9 +540,9 @@ class Day(unittest.TestCase):
                     tasks.done_status(self.vault)
         # A status kept under another name than the settings say is not guessed at.
         settings.write_text(json.dumps({**value, "fieldMapping": {**FIELDS, "status": "state"}}))
-        with mock.patch.object(day, "_read", side_effect=AssertionError):
+        with mock.patch.object(day, "read_rows", side_effect=AssertionError):
             path = t(self.vault, "church")
-            row = {"id": "task:Tasks/church.md", "title": "church", "choice": "done", "rev": day._revision(path)}
+            row = {"id": "task:Tasks/church.md", "title": "church", "choice": "done", "rev": daybook.revision(path)}
             result = day.close(self.vault, {"day": "2026-11-28", "items": [row]}, self.state, now=self.now, home_dir=self.home)
         self.assertEqual((result["changed"], len(result["failed"])), (0, 1))
 

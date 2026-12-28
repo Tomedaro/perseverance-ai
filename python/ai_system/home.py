@@ -191,6 +191,10 @@ def build_home(vault: Path, snapshot: Mapping[str, Any], now: datetime, local: L
 
 def read_home(vault: Path, now: datetime, *, kit_dir: Path, state_dir: Path) -> Home:
     home = build_home(vault, read_snapshot(vault, now), now, Local.read(kit_dir, state_dir, now), goals.read_goals_note(vault)[0])
+    rows = home.view["goals"]["rows"]
+    quiet = goals.quiet_goal(state_dir, {row["name"]: row["days"] for row in rows}, now.date()) if home.view["state"] != "incomplete" else None
+    for row in rows:
+        row["still"] = row["name"] == quiet
     home.view["closed"] = resume.closing_day(now).isoformat() in marked_days(state_dir.parent, "closed")
     return home
 
@@ -353,6 +357,7 @@ def _parser() -> argparse.ArgumentParser:
     allow.add_argument("language")
     allow.add_argument("answer", choices=("yes", "no"))
     sub.add_parser("open-goals").add_argument("name", nargs="?")
+    sub.add_parser("still-right").add_argument("goal")
     return parser
 
 
@@ -404,6 +409,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
     {"back": lambda: back(state_dir, now=now, desktop=desktop()),
      "open": lambda: open_row(home(), row, launch),
      "open-goals": lambda: open_goals(vault, args.name, launch),
+     "still-right": lambda: goals.still_right(state_dir, args.goal, now.date()),
      "let-go": lambda: let_go(home(), row, state_dir),
      "undo-let-go": lambda: undo_let_go(row, state_dir),
      "stop": lambda: _done(resume.stop(state_dir, said()["line"], now)),

@@ -6,21 +6,24 @@ ColumnLayout {
     id: view
     required property var panel  // shell.qml, which holds what the views share and calls the engines
     readonly property bool unreadable: !!panel.viewData && panel.viewData.goals.note && panel.viewData.goals.rows.length === 0 && !panel.viewData.warnings.includes("goals_note_too_large")
+    readonly property var goals: panel.viewData ? panel.viewData.goals.rows : []
     property string opened: ""      // the goal whose projects are being chosen
     function toggleProject(goal, project) {
         panel.linkGoal(goal.name, goal.projects.includes(project) ? goal.projects.filter(p => p !== project) : goal.projects.concat([project]));
     }
+    signal talk(string goal)  // about this goal, or "" for all
     spacing: 15
     Kicker { label: "GOALS"; side: "glow = recent progress · track = your milestones" }
-    RowLayout { visible: panel.viewData && !panel.viewData.goals.note; Glow { text: "No goals yet"; size: 25 } Key { label: "PLAN"; onPressed: panel.askPlanner() } }
+    Key { visible: view.goals.length > 0; label: "TALK ABOUT YOUR GOALS"; onPressed: view.talk("") }
+    RowLayout { visible: panel.viewData && !panel.viewData.goals.note; Glow { text: "No goals yet"; size: 25 } Key { label: "TALK ABOUT IT"; onPressed: view.talk("") } }
     ColumnLayout {
         visible: view.unreadable; Layout.fillWidth: true; spacing: 8
         Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Your goals note has no goals the panel can read."; size: 25 }
         Small { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Give each goal its own ## heading, with - [ ] milestones under it. Put everything else below a second # heading." }
-        Row { spacing: 8; Key { label: "OPEN GOALS"; onPressed: panel.action("open-goals", null) } Key { label: "ASK THE PLANNER"; onPressed: panel.askPlanner() } }
+        Row { spacing: 8; Key { label: "OPEN GOALS"; onPressed: panel.action("open-goals", null) } Key { label: "TALK ABOUT IT"; onPressed: view.talk("") } }
     }
     Repeater {
-        model: panel.viewData ? panel.viewData.goals.rows : []
+        model: view.goals
         ColumnLayout {
             id: goalRow; required property var modelData; Layout.fillWidth: true; spacing: 0
             Item {
@@ -60,6 +63,12 @@ ColumnLayout {
                     Glow { visible: goal.modelData.next !== null; width: parent.width; text: goal.modelData.next ? goal.modelData.next.title + (goal.modelData.next.when ? " · " + goal.modelData.next.when : "") : ""; elide: Text.ElideRight; size: 22 }
                     Row { visible: goal.modelData.next === null; spacing: 8; Small { text: "no next step"; anchors.verticalCenter: parent.verticalCenter } Key { label: "PLAN"; onPressed: panel.plan() } }
                 }
+            }
+            RowLayout {  // at most one goal, after three weeks without a finished task
+                visible: goalRow.modelData.still === true; Layout.bottomMargin: 10; spacing: 8
+                Small { color: Theme.p.read; text: "Nothing finished here for three weeks. Still right?" }
+                Key { label: "YES"; onPressed: panel.stillRight(goalRow.modelData.name) }
+                Key { label: "TALK ABOUT IT"; onPressed: view.talk(goalRow.modelData.name) }
             }
             Flow {
                 visible: view.opened === goalRow.modelData.name; Layout.fillWidth: true; Layout.bottomMargin: 12; spacing: 6

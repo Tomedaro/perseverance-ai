@@ -23,7 +23,8 @@ A home panel on the user's laptop, with a small phone part: catch a thought, pla
 |START, what it opens, coming back, the Coach card|[start](docs/features/start.md)|`start.py`, `kits.py` (what it opens), `desktop.py`, `resume.py`, `stuck.py`, `prepare.py`|`resume coach prepare`|
 |Thoughts and answers|[catch](docs/features/catch.md)|`catch.py`, `phone-catch/`|`catch`|
 |Recordings|[listen](docs/features/listen.md)|`listen.py`|`listen`|
-|Goals conversation, reminders|[planner](docs/features/planner.md)|`planning.py`, `planning_cli.py`, `activity.py`, `reminders.py`|none|
+|Talk about the goals, "Still right?"|[talk](docs/features/talk.md)|`talk.py`|`talk`|
+|Terminal planner, reminders|[planner](docs/features/planner.md)|`planning.py`, `planning_cli.py`, `activity.py`, `reminders.py`|none|
 
 Shared, and the only place for what they do; look here before writing a helper:
 
@@ -32,6 +33,7 @@ Shared, and the only place for what they do; look here before writing a helper:
 |`tasks.py`|What a row shows of a task, and every change to a task note|
 |`notes.py`|Allowed paths, headings (`outline`), links to Obsidian|
 |`files.py`|Writing files whole, reading JSON, the two refusals: `Told` is shown to the user, `Refused` has a code|
+|`daybook.py`|What planning a day and the conversation share: private state, one counted question, rows with a revision|
 |`model.py`|`Question`: one question to ChatGPT and what the user is told without an answer|
 |`settings.py`|What belongs to the user: vault, model, the hours of his day (the panel gets them in the home view)|
 
@@ -39,7 +41,7 @@ Tasks are read through `tasknotes_reader.py`, which runs `integrations/tasknotes
 
 ## Rules
 
-- **The user's notes change only on the press that says so:** KEEP THIS DAY, CLOSE THE DAY, ADD TO PLAN, or accepting something in the planner. Only the named fields change, every other byte stays, a note that changed meanwhile is left alone, and it can be undone.
+- **The user's notes change only on the press that says so:** KEEP THIS DAY, CLOSE THE DAY, ADD TO PLAN, or ACCEPT in the conversation. Only the named fields change, every other byte stays, a note that changed meanwhile is left alone, and it can be undone.
 - **A model only proposes.** Code checks what comes back and shows it; nothing is written because a model said so.
 - **What goes to a model** is listed on each feature's page. A new kind of data, a new permission or a new moment to call one needs the user's yes and a page in `docs/adr/`.
 - **Nothing starts by itself** except the two reminders at fixed times and the answers to caught thoughts. No other model, account or paid service is used when one fails.

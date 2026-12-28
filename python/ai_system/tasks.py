@@ -165,6 +165,10 @@ def field_names(vault: Path) -> dict[str, str]:
     return names
 
 
+def title_in_file_name(vault: Path) -> bool:
+    return _settings(vault).get("storeTitleInFilename") is not False
+
+
 def tasks_folder(vault: Path) -> str:
     folder = Path(str(_settings(vault).get("tasksFolder") or "").strip() or "TaskNotes/Tasks")
     if folder.is_absolute() or ".." in folder.parts:
@@ -227,7 +231,7 @@ def edit_note(text: str, changes: dict[str, str | None]) -> str:
             del lines[at]
             end -= 1
         else:
-            quote = old[0] if old[:1] in ("'", '"') and value.startswith('"') else '"'
+            quote = "'" if old[:1] == "'" and value.startswith('"') and "'" not in value else '"'
             lines[at] = f"{key}: {value.replace(chr(34), quote)}{newline}"
     return "".join(lines)
 

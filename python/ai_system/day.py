@@ -9,9 +9,11 @@
     link     remembers which projects a goal has, or that a heading is not a goal
     smaller  one smaller step from ChatGPT for the started task
     prepare  something to say from ChatGPT for a speaking task; saved in private state, not in the vault
+    talk     one answer from ChatGPT in the conversation about goals, with changes to choose from (talk.py, ADR 0020)
+    accept   writes the changes the user accepted there; `take-back` undoes one of them
 
-Only `keep`, `close` and `undo` change tasks. `draft`, `keep` and `close` read JSON on standard input. Every command
-prints one JSON line.
+Only `keep`, `close`, `undo`, `accept` and `take-back` change notes. Those, `draft`, `smaller` and `talk` read JSON on
+standard input, except `undo`. Every command prints one JSON line.
 """
 from __future__ import annotations
 
@@ -27,13 +29,12 @@ from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-from . import catch, goals, home, prepare, resume, settings, stuck, tasks
-from .files import Refused, Told, one_line, read_json, replace_file, write_state
-from .model import COUNCIL, DAILY_CALLS, PROBLEMS, Question
+from . import catch, goals, home, prepare, resume, settings, stuck, talk, tasks
+from .daybook import State, ask, read_rows
+from .files import Refused, Told, one_line, replace_file
+from .model import COUNCIL, PROBLEMS, Question
 from .notes import resolve_note
-from .reminders import marked_days
 from .settings import FIRST, LAST, STEP, UNKNOWN_LENGTH
-from .tasknotes_reader import read_snapshot
 from .tasks import TaskProposal, edit_note, read_note
 
 SHORTEST, LONGEST = 5, 240  # what a model may suggest
@@ -92,59 +93,7 @@ def _length(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 1440 else None
 
 
-# --- Private state ---------------------------------------------------------------
-
-class State:
-    """Local to the laptop: calls today, the days that were kept or closed, and what `undo` needs."""
-
-    def __init__(self, folder: Path) -> None:
-        self.folder = folder
-
-    def _write(self, name: str, value: dict[str, Any]) -> None:
-        write_state(self.folder / name, value)
-
-    def days(self, what: str) -> list[str]:
-        return marked_days(self.folder.parent, what)
-
-    def mark(self, what: str, day: str, on: bool = True) -> None:
-        days = [d for d in self.days(what) if d != day] + [day] * on
-        self._write("days.json", {**read_json(self.folder / "days.json"), what: days[-400:]})
-
-    def count_call(self, question: Question) -> None:
-        value, today = read_json(self.folder / "days.json"), date.today().isoformat()
-        calls = value.get("calls", 0) if value.get("calls_day") == today else 0
-        if calls >= DAILY_CALLS:
-            raise Told(question.limit(DAILY_CALLS))
-        self._write("days.json", {**value, "calls_day": today, "calls": calls + 1})
-
-    def journal(self) -> dict[str, Any]:
-        return read_json(self.folder / "undo.json", 64 * 1024 * 1024)  # it holds whole notes
-
-    def set_journal(self, value: dict[str, Any]) -> None:
-        self._write("undo.json", value)
-
-
 # --- The day as it is ------------------------------------------------------------
-
-def _revision(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def _read(vault: Path, now: datetime) -> tuple[dict[str, Any], Any]:
-    """The snapshot, and a function that makes a row for the panel."""
-    snapshot = read_snapshot(vault, now)
-    if not snapshot["complete"]:
-        raise Told(home.why_incomplete(snapshot))
-    by_row = {tasks.row_id(t): t for t in snapshot["tasks"]}
-
-    def row(id: str, **more: Any) -> dict[str, Any]:
-        task, note = by_row.get(id), resolve_note(vault, id.partition(":")[2])
-        fixed = task is None or note is None or bool(task.get("recurrence"))
-        return {"id": id, "rev": "" if fixed else _revision(note), "fixed": fixed, "dur": tasks.estimate(task),
-                "dated": bool(task and task.get("scheduled")), "projects": tasks.projects_of(task),
-                "due": (task.get("due") or "")[:10] if task else "", **more}
-    return snapshot, row
-
 
 def _items(snapshot: dict[str, Any], row: Any, zone: ZoneInfo, day: date) -> list[dict[str, Any]]:
     return [row(r["id"], title=r["title"], project=r["project"], at="" if r["time"] == "—" else r["time"],
@@ -159,7 +108,7 @@ def _loose(snapshot: dict[str, Any], row: Any, zone: ZoneInfo, day: date, home_d
 
 
 def view(vault: Path, *, now: datetime, day: date, state: State, home_dir: Path) -> dict[str, Any]:
-    snapshot, row = _read(vault, now)
+    snapshot, row = read_rows(vault, now)
     caught = [{"id": "caught:" + r["id"], "title": r["plan"]["title"], "at": r["plan"]["time"], "wanted": r["plan"]["day"]}
               for r in catch.view(catch.Store(vault), catch.State(state.folder.parent))["rows"]
               if r["state"] == "plan" and not r["clash"] and r["plan"]["day"] in ("", day.isoformat())]
@@ -264,16 +213,6 @@ def check_draft(raw: Any, plan: dict[str, Any]) -> dict[str, Any]:
     if dropped:
         say = "This is what fits." if result else "Nothing I thought of fits this day. That’s fine."
     return {"ok": True, "say": say, "suggestions": sorted(result, key=lambda i: i["at"])}
-
-
-def ask(question: Question, prompt: str, check: Callable[[Any], Any], model: Any, state: State) -> Any:
-    """One counted question. `check` takes what is usable from the answer; without an answer the user is told why."""
-    state.count_call(question)
-    try:
-        return check(model.propose(prompt))
-    except Refused as error:
-        print(f"perseverance-day: {error.code}", file=sys.stderr)
-        raise Told(question.told(error.code)) from error
 
 
 def draft(vault: Path, plan: dict[str, Any], model: Any, state: State) -> dict[str, Any]:
@@ -425,7 +364,7 @@ def _keep_caught(vault: Path, asked: list[tuple[dict[str, Any], str]], state: St
 
 def evening(vault: Path, *, now: datetime, state: State, home_dir: Path) -> dict[str, Any]:
     day, zone = resume.closing_day(now), now.tzinfo
-    snapshot, row = _read(vault, now)
+    snapshot, row = read_rows(vault, now)
     items = _items(snapshot, row, zone, day)
     shown = {i["id"] for i in items}
     # Finished on this day without having been planned for it.
@@ -538,7 +477,7 @@ def smaller(asked: Any, model: Any, state: State) -> dict[str, Any]:
 def prepare_task(vault: Path, row_id: str, model: Any, state: State, *, now: datetime, home_dir: Path,
                  once: bool = False, another: bool = False) -> dict[str, Any]:
     """Something to say for one task. Only for a language the user said yes to, or `once`, when he asked to see one."""
-    task = next((t for t in _read(vault, now)[0]["tasks"] if tasks.row_id(t) == row_id and tasks.is_open(t)), None)
+    task = next((t for t in read_rows(vault, now)[0]["tasks"] if tasks.row_id(t) == row_id and tasks.is_open(t)), None)
     name, ready = prepare.language(tasks.projects_of(task)), prepare.load(home_dir)
     if name is None or not (once or ready["allowed"].get(name) is True):
         raise Told(home.STALE)
@@ -557,7 +496,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timezone", default=settings.local_zone_name(), help="IANA zone (default: system)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("view").add_argument("--tomorrow", action="store_true")
-    for name in ("draft", "keep", "evening", "close", "undo", "smaller"):
+    for name in ("draft", "keep", "evening", "close", "undo", "smaller", "talk", "accept", "take-back"):
         commands.add_parser(name)
     ahead = commands.add_parser("prepare")
     ahead.add_argument("row_id")
@@ -571,15 +510,22 @@ def main(argv: list[str] | None = None) -> int:
     vault, home_dir, state = args.vault.expanduser(), settings.state_dir("home"), State(settings.state_dir("day"))
     now = datetime.fromtimestamp(time.time(), ZoneInfo(args.timezone))
     here = {"now": now, "home_dir": home_dir}
+
+    def said() -> dict[str, Any]:
+        return json.loads(sys.stdin.read(256 * 1024))
+
     run: dict[str, Callable[[], dict[str, Any] | None]] = {
         "view": lambda: view(vault, day=now.date() + timedelta(days=args.tomorrow), state=state, **here),
         "draft": lambda: draft(vault, _plan_from(sys.stdin), QUESTION.model(), state),
-        "smaller": lambda: smaller(json.loads(sys.stdin.read(64 * 1024)), stuck.QUESTION.model(), state),
+        "smaller": lambda: smaller(said(), stuck.QUESTION.model(), state),
         "prepare": lambda: prepare_task(vault, args.row_id, prepare.QUESTION.model(), state, once=args.once, another=args.another, **here),
         "keep": lambda: keep(vault, _plan_from(sys.stdin), state, **here),
         "evening": lambda: evening(vault, state=state, **here),
         "close": lambda: close(vault, _plan_from(sys.stdin), state, **here),
         "undo": lambda: undo(vault, state, **here),
+        "talk": lambda: talk.answer(vault, said(), talk.QUESTION.model(), state, **here),
+        "accept": lambda: talk.accept(vault, said(), state, **here),
+        "take-back": lambda: talk.take_back(vault, said(), state, home_dir=home_dir),
         "link": lambda: goals.save_link(home_dir, args.goal, None if args.not_a_goal else args.projects),
     }
     try:

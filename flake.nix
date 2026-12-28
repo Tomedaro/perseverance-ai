@@ -38,8 +38,7 @@
           listen = mkListen ./python;
           catch = mkCatch ./python;
           day = mkDay ./python;
-          # Resident Quickshell home panel (change 0014, Amber Cathode). The plan command comes
-          # from the environment (PERSEVERANCE_PLAN_CMD). `perseverance-panel-toggle [MONITOR WORKSPACE [plan|close|resume]]`
+          # Resident Quickshell home panel (change 0014, Amber Cathode). `perseverance-panel-toggle [MONITOR WORKSPACE [plan|close|resume]]`
           # shows or hides it; with a workspace it opens on that monitor and hides when that workspace is left;
           # the third argument always opens it: at the Plan view, at closing the day, or at the task the user was on.
           # `perseverance-panel-toggle card` shows the started task's card on the present workspace, and fails without one.

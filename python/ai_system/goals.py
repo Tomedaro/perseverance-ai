@@ -9,6 +9,7 @@ import hashlib
 import itertools
 import re
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
 
@@ -24,6 +25,7 @@ MAX_MILESTONE_TEXT = 120
 _MILESTONE = re.compile(r" {0,3}[-*+][ \t]+\[([ xX])\][ \t]+(.+?)[ \t]*\Z")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 MAX_GOAL = 1500
+QUIET_DAYS = 21  # without a finished task, before home asks once whether the goal is still right
 
 
 def _text(value: Any, limit: int) -> str | None:
@@ -123,3 +125,34 @@ def shown_projects(name: str, links: Mapping[str, list[str] | None], in_use: lis
 def goal_projects(name: str, links: Mapping[str, list[str] | None]) -> set[str]:
     """The projects whose tasks count for a goal: the chosen ones, else the one with its name."""
     return {p.casefold() for p in links.get(name, [name]) or ()}
+
+
+def rename_links(state_dir: Path, old: str, new: str, on: bool) -> None:
+    """A renamed goal keeps its projects. `on` false: the name went back, and the old entry was never taken away."""
+    links = load_links(state_dir)
+    links.pop(new, None)
+    write_state(state_dir / "goal-links.json", {**links, new: links.get(old, [old])} if on else links)
+
+
+# --- Is it still right? -------------------------------------------------------------
+
+
+def _asked(state_dir: Path) -> dict[str, date]:
+    """Goal -> the day home first showed it, or the user last answered."""
+    return {name: date.fromisoformat(day) for name, day in read_json(state_dir / "goal-asked.json").items() if isinstance(day, str)}
+
+
+def still_right(state_dir: Path, name: str, today: date) -> None:
+    """The user answered, or spoke about it. It is quiet again for three weeks."""
+    write_state(state_dir / "goal-asked.json", {**{k: f"{v}" for k, v in _asked(state_dir).items()}, name: f"{today}"})
+
+
+def quiet_goal(state_dir: Path, days: Mapping[str, int | None], today: date) -> str | None:
+    """The first goal without a finished task for three weeks. `days` since the last one, None without one: then the
+    three weeks count from when home first showed the goal, which is noted here."""
+    asked = _asked(state_dir)
+    for name in days:
+        if name not in asked:
+            still_right(state_dir, name, today)
+    return next((name for name, passed in days.items() if name in asked and (today - asked[name]).days >= QUIET_DAYS
+                 and (passed is None or passed >= QUIET_DAYS)), None)
