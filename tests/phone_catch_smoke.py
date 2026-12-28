@@ -81,6 +81,15 @@ class PhoneCatch(unittest.TestCase):
         self.assertRegex(thought["created_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$")
         self.assertEqual([p.name for p in (self.root / "thoughts").iterdir()], [thought["id"] + ".json"])
 
+    def test_a_name_a_link_and_a_sentence_come_back_unchanged(self):
+        texts = ["Anytype", "https://example.invalid/tools?ref=a#part", "Est-ce que « ça marche » se dit au téléphone ?"]
+        for text in texts:
+            self.assertEqual(self.save(catch_text=text), "caught")
+        laptop, state = catch.Store(self.vault), catch.State(self.sdcard / "state")
+        for text, words in zip(texts, ("anytype", "tools?ref=a#part", "telephone")):
+            self.assertEqual([r["text"] for r in catch.find(laptop, state, words)["rows"]], [text])
+        self.assertEqual({p.parent.name for p in self.root.rglob("*") if p.is_file()}, {"thoughts"})  # no task, answer or note
+
     def test_private_is_recorded_before_anything_can_read_it(self):
         self.assertEqual(self.save(catch_text="mine", catch_private="true"), "private")
         self.assertIs(self.thoughts()[0]["private"], True)

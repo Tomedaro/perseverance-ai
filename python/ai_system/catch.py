@@ -18,6 +18,7 @@ import contextlib
 import json
 import re
 import sys
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -36,6 +37,7 @@ MAX_TEXT = 8_000
 MAX_LEAD, MAX_WHY = 300, 2_000  # an answer beyond these is not shown
 MAX_FAILURES = 3
 EARLIER_SHOWN = 30
+PAGE = 30  # what one search gives at a time
 
 _ID = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 _FILE = re.compile(rf"({_ID})\.json")
@@ -166,24 +168,29 @@ class Store:
 
     def thoughts(self) -> list[Thought]:
         """Newest first, without deleted ones."""
-        deleted, found = self.marks()["deleted"], []
-        for path in (self.root / "thoughts").glob("*.json"):
-            match, value = _FILE.fullmatch(path.name), {}
-            if match and match[1] not in deleted:
-                value = read_json(path)
-            if not value or value.get("schema_version") != "catch_thought.v1" or value.get("id") != match[1]:
-                continue
+        return self.read()[0]
+
+    def read(self) -> tuple[list[Thought], int]:
+        """`thoughts`, and how many more files there are that cannot be read: still arriving, or damaged."""
+        deleted, found, unread = self.marks()["deleted"], [], 0
+        paths: list[Path] = []
+        with contextlib.suppress(FileNotFoundError):  # nothing was ever caught; a folder that may not be read is an error
+            paths = [p for p in (self.root / "thoughts").iterdir() if (m := _FILE.fullmatch(p.name)) and m[1] not in deleted]
+        for path in paths:
+            value, id = read_json(path), path.stem
             text = value.get("text")
-            if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
+            if value.get("schema_version") != "catch_thought.v1" or value.get("id") != id or \
+                    not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
+                unread += path.is_file()  # not when it was deleted just now
                 continue
             try:
                 caught = datetime.fromisoformat(value["created_at"])
             except (KeyError, TypeError, ValueError):
                 caught = datetime.fromtimestamp(path.stat().st_mtime)
             # Anything but an explicit "not private" counts as private.
-            found.append(Thought(match[1], text, "phone" if value.get("device") == "phone" else "laptop",
+            found.append(Thought(id, text, "phone" if value.get("device") == "phone" else "laptop",
                                  value.get("private") is not False, caught.astimezone(), caught.date()))
-        return sorted(found, key=lambda t: (t.at, t.id), reverse=True)
+        return sorted(found, key=lambda t: (t.at, t.id), reverse=True), unread
 
     def answer(self, id: str) -> dict[str, Any] | None:
         value = read_json(self.root / "answers" / f"{id}.json")
@@ -387,10 +394,9 @@ def _task(store: Store, record: dict[str, Any]) -> dict[str, Any]:
             "uri": target_uri(store.vault, Target(note)) if resolve_note(store.vault, note) else ""}
 
 
-def view(store: Store, state: State) -> dict[str, Any]:
+def _rows(store: Store, state: State, thoughts: list[Thought]) -> Iterator[dict[str, Any]]:
     now, private_state, marks, asks = datetime.now().astimezone(), state.read(), store.marks(), store.asks()
-    current, earlier = [], []
-    for thought in store.thoughts():
+    for thought in thoughts:
         answer = None if thought.private else store.answer(thought.id)
         plan = answer["plan"] if answer else None
         record = store.record(thought.id) if plan else None
@@ -406,14 +412,47 @@ def view(store: Store, state: State) -> dict[str, Any]:
             status = "plan"  # stays in sight until it is decided
         else:
             status = "read" if thought.id in marks["read"] | marks["thought"] else "ready"
-        row = {"id": thought.id, "text": thought.text, "from": thought.device, "when": _when(thought.at, now),
+        yield {"id": thought.id, "text": thought.text, "from": thought.device, "when": _when(thought.at, now),
                "at": int(thought.at.timestamp()), "state": status, "lead": "", "why": "", "plan": None, **(answer or {}),
                "task": _task(store, record) if status == "added" else None,
                "clash": record["title"] if record and record["state"] == "exists" else ""}
-        (earlier if status in ("private", "read", "added") else current).append(row)
+
+
+def view(store: Store, state: State) -> dict[str, Any]:
+    current, earlier = [], []
+    for row in _rows(store, state, store.thoughts()):
+        (earlier if row["state"] in ("private", "read", "added") else current).append(row)
     waiting = any(row["state"] == "waiting" for row in current)
     return {"version": 1, "rows": current, "earlier": earlier[:EARLIER_SHOWN], "earlier_total": len(earlier),
-            "problem": _why_stopped(private_state["problem"]) if waiting else None}
+            "problem": _why_stopped(state.read()["problem"]) if waiting else None}
+
+
+def _fold(text: str) -> str:
+    """For comparing only: “francais” finds « français », and « елка » finds « Ёлка »."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).casefold()
+
+
+def find(store: Store, state: State, words: str = "", *, private: bool = False, before: str = "") -> dict[str, Any]:
+    """Everything that was caught, newest first; with `words`, what has all of them, in the thought or in its answer.
+
+    The files are read for each question: there is no index, and nothing is logged. Private thoughts are only counted until
+    he asks for them. `before` is the `next` of the page above: a place in time, so that what is caught or deleted
+    meanwhile moves nothing."""
+    wanted, (thoughts, unread) = _fold(words).split(), store.read()
+    found = []
+    for thought in thoughts:
+        answer = (None if thought.private or not wanted else store.answer(thought.id)) or {"lead": "", "why": ""}
+        text = _fold("\n".join((thought.text, answer["lead"], answer["why"])))
+        if all(word in text for word in wanted):
+            found.append(thought)
+    shown = [t for t in found if private or not t.private]
+    page = shown
+    if before:
+        at, _, id = before.partition(" ")
+        page = [t for t in shown if (t.at, t.id) < (datetime.fromisoformat(at), id)]
+    rest, page = len(page) > PAGE, page[:PAGE]
+    return {"version": 1, "ok": True, "rows": list(_rows(store, state, page)), "total": len(shown), "private": len(found) - len(shown),
+            "unread": unread, "next": f"{page[-1].at.isoformat()} {page[-1].id}" if rest else ""}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -421,6 +460,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--vault", type=Path, default=settings.VAULT)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("view", help="thoughts and answers as JSON")
+    commands.add_parser("find", help="search everything caught; {words, private, before} as JSON on standard input, so that no "
+                                     "word shows in the list of processes")
     commands.add_parser("answer", help="answer the thoughts that are waiting")
     commands.add_parser("add", help="catch the text on standard input").add_argument("--private", action="store_true")
     for name in ("read", "thought", "delete", "retry", "plan"):
@@ -436,6 +477,11 @@ def main(argv: list[str] | None = None) -> int:
             raise Told("Couldn’t find your notes folder.")
         if args.command == "view":
             print(json.dumps(view(store, state), ensure_ascii=False))
+            return 0
+        if args.command == "find":
+            asked = json.loads(sys.stdin.read(64 * 1024))
+            print(json.dumps(find(store, state, str(asked.get("words", "")), private=asked.get("private") is True,
+                                  before=str(asked.get("before", ""))), ensure_ascii=False))
             return 0
         if args.command == "answer":
             # The watched folders must exist for the service to notice the first thought.

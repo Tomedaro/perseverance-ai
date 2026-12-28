@@ -318,6 +318,120 @@ class Catch(unittest.TestCase):
             self.assertEqual(self.row(id)["state"], "added")
         self.assertEqual(sorted(self.tasks()), ["Task False", "Task True"])
 
+    # Finding
+
+    URL = "https://example.invalid/tools?ref=a#part"
+
+    def find(self, words="", **more):
+        return catch.find(self.store, self.state, words, **more)
+
+    def many(self, count=35):
+        """The link and the bare name, caught first; then `count` read ones, seven at each moment, so that a page ends within one."""
+        def at(n): return (datetime(2026, 3, 1, 9).astimezone() + timedelta(hours=n)).isoformat(timespec="seconds")
+        ids = [self.phone(text, created_at=at(0)) for text in (self.URL, "Anytype")]
+        ids += [self.phone(f"Fictional reference {n}", created_at=at(1 + n // 7)) for n in range(count)]
+        self.answer(Model())
+        for id in ids:
+            self.phone_mark(id, "read")
+        return ids
+
+    def test_what_left_the_recent_list_is_found_as_it_was_caught(self):
+        link, name, *_ = self.many()
+        recent = self.view()
+        self.assertEqual((recent["rows"], len(recent["earlier"]), recent["earlier_total"]), ([], 30, 37))
+        self.assertFalse({link, name} & {r["id"] for r in recent["earlier"]})
+        before = self.files()
+        for words, id, text in ((self.URL, link, self.URL), ("example.invalid", link, self.URL), ("anyTYPE", name, "Anytype")):
+            [row] = self.find(words)["rows"]
+            self.assertEqual((row["id"], row["text"], row["state"]), (id, text, "read"))
+        self.assertEqual(self.files(), before)  # looking marks nothing, and writes no index
+        self.assertEqual(len(self.view()["earlier"]), 30)
+
+    def test_every_page_together_is_everything_once(self):
+        ids = self.many(70)
+        seen, place, lengths = [], "", []
+        while True:
+            page = self.find(before=place)
+            seen += [r["id"] for r in page["rows"]]
+            lengths.append(len(page["rows"]))
+            if not (place := page["next"]):
+                break
+        self.assertEqual((sorted(seen), lengths, page["total"]), (sorted(ids), [30, 30, 12], 72))
+        self.assertEqual(seen, [t.id for t in self.store.thoughts()])
+
+    def test_catching_and_deleting_between_pages_moves_nothing(self):
+        self.many(70)
+        whole = [t.id for t in self.store.thoughts()]
+        first = self.find()
+        self.phone("caught meanwhile")
+        for id in (whole[29], whole[3], whole[40]):  # the last one of the page, one above it, one below
+            self.phone_mark(id, "deleted")
+        self.assertEqual([r["id"] for r in self.find(before=first["next"])["rows"]], [i for i in whole[30:] if i != whole[40]][:30])
+
+    def test_words_in_any_script_and_in_the_answer(self):
+        for text in ("Où acheter du café crème ?", "Ёлка и Чай", "学习中文的应用", "a_b 100% [x] \\d .*"):
+            self.phone(text)
+        self.answer(Model(*[{**GOOD, "lead": lead} for lead in ("one", "two", "three", "Ask at the bakery")]))
+        for words, n in (("cafe OU", 1), ("CRÈME café", 1), ("елка", 1), ("чай ёлка", 1), ("中文", 1), ("应用 学习", 1), ("100% .*", 1), ("\\d", 1),
+                         ("a.b", 0), ("cafe чай", 0), ("bakery", 1), ("  ", 4)):
+            self.assertEqual(self.find(words)["total"], n, words)
+
+    def test_similar_links_stay_apart(self):
+        links = [self.URL, self.URL, "https://example.invalid/tools?ref=b#part", "https://example.invalid/tools?ref=a", "https://EXAMPLE.invalid/tools"]
+        ids = [self.phone(link) for link in links]
+        self.assertEqual(self.find("example.invalid/tools")["total"], 5)
+        self.assertEqual({r["id"] for r in self.find(self.URL)["rows"]}, set(ids[:2]))
+        self.assertEqual(sorted(r["text"] for r in self.find()["rows"]), sorted(links))
+
+    def test_private_ones_are_only_counted_until_asked_for(self):
+        self.phone("the Anytype password hint", private=True)
+        self.phone("Anytype")
+        found = self.find("anytype")
+        self.assertEqual(([r["text"] for r in found["rows"]], found["total"], found["private"]), (["Anytype"], 1, 1))
+        self.assertNotIn("hint", json.dumps(found))
+        found = self.find("anytype", private=True)
+        self.assertEqual((found["total"], found["private"], {r["state"] for r in found["rows"]}), (2, 0, {"private", "waiting"}))
+
+    def test_waiting_failed_and_late_ones_are_found_and_deleted_ones_never(self):
+        failed = self.phone("never answered")
+        for _ in range(catch.MAX_FAILURES):
+            self.answer(Model(Refused("model_failed")))
+        self.phone("on its way", minutes=5)
+        self.assertEqual({r["state"] for r in self.find()["rows"]}, {"failed", "waiting"})
+        file = self.store.root / f"thoughts/{failed}.json"
+        original = file.read_text()
+        self.phone_mark(failed, "deleted")
+        self.store.purge()
+        file.write_text(original)  # a late sync brings it back
+        self.assertEqual([r["text"] for r in self.find()["rows"]], ["on its way"])
+
+    def test_nothing_found_is_not_the_same_as_not_readable(self):
+        self.assertEqual((self.find()["total"], self.find("x")["unread"]), (0, 0))
+        self.phone("real")
+        (self.store.root / f"thoughts/{uuid.uuid4()}.json").write_text('{"id":')
+        self.assertEqual((self.find("absent")["rows"], self.find("absent")["unread"], self.find("real")["total"]), ([], 1, 1))
+        folder = self.store.root / "thoughts"
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o700)
+        for command in ("find", "view"):
+            self.assertEqual(self.cli(command, text="{}"), (1, {"ok": False, "error": "Couldn’t reach your notes. Nothing was changed."}))
+
+    def test_finding_asks_nobody_and_an_old_result_cannot_touch_another_thought(self):
+        gone, kept = self.phone(self.URL), self.phone("Anytype")
+        self.phone("private one", private=True)
+        with mock.patch.object(catch, "QUESTION", None), mock.patch("socket.socket.connect", side_effect=AssertionError), \
+                mock.patch("subprocess.Popen", side_effect=AssertionError):
+            code, found = self.cli("find", text=json.dumps({"words": "ANYTYPE"}))
+        self.assertEqual((code, [r["id"] for r in found["rows"]]), (0, [kept]))
+        self.assertEqual(self.errors.getvalue(), "")
+        self.cli("delete", gone)
+        for args in (("read", gone), ("plan", gone, "someday"), ("delete", gone)):
+            self.assertEqual(self.cli(*args), (1, {"ok": False, "error": "That thought is already gone."}))
+        self.assertEqual([r["id"] for r in self.find()["rows"]], [kept])
+        model = Model()
+        self.answer(model)
+        self.assertEqual(model.asked, ["Anytype"])  # as before: only what is not private, once, and only its text
+
     def test_deleting_a_thought(self):
         added, asked = self.plan(), self.plan(planned(title="Never"))
         self.cli("plan", added, self.in_days(1))
