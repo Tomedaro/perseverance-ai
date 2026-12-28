@@ -7,6 +7,7 @@
 - **UNDO makes the note again** from what it was, with the other accepted changes. That is why they can be taken back in any order, except when one builds on another.
 - What he wants remembered goes under `## To remember`, below the second `#` heading of the goals note.
 - **It goes as deep as what he says.** Something small gets one card. For a direction it asks one question at a time, then says back what it understood, and only then proposes whole goals; that is asked of the model in `talk.INSTRUCTIONS`, not enforced. A card that is worked on is replaced where it stands.
+- **Tasks under a goal:** "sort my tasks", or a question about what belongs to a goal, brings one card for each goal. Repeating tasks, and notes written in a way the code cannot change safely, are named on the card and stay as they are.
 - Only the nearest milestone gets a task. Plans for later ones would be guesses.
 - The conversation lives in the panel until START OVER or a restart of the panel. What was not accepted is then gone.
 - **The switch** (or `m`) chooses who answers, ChatGPT or Claude; the line beside it says who gets what. The choice is in `~/.local/state/perseverance-ai/home/talk-with.json`. Claude needs one login, `nix run ~/perseverance-ai`, which leaves it in `~/.claude`; the models are in `settings.py`.

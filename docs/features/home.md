@@ -12,6 +12,7 @@ What the panel shows on Super+I. Reading only, except LET GO, which archives a t
 
 - In `Perseverance/Goals.md`, every `##` heading is a goal until a second `#` heading; what follows is background. `- [ ]` lines under a goal are its milestones. They change in Obsidian, in the [conversation](talk.md) when he accepts it, or by a press on the next one: REACHED.
 - A goal's projects are the user's choice; until then, the project with its name. The choice is kept by heading, so a goal renamed in Obsidian is a new one; the conversation takes the choice along.
+- **`▸ 11 open tasks`** under a goal lists them, those with a day first, each with START and NOTE.
 - A goal glows from completions in TaskNotes: today, yesterday, then fading over about a week. Decided in [ADR 0013](../adr/0013-quickshell-home.md).
 
 ## Local state

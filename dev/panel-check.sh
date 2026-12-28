@@ -238,6 +238,9 @@ section_talk() {  # the conversation about goals: accept, undo, refuse, no conne
   grep -qxF -- '- Thursdays are impossible.' "$note" || fail "nothing was remembered"
   [[ $(notes | comm -13 "$tmp/notes-before" - | wc -l) == 2 ]] || fail "not exactly two notes changed"
   keys -k Escape -s 100 -k Escape; shot talk-home; ! where 'Sort the photos' 2>/dev/null || fail "what was let go is still on home"
+  keys g; keys 'What belongs to clean up' -s 100 -k Return; shot talk-tasks; click ACCEPT
+  [[ $(grep -lF '"Clean up"' "$DAY_VAULT"/Tasks/*.md | wc -l) -ge 2 ]] || fail "no tasks were put under the goal"
+  keys -k Escape -s 100 -k Escape; click '▸ 2 open tasks'; where '▾ 2 open tasks' >/dev/null; shot talk-listed
   keys g; click 'START OVER'; keys -k Escape -s 100 o; grep -q '^open_uri .*Goals' "$HOME_LOG" || fail "the note was not opened"
   stop_panel; export FAKE_OFFLINE=1
   open_at talk-offline; keys g; keys 'hello' -s 100 -k Return; shot talk-offline
@@ -255,7 +258,7 @@ section_talk() {  # the conversation about goals: accept, undo, refuse, no conne
   keys -k Escape -s 100 -k Escape; ! where 'Nothing finished here' 2>/dev/null || fail "it asks again"
   printf '%s\n' '["talk", "chatgpt", "French only twice a week"]' '["accept", "+ Speaking twice a week, Tuesday and Thursday evening, 15 minutes."]' '["take-back"]' \
     '["talk", "chatgpt", "drop the photos, and Thursdays are impossible"]' \
-    '["accept", "+ Speaking twice a week, Tuesday and Thursday evening, 15 minutes.", "let go", "+ Thursdays are impossible."]' '["talk", "chatgpt", "hello"]' '["talk", "claude", "hello"]' >"$tmp/expected"
+    '["accept", "+ Speaking twice a week, Tuesday and Thursday evening, 15 minutes.", "let go", "+ Thursdays are impossible."]' '["talk", "chatgpt", "What belongs to clean up"]' '["accept", ""]' '["talk", "chatgpt", "hello"]' '["talk", "claude", "hello"]' >"$tmp/expected"
   same "$tmp/expected" "$DAY_LOG" "calls"
 }
 section_direction() {  # from "where am I going" to whole goals, then a milestone that is reached

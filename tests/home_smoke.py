@@ -159,12 +159,14 @@ def test_a_tag_is_added_and_every_other_byte_stays():
         for wrap in ("---\ntitle: a\n{}status: open\n---\n\ntags: no\n", "---\n{}---\n"):
             for newline in ("\n", "\r\n"):
                 note = wrap.replace("\n", newline)
-                assert tasks.add_tag(note.format(old.replace("\n", newline)), "x") == note.format(new.replace("\n", newline)), (old, note)
-    assert tasks.add_tag("---\ntitle: a\n---\n", "x") == "---\ntitle: a\ntags:\n  - x\n---\n"
+                assert tasks.add_to_list(note.format(old.replace("\n", newline)), "tags", "x") == note.format(new.replace("\n", newline)), (old, note)
+    assert tasks.add_to_list("---\nprojects: [\"[[A]]\"]\n---\n", "tags", "x").startswith("---\nprojects: [\"[[A]]\"]\ntags:\n")
+    assert tasks.add_to_list("---\nprojects:\n- \"[[A]]\"\n---\n", "projects", '"B c"') == "---\nprojects:\n- \"[[A]]\"\n- \"B c\"\n---\n"
+    assert tasks.add_to_list("---\ntitle: a\n---\n", "tags", "x") == "---\ntitle: a\ntags:\n  - x\n---\n"
     for bad in ("no frontmatter\n", "---\ntags: a\ntags: b\n---\n", "---\ntags: [a] # why\n---\n", "---\ntags: [a,\n  b]\n---\n",
                 "---\ntags:\n  # why\n  - a\n---\n", "---\ntags:\n  - a\n    b\n---\n", "---\ntags: >\n  a\n---\n"):
         try:
-            tasks.add_tag(bad, "x")
+            tasks.add_to_list(bad, "tags", "x")
         except ValueError:
             continue
         raise AssertionError(bad)

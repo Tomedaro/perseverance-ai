@@ -16,6 +16,8 @@ The terminal planner ([ADR 0010](0010-planning-assistance-before-outcome.md)) ca
 - **A milestone is marked as reached** by a press on home or in the conversation, with UNDO.
 - **The rest of the note:** the code makes the change; the model never supplies the note. The other lines stay as they are.
 - **Tasks may be created, moved, given a length, marked done, let go or renamed.** ADR 0015's limits hold: only the named fields, a note that changed meanwhile is left alone, repeating tasks are not touched. Done writes what CLOSE THE DAY writes ([ADR 0016](0016-marking-tasks-done.md)), with the day he says he finished it, and only when he says so.
+- **Several tasks may be put under a goal with one card.** Each task note gets the project of the goal, beside those it has; a goal without one gets a project with its own name. All of them or none, and one UNDO. Before this the conversation could only say in words what belongs together, and nothing came of it.
+- **What the model says could be different, it puts on a card in the same answer,** instead of asking whether it should. The card is the question.
 - **Renaming a task renames its file** where TaskNotes keeps titles in file names. It is refused when another note links to it, because only Obsidian changes the links along.
 - **Every accepted change has its own UNDO** while the conversation lasts.
 - **ChatGPT answers, or Claude,** through his own subscription to each. He turns a switch in the conversation; it stays as he left it and nothing else turns it, also not a usage limit. It counts for this conversation only: planning, thoughts, "I'm stuck" and speaking stay with ChatGPT.

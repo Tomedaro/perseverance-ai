@@ -32,7 +32,7 @@ The current job is temporary.
 
 def change(kind, **more):
     return {"kind": kind, "goal": "", "line": "", "text": "", "task": "", "project": "", "day": "", "time": "",
-            "there_when": "", "step": "", "points": [], "milestones": [], "minutes": 0, "why": "They said so.", **more}
+            "there_when": "", "step": "", "points": [], "milestones": [], "tasks": [], "minutes": 0, "why": "They said so.", **more}
 
 
 def evening_done(test) -> list[str]:
@@ -74,7 +74,7 @@ class Talk(Scratch):
         found = self.answer(waiting=[{"id": "x", "kind": "milestone", "head": "French", "new": "+ Call"}], refused=[{"kind": "whole goal", "head": "Chess", "parts": [{"name": "WHY", "lines": ["Fun."]}]}], drop=["P1", "P9"])
         self.assertEqual((found["say"], found["drop"], digest(self.vault)), ("Twice, then.", ["x"], before))
         for needed in ("Wake up at 7:30.", "| letter | no day | project: French | 30 min", "| speak | 2026-11-30 19:30 |", "repeats", "P1 | milestone",
-                       "do not propose it again\n- P1 | whole goal | Chess | why: Fun.", "THEY: French only twice a week", "- French | nothing finished yet"):
+                       "do not propose it again\n- P1 | whole goal | Chess | why: Fun.", "THEY: French only twice a week", "- French | tasks under it: T3, T4 | nothing finished yet", "- Choose a field | tasks under it: none |"):
             self.assertIn(needed, self.prompt)
         t(self.vault, "letter", extra="tags: [task, archived]\n")
         self.answer()
@@ -306,6 +306,49 @@ class Talk(Scratch):
         line = self.answer(change("add to goal", goal="French", text="Twice."))["changes"][0]
         self.assertEqual(self.answer(change("add to goal", goal="French", text="Twice."), waiting=[line])["changes"], [])
         self.assertEqual(self.answer(change("add to goal", goal="French", text="Once."), waiting=[line], drop=["P1"])["changes"][0]["instead"], line["id"])
+
+    # Tasks under a goal
+
+    def under(self, goal):
+        view = home.read_home(self.vault, self.now, kit_dir=self.tmp, state_dir=self.home).view
+        return next((g["open"], [(x["title"], x["when"]) for x in g["tasks"]], g["projects"]) for g in view["goals"]["rows"] if g["name"] == goal)
+
+    def test_tasks_are_put_under_a_goal_with_one_card(self):
+        t(self.vault, "odd", extra="projects: French # mine\n")
+        self.answer()
+        at, before = self.label, digest(self.vault)
+        every = [at[name] for name in ("photos", "letter", "drill", "odd")]
+        one = self.answer(change("tasks of goal", goal="Choose a field", tasks=[*every, "T99", every[0]]))["changes"][0]
+        self.assertEqual((one["head"], one["parts"][0]["lines"], digest(self.vault)), ("Choose a field · its tasks", ["photos", "letter"], before))
+        self.assertTrue(one["more"].endswith("drill, odd."), one["more"])
+        self.assertEqual(self.accept(one)["failed"], [])
+        self.assertEqual(self.under("Choose a field"), (2, [("photos", "THU 26 NOV"), ("letter", "")], ["Choose a field"]))
+        self.assertIn("letter", dict(self.under("French")[1]))  # it stays there as well
+        self.answer(change("tasks of goal", goal="Choose a field", tasks=every[:2]))
+        self.assertIn("- Choose a field | tasks under it: ", self.prompt)
+        self.assertNotIn("Choose a field | tasks under it: none", self.prompt)
+        self.assertEqual(self.answer(change("tasks of goal", goal="Choose a field", tasks=every[:2]))["changes"], [])
+        self.back(one)
+        self.assertEqual(digest(self.vault), before)
+        (self.vault / "Tasks/letter.md").write_text((self.vault / "Tasks/letter.md").read_text() + "Mine.\n")
+        changed = digest(self.vault)
+        self.assertEqual((self.accept(one)["done"], digest(self.vault)), ([], changed))  # all or nothing
+
+    def test_a_goal_without_a_project_gets_one_and_keeps_its_own(self):
+        goals.save_link(self.home, "Choose a field", [])  # NO PROJECT YET
+        goals.save_link(self.home, "French", ["Anki Recovery", "French"])
+        self.answer()
+        found = self.answer(change("tasks of goal", goal="Choose a field", tasks=[self.label["photos"]]), change("tasks of goal", goal="French", tasks=[self.label["photos"]]),
+                            change("new task", text="Ask Marie", project="Choose a field"))["changes"]
+        self.assertEqual([c.get("project") or c["each"][0]["project"] for c in found], ["Choose a field", "French", "Choose a field"])
+        self.assertEqual(self.accept(*found[::2])["failed"], [])
+        self.assertEqual((goals.load_links(self.home)["Choose a field"], self.under("Choose a field")[0]), (["Choose a field"], 2))
+
+    def test_the_card_of_a_goal_is_replaced_in_place(self):
+        self.answer()
+        one = self.answer(change("tasks of goal", goal="Choose a field", tasks=[self.label["photos"]]))["changes"][0]
+        more = self.answer(change("tasks of goal", goal="Choose a field", tasks=[self.label["photos"], self.label["letter"]]), waiting=[one])["changes"][0]
+        self.assertEqual((more["instead"], len(more["each"])), (one["id"], 2))
 
     # The line on home
 

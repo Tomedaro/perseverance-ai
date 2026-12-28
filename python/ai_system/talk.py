@@ -8,6 +8,7 @@ itself is not stored.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import secrets
 from datetime import date, datetime, timedelta
@@ -41,6 +42,9 @@ Go exactly as deep as what they say.
 
 When they want something small and clear, propose it at once and say so in one or two sentences.
 
+A card is a question, and they can refuse it. So when you say in words what could be different, such as which tasks \
+belong to a goal, put it on a card in the same answer. Do not ask first whether you should propose it.
+
 When it is about direction (they do not know what they want, want to change their life or work, have a new or vague \
 aspiration, or ask for help with goals and plans), understand them before you propose anything:
 1. Ask one question at a time, and let each grow out of their last answer. Use what the note already says instead of \
@@ -64,7 +68,7 @@ for later ones would be guesses.
 Give three fields:
 - say: your answer. One to three short sentences; up to five when you say something back or explain a choice. At most one \
 question. Plain words, concrete, no list, no summary of the cards. It is legitimate to do less, to wait or to stop.
-- changes: what should be different because of what they said. Often none. Nothing they did not ask for or agree to.
+- changes: what should be different because of what they said. Often none. Only what their words lead to, nothing out of the blue.
 - drop: labels of waiting changes, like "P1", that no longer fit. To alter a waiting change, drop it and propose it anew, \
 complete.
 
@@ -85,7 +89,13 @@ that is in the note, leave out what the note says already.
 - "put goal aside": goal. It moves to the background part of the note and is no longer suggested.
 - "remember": text. Something about their life that will matter later, such as days that are impossible. Only when they \
 said it, and it is in neither the note nor "understood".
-- "new task": text (a concrete action in at most eight words), project (one of the listed, or empty), day, time, minutes.
+- "tasks of goal": goal (the exact name), tasks (the labels of all tasks that belong under it, like ["T2", "T5"]). It puts \
+them under the goal, so that finishing one counts for it and its next step is one of them. One card for each goal. Use it \
+when they sort their tasks, agree that some belong to a goal, or ask which ones do; also when they want to see the tasks \
+of a goal that has none yet, though some would fit. Leave out those that are under it already \
+and those that do not serve it; a task may stay without a goal.
+- "new task": text (a concrete action in at most eight words), project (the name of the goal it serves, one of the \
+listed projects, or empty), day, time, minutes.
 - "move task": task (its label, like "T2"), day, time, minutes. An empty day takes it off its day.
 - "rename task": task, text.
 - "task done": task, day (the day they finished it, or empty for today). Whenever they say that a task is done, also in \
@@ -103,10 +113,10 @@ Tasks that repeat cannot be changed here; say so if they ask. Do not invent appo
 days, no slogans. Answer in the language they write in; keep the note in its own language. Plain text only. Do not use tools.
 """
 KINDS = ("understood", "whole goal", "add to goal", "milestone", "milestone reached", "change line", "rename goal", "put goal aside",
-         "remember", "new task", "move task", "rename task", "task done", "let go task")
+         "remember", "tasks of goal", "new task", "move task", "rename task", "task done", "let go task")
 _TEXT = {"type": "string"}
 _CHANGE = {"kind": {"type": "string", "enum": list(KINDS)}, **{name: _TEXT for name in ("goal", "line", "text", "there_when", "step", "task", "project", "day", "time")},
-           **{name: {"type": "array", "items": _TEXT} for name in ("points", "milestones")}, "minutes": {"type": "integer"}, "why": _TEXT}
+           **{name: {"type": "array", "items": _TEXT} for name in ("points", "milestones", "tasks")}, "minutes": {"type": "integer"}, "why": _TEXT}
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["say", "changes", "drop"], "properties": {
     "say": _TEXT, "drop": {"type": "array", "items": _TEXT}, "changes": {"type": "array", "items": {
         "type": "object", "additionalProperties": False, "required": list(_CHANGE), "properties": _CHANGE}}}}
@@ -150,9 +160,13 @@ def gather(vault: Path, now: datetime, home_dir: Path) -> dict[str, Any]:
 
 def build_prompt(asked: Mapping[str, Any], known: Mapping[str, Any], now: datetime) -> str:
     lines = [f"Now: {now:%A %Y-%m-%d %H:%M}.", "", "## Their goals note", (known["note"] or "(none yet)").strip(),
-             "", "## Goals and last finished task"]
-    lines += [f"- {name} | " + ("nothing finished yet" if days is None else "today" if days == 0 else f"{days} days ago")
-              for name, days in known["finished"].items()] or ["(none)"]
+             "", "## Goals, the tasks under each, and when the last one was finished"]
+    for name, days in known["finished"].items():
+        wanted = goals.goal_projects(name, known["links"])
+        under = [f"T{n}" for n, t in enumerate(known["tasks"], 1) if wanted & {p.casefold() for p in t["projects"]}]
+        lines.append(f"- {name} | tasks under it: {', '.join(under) or 'none'} | "
+                     + ("nothing finished yet" if days is None else "today" if days == 0 else f"{days} days ago"))
+    lines += [] if known["finished"] else ["(none)"]
     lines += ["", "## Projects", ", ".join(known["projects"]) or "(none)", "", "## Open tasks"]
     lines += [f"- T{n} | {t['title']} | {(t['scheduled'] or 'no day').replace('T', ' ')} | project: {', '.join(t['projects']) or '-'} | "
               f"{t['dur'] or 'unknown'} min" + (f" | due {t['due']}" if t["due"] else "") + (" | repeats" if t["fixed"] else "")
@@ -402,6 +416,8 @@ def _apply(where: str, text: str | None, change: Mapping[str, Any], names: Mappi
     if kind == "let go task":
         return where, tasks.archive(text, names, change["tag"], change["stamp"])
     fields: dict[str, str | None] = {names["dateModified"]: f'"{change["stamp"]}"'}
+    if kind == "add project":
+        return where, tasks.edit_note(tasks.add_to_list(text, names["projects"], json.dumps(change["project"], ensure_ascii=False)), fields)
     if kind == "rename task":
         if tasks.has(text, names["title"]):
             fields[names["title"]] = f'"{change["title"]}"'
@@ -443,12 +459,12 @@ def _shown(raw: Mapping[str, Any], known: Mapping[str, Any], now: datetime, vaul
     minutes = raw.get("minutes") if isinstance(raw.get("minutes"), int) else 0
     if kind == "new task":
         title, scheduled = tasks.clean_title(raw.get("text")), _scheduled(raw, now)
-        project = raw.get("project") if raw.get("project") in known["projects"] else None
+        project, link = _project(raw.get("project"), known)
         if not title or title.casefold() in known["titles"] or not (minutes == 0 or 5 <= minutes <= 480):
             raise ValueError("no new task")
         more = [_day_and_time(scheduled) or "no day", f"{minutes} min" if minutes else "", project or ""]
         return {**change, "head": "New task", "new": f"+ {title}", "more": " · ".join(filter(None, more)),
-                "title": title, "scheduled": scheduled, "minutes": minutes, "project": project}
+                "title": title, "scheduled": scheduled, "minutes": minutes, "project": project, "link": link}
     if kind in ("move task", "rename task", "task done", "let go task"):
         label = re.fullmatch(r"T(\d+)", raw.get("task") or "")
         task = known["tasks"][int(label[1]) - 1] if label and 0 < int(label[1]) <= len(known["tasks"]) else None
@@ -477,6 +493,8 @@ def _shown(raw: Mapping[str, Any], known: Mapping[str, Any], now: datetime, vaul
         if tasks.title_in_file_name(vault) and _linked(vault, vault / task["id"].partition(":")[2]):
             raise ValueError("other notes link to it")
         return {**change, "old": task["title"], "new": title, "title": title}
+    if kind == "tasks of goal":
+        return _tasks_of_goal(raw, known, vault, change)
     if kind == "whole goal":
         return _whole_goal(raw, known, now, change)
     if kind == "understood":
@@ -502,6 +520,39 @@ def _shown(raw: Mapping[str, Any], known: Mapping[str, Any], now: datetime, vaul
     return {**change, "new": f"+ {text}"}
 
 
+def _project(name: Any, known: Mapping[str, Any]) -> tuple[str | None, str]:
+    """The project of a task, from a goal or a project; and the goal, when its project has to be remembered first."""
+    if name in known["finished"]:
+        return goals.own_project(name, known["links"], known["projects"]), name if known["links"].get(name) == [] else ""
+    return (name if name in known["projects"] else None), ""
+
+
+def _tasks_of_goal(raw: Mapping[str, Any], known: Mapping[str, Any], vault: Path, change: dict[str, Any]) -> dict[str, Any]:
+    """Several tasks put under one goal: one card, one change in each task note."""
+    goal, names = _name(raw.get("goal")), tasks.field_names(vault)
+    if goal not in known["finished"]:
+        raise ValueError("no such goal")
+    (project, link), wanted, each, left = _project(goal, known), goals.goal_projects(goal, known["links"]), [], []
+    for label in dict.fromkeys(raw.get("tasks") or []):
+        place = re.fullmatch(r"T(\d+)", label)
+        task = known["tasks"][int(place[1]) - 1] if place and 0 < int(place[1]) <= len(known["tasks"]) else None
+        if task is None or wanted & {p.casefold() for p in task["projects"]}:
+            continue
+        one = {"id": change["id"], "kind": "add project", "head": task["title"], "task": task["id"], "rev": task["rev"], "project": project, "link": link}
+        try:
+            if task["fixed"]:
+                raise ValueError("it repeats")
+            _apply(task["id"], tasks.read_note(vault / task["id"].partition(":")[2]), {**one, "stamp": ""}, names)
+        except ValueError:
+            left.append(task["title"])
+        else:
+            each.append(one)
+    if not each:
+        raise ValueError("no tasks")
+    return {**change, "head": f"{goal} · its tasks", "new": "", "goal": goal, "each": each, "parts": [{"name": "GO UNDER THIS GOAL", "lines": [one["head"] for one in each]}],
+            "more": f"I can’t change these, so they stay as they are: {', '.join(left)}." if left else ""}
+
+
 def _whole_goal(raw: Mapping[str, Any], known: Mapping[str, Any], now: datetime, change: dict[str, Any]) -> dict[str, Any]:
     """A goal with all it needs on one card: why, how he would know, milestones, and the first task."""
     goal, why, there = _name(raw.get("goal")), _line(raw.get("text")), _line(raw.get("there_when"))
@@ -520,9 +571,8 @@ def _whole_goal(raw: Mapping[str, Any], known: Mapping[str, Any], now: datetime,
     apply_to_note(known["note"], change)
     parts = [("WHY", [why]), ("THERE WHEN", [there]), ("MILESTONES", steps)]
     if raw.get("step"):  # a step that does not fit does not cost him the goal
-        project = next((p for p in known["projects"] if p.casefold() in goals.goal_projects(goal, known["links"])), goal)
         try:
-            step = _shown({**raw, "kind": "new task", "text": raw["step"], "project": project, "why": ""}, {**known, "projects": [*known["projects"], goal]}, now, Path())
+            step = _shown({**raw, "kind": "new task", "text": raw["step"], "project": goal, "why": ""}, {**known, "finished": {**known["finished"], goal: None}}, now, Path())
         except ValueError:
             pass
         else:
@@ -553,9 +603,10 @@ def check(raw: Any, asked: Mapping[str, Any], known: Mapping[str, Any], now: dat
         change["why"] = _without_labels(change["why"], called)
         if any(_same(change, other) for other in changes):
             continue
-        # A card that is worked on stays where it is. Of what he understood, and of each whole goal, there is only one.
-        old = next((c for c in waiting if c["kind"] == change["kind"] and (c["id"] in drop or change["kind"] in ("understood", "whole goal"))
-                    and (change["kind"] != "whole goal" or c["head"].casefold() == change["head"].casefold())), None)
+        # A card that is worked on stays where it is. There is only one for what he understood, and for each whole goal
+        # and the tasks of each goal.
+        old = next((c for c in waiting if c["kind"] == change["kind"] and (c["id"] in drop or change["kind"] in ("understood", "whole goal", "tasks of goal"))
+                    and (change["kind"] not in ("whole goal", "tasks of goal") or c["head"].casefold() == change["head"].casefold())), None)
         if old is None and any(_same(change, c) for c in waiting):
             continue
         changes.append({**change, "instead": old["id"] if old else ""})
@@ -651,8 +702,8 @@ def accept(vault: Path, asked: dict[str, Any], state: State, *, now: datetime, h
     journal = read_json(state.folder / "talk.json", 64 * 1024 * 1024)
     notes = journal["notes"] if journal.get("talk") == asked["talk"] else []  # what an older conversation did stays done
     for change in asked["changes"]:
-        try:  # a whole goal can bring its first task: both or neither
-            planned = [_planned(vault, part, notes, names, now) for part in (change, change.get("step")) if part]
+        try:  # a whole goal can bring its first task, and a goal gets several tasks at once: all or nothing
+            planned = [_planned(vault, part, notes, names, now) for part in change.get("each") or (change, change.get("step")) if part]
             notes = [n for n in notes if n["path"] not in {where for _, where, _ in planned}] + [entry for entry, _, _ in planned]
             state.write("talk.json", {"talk": asked["talk"], "notes": notes})  # the way back comes first
             for entry, where, op in planned:
@@ -668,9 +719,11 @@ def accept(vault: Path, asked: dict[str, Any], state: State, *, now: datetime, h
 
 
 def _local(home_dir: Path, op: Mapping[str, Any], on: bool) -> None:
-    """What the panel remembers beside the notes: the projects of a renamed goal."""
+    """What the panel remembers beside the notes: the projects of a renamed goal, and the first one of a goal that had none."""
     if op["kind"] == "rename goal":
         goals.rename_links(home_dir, op["goal"], op["text"], on)
+    if on and op.get("link"):  # after UNDO it may stay: another accepted task can need it
+        goals.save_link(home_dir, op["link"], [op["project"]])
 
 
 def take_back(vault: Path, asked: dict[str, Any], state: State, *, home_dir: Path) -> dict[str, Any]:

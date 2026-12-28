@@ -11,6 +11,7 @@ ColumnLayout {
     function toggleProject(goal, project) {
         panel.linkGoal(goal.name, goal.projects.includes(project) ? goal.projects.filter(p => p !== project) : goal.projects.concat([project]));
     }
+    property string listed: ""      // the goal whose open tasks are shown
     property var undo: null         // the milestone marked last, while that can be taken back
     property string reaching: ""    // the goal whose next milestone was pressed
     signal talk(string goal)  // about this goal, or "" for all
@@ -38,6 +39,11 @@ ColumnLayout {
                 Column { id: nameColumn; width: 175; anchors.verticalCenter: parent.verticalCenter
                     Glow { width: parent.width; elide: Text.ElideRight; text: goal.modelData.name; size: 28; color: ["lit","warm"].includes(goal.modelData.recency) ? Theme.p.hi : goal.modelData.recency === "cooling" ? Theme.p.text : goal.modelData.recency === "dim" ? Theme.p.muted : Theme.p.faint; glow: goal.modelData.recency === "lit" ? 1 : goal.modelData.recency === "warm" ? 0.7 : goal.modelData.recency === "cooling" ? 0.3 : 0.1; glowing: !["cold","none"].includes(goal.modelData.recency) }
                     Small { text: goal.modelData.label; color: Theme.p.muted }
+                    Small {
+                        visible: goal.modelData.open > 0; text: (view.listed === goal.modelData.name ? "▾ " : "▸ ") + goal.modelData.open + (goal.modelData.open === 1 ? " open task" : " open tasks")
+                        color: tasksMouse.containsMouse || view.listed === goal.modelData.name ? Theme.p.hi : Theme.p.muted
+                        MouseArea { id: tasksMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { panel.focusKeys(); view.listed = view.listed === goal.modelData.name ? "" : goal.modelData.name } }
+                    }
                     Small {
                         width: parent.width; elide: Text.ElideRight
                         text: (view.opened === goal.modelData.name ? "▾ " : "▸ ") + (goal.modelData.projects.join(", ") || "choose a project")
@@ -86,6 +92,25 @@ ColumnLayout {
                 Key { label: question.ask && question.ask.why === "reached" ? "LATER" : "YES"; onPressed: panel.goalAnswered(goalRow.modelData.name) }
                 Key { visible: question.canUndo; label: "UNDO"; onPressed: view.takenBack() }
                 Item { Layout.fillWidth: true }
+            }
+            ColumnLayout {
+                visible: view.listed === goalRow.modelData.name && goalRow.modelData.open > 0; Layout.fillWidth: true; Layout.bottomMargin: 12; spacing: 0
+                Repeater {
+                    model: goalRow.modelData.tasks
+                    Rectangle {
+                        id: task; required property var modelData
+                        Layout.fillWidth: true; implicitHeight: 32; color: taskHover.hovered ? Theme.p.selected : "transparent"
+                        HoverHandler { id: taskHover }
+                        Glow { anchors { left: parent.left; right: taskKeys.left; leftMargin: 10; rightMargin: 10; verticalCenter: parent.verticalCenter } elide: Text.ElideRight; text: task.modelData.title; size: 20 }
+                        Row {
+                            id: taskKeys; anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter } spacing: 5
+                            Small { visible: !taskHover.hovered; text: task.modelData.when || "no day" }
+                            Key { visible: taskHover.hovered; label: "START"; onPressed: panel.action("start", task.modelData) }
+                            Key { visible: taskHover.hovered; label: "NOTE"; onPressed: panel.action("open", task.modelData) }
+                        }
+                    }
+                }
+                Small { visible: goalRow.modelData.open > goalRow.modelData.tasks.length; Layout.leftMargin: 10; text: (goalRow.modelData.open - goalRow.modelData.tasks.length) + " more" }
             }
             Flow {
                 visible: view.opened === goalRow.modelData.name; Layout.fillWidth: true; Layout.bottomMargin: 12; spacing: 6

@@ -25,6 +25,7 @@ from .tasknotes_reader import MAX_TASKS, read_snapshot
 
 MAX_TODAY_ROWS = 8
 MAX_LOOSE_ROWS = 8
+MAX_GOAL_TASKS = 20
 SETTLE_PASSES = 12  # one per second after Start; see start.Session.settle
 START_GUARD_SECONDS = 10  # a second press on START within these does nothing
 INCOMPLETE_MESSAGE = "Couldn't read the full plan."
@@ -137,10 +138,14 @@ def _goal_rows(text: str, links: Mapping[str, list[str] | None], snapshot: Mappi
                next_step: Callable[[set[str]], dict[str, Any] | None]) -> list[dict[str, Any]]:
     in_use, everywhere = tasks.projects_in_use(snapshot["tasks"]), {p for t in snapshot["tasks"] for p in tasks.names_of(t)}
     rows = []
+    open_tasks = [(tasks.local_time(t.get("scheduled"), now.tzinfo), t) for t in snapshot["tasks"] if tasks.is_open(t)]
+    open_tasks.sort(key=lambda pair: (pair[0] is None, pair[0] or (), pair[1]["title"].casefold()))
     for goal in goals.own_goals(text, links):
         wanted = goals.goal_projects(goal.name, links)
         level, days, label = recency(tasks.last_completion(snapshot["tasks"], wanted, now.date()), now.date())
-        rows.append({"name": goal.name, "recency": level, "days": days, "label": label,
+        under = [{"id": tasks.row_id(t), "title": t["title"], "when": " ".join(filter(None, (tasks.short_day(when[0]), when[1]))) if when else ""}
+                 for when, t in open_tasks if wanted & tasks.names_of(t)]
+        rows.append({"name": goal.name, "tasks": under[:MAX_GOAL_TASKS], "open": len(under), "recency": level, "days": days, "label": label,
                      "projects": goals.shown_projects(goal.name, links, in_use), "matched": bool(wanted & everywhere),
                      "milestones": [{"text": words, "done": done} for words, done in goal.milestones], "next": next_step(wanted)})
     return rows
@@ -182,6 +187,7 @@ def build_home(vault: Path, snapshot: Mapping[str, Any], now: datetime, local: L
     if found.state == "incomplete":
         view["message"] = why_incomplete(snapshot)
     shown = [row["id"] for row in now_rows + today_rows + loose_rows] + [g["next"]["id"] for g in goal_rows if g["next"]] + \
+        [t["id"] for g in goal_rows for t in g["tasks"]] + \
         [card["id"] for card in view["resume"].values() if card]
     return Home(vault, view, {id: id.partition(":")[2] for id in shown}, {row["id"] for row in loose},
                 open_tasks, local.kits)

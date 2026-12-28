@@ -236,7 +236,7 @@ def _change(vault: Path, item: dict[str, Any], names: dict[str, str], fields: An
         wanted = fields(before)
         if not wanted and not tag:
             return None
-        after = edit_note(tasks.add_tag(before, tag) if tag else before, {**wanted, names["dateModified"]: f'"{now.isoformat(timespec="milliseconds")}"'})
+        after = edit_note(tasks.add_to_list(before, "tags", tag) if tag else before, {**wanted, names["dateModified"]: f'"{now.isoformat(timespec="milliseconds")}"'})
     except ValueError:  # also text that is not UTF-8
         failed.append(f"“{item['title']}” is written in a way I can’t change safely. Change it in Obsidian.")
         return None

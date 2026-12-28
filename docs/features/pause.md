@@ -25,4 +25,4 @@ It has failed if he says it did not help, or if it nearly always runs out unansw
 
 On his Hyprland the sunset came up over Zen as the planned time began, and its first button started the task (2026-12-28). The panel check uses a stand-in window with a browser's class and title.
 
-On his phone **PAI Pause Try** was seen to work (2026-12-28). Not seen yet: Tasker noticing PipePipe while something is planned, and counts coming back.
+On his phone the sunset came up over PipePipe, its first button was pressed, and the count reached the laptop (2026-12-28).

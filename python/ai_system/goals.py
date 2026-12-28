@@ -130,6 +130,14 @@ def goal_projects(name: str, links: Mapping[str, list[str] | None]) -> set[str]:
     return {p.casefold() for p in links.get(name, [name]) or ()}
 
 
+def own_project(name: str, links: Mapping[str, list[str] | None], in_use: Sequence[str]) -> str:
+    """The project that puts a task under this goal: of its projects the one with its name, else the first; without any,
+    its name."""
+    chosen = links.get(name) or [name]
+    project = next((p for p in chosen if p.casefold() == name.casefold()), chosen[0])
+    return next((p for p in in_use if p.casefold() == project.casefold()), project)
+
+
 def rename_links(state_dir: Path, old: str, new: str, on: bool) -> None:
     """A renamed goal keeps its projects. `on` false: the name went back, and the old entry was never taken away."""
     links = load_links(state_dir)

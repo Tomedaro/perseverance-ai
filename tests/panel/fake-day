@@ -36,6 +36,8 @@ class Model:
             def change(kind, **more):
                 return {"kind": kind, **dict.fromkeys(("goal", "line", "text", "task", "project", "day", "time"), ""), "minutes": 0, **more}
             last = prompt.rpartition("THEY: ")[2]
+            if last.startswith("What belongs"):
+                return {"say": "The photos and the church, I would say.", "drop": [], "changes": [change("tasks of goal", goal="Clean up", tasks=["T1", "T2", "T3"], why="You asked what belongs to it.")]}
             if last.startswith("Help me see"):
                 return {"say": "Then let's begin with a day. When did you last forget the time, and what were you doing?", "drop": [], "changes": []}
             if last.startswith("Fixing"):

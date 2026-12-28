@@ -234,37 +234,37 @@ def archive_tag(vault: Path) -> str:
     return tag
 
 
-def add_tag(text: str, tag: str) -> str:
-    """One more tag in the frontmatter, and nothing else. Raises ValueError when that is not certain."""
+def add_to_list(text: str, key: str, item: str) -> str:
+    """One more entry in a list of the frontmatter, and nothing else. Raises ValueError when that is not certain."""
     lines = text.splitlines(keepends=True)
     end = next((n for n, line in enumerate(lines[1:], 1) if line.rstrip() == "---"), 0)
-    found = [n for n in range(1, end) if re.match(r"['\"]?tags['\"]?\s*:", lines[n])]
+    found = [n for n in range(1, end) if re.match(rf"['\"]?{re.escape(key)}['\"]?\s*:", lines[n])]
     if not end or len(found) > 1:
-        raise ValueError("no frontmatter, or tags twice")
+        raise ValueError("no frontmatter, or the list twice")
     newline = "\r\n" if lines[0].endswith("\r\n") else "\n"
     if not found:
-        lines.insert(end, f"tags:{newline}  - {tag}{newline}")
+        lines.insert(end, f"{key}:{newline}  - {item}{newline}")
         return "".join(lines)
     at, value = found[0], lines[found[0]].partition(":")[2].strip()
     if value:
         inline = re.fullmatch(r"\[([^\[\]#]*)\]|([\w/-]+)", value)
         if not inline or re.match(r"[ \t]+\S|-(\s|$)", lines[at + 1]):
-            raise ValueError("unusual tags")
+            raise ValueError("unusual list")
         present = (inline[1] if inline[2] is None else inline[2]).strip()
-        lines[at] = f"tags: [{f'{present}, ' if present else ''}{tag}]{newline}"
+        lines[at] = f"{key}: [{f'{present}, ' if present else ''}{item}]{newline}"
         return "".join(lines)
     last, indent = at, "  "
-    while item := re.match(r"([ \t]*)- \S", lines[last + 1]):
-        last, indent = last + 1, item[1]
+    while entry := re.match(r"([ \t]*)- \S", lines[last + 1]):
+        last, indent = last + 1, entry[1]
     if re.match(r"[ \t]+\S|-(\s|$)", lines[last + 1]):
-        raise ValueError("unusual tags")
-    lines.insert(last + 1, f"{indent}- {tag}{newline}")
+        raise ValueError("unusual list")
+    lines.insert(last + 1, f"{indent}- {item}{newline}")
     return "".join(lines)
 
 
 def archive(text: str, names: Mapping[str, str], tag: str, stamp: str) -> str:
     """What LET GO does to a task: the same as TaskNotes' own Archive, so that it leaves the lists there too."""
-    return edit_note(add_tag(text, tag), {names["dateModified"]: f'"{stamp}"'})
+    return edit_note(add_to_list(text, "tags", tag), {names["dateModified"]: f'"{stamp}"'})
 
 
 def same_time(text: str, key: str, scheduled: str | None, zone: ZoneInfo) -> bool:
