@@ -127,11 +127,14 @@ def loose_rows(snapshot: Mapping[str, Any], zone: ZoneInfo, day: date) -> list[d
             for _, row in sorted(part, key=lambda item: item[0], reverse=True)]
 
 
+def completion_days(task: Mapping[str, Any]) -> set[date]:
+    """The days it was finished on: one, or for a repeating task any number."""
+    return {day for value in (task.get("completedDate"), *(task.get("complete_instances") or [])) if (day := parse_day(value))}
+
+
 def last_completion(everything: Sequence[Mapping[str, Any]], wanted: set[str], until: date) -> date | None:
     """When a task of these projects was last finished, repeating ones included."""
-    days = (parse_day(value) for task in everything if wanted & names_of(task)
-            for value in (task.get("completedDate"), *(task.get("complete_instances") or [])))
-    return max((day for day in days if day and day <= until), default=None)
+    return max((day for task in everything if wanted & names_of(task) for day in completion_days(task) if day <= until), default=None)
 
 
 # --- Task notes ----------------------------------------------------------------------

@@ -11,12 +11,12 @@ import os
 import sys
 import time
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Collection, Mapping
 from zoneinfo import ZoneInfo
 
-from . import goals, kits, model, pause, prepare, resume, settings, tasks, today
+from . import catch, goals, kits, model, past, pause, prepare, resume, settings, tasks, today
 from .files import Told, read_json, replace_file, write_state
 from .notes import Target, note_headings, resolve_note, target_uri
 from .reminders import marked_days
@@ -51,16 +51,6 @@ def why_incomplete(snapshot: Mapping[str, Any]) -> str:
     if "task_limit" in snapshot["warnings"]:
         return TOO_MANY_MESSAGE
     return INCOMPLETE_MESSAGE + (f" Look at {named(snapshot['odd'])} in Obsidian." if snapshot.get("odd") else "")
-
-
-def recency(last: date | None, day: date) -> tuple[str, int | None, str]:
-    if last is None:
-        return "none", None, "no completions yet"
-    days = (day - last).days
-    if days <= 1:
-        return ("warm", 1, "warm · yesterday") if days else ("lit", 0, "lit · today")
-    level = "cooling" if days <= 4 else "dim" if days <= 8 else "cold"
-    return level, days, f"{level} · {days} days"
 
 
 # --- The view --------------------------------------------------------------------
@@ -142,7 +132,7 @@ def _goal_rows(text: str, links: Mapping[str, list[str] | None], snapshot: Mappi
     open_tasks.sort(key=lambda pair: (pair[0] is None, pair[0] or (), pair[1]["title"].casefold()))
     for goal in goals.own_goals(text, links):
         wanted = goals.goal_projects(goal.name, links)
-        level, days, label = recency(tasks.last_completion(snapshot["tasks"], wanted, now.date()), now.date())
+        level, days, label = goals.recency(tasks.last_completion(snapshot["tasks"], wanted, now.date()), now.date())
         under = [{"id": tasks.row_id(t), "title": t["title"], "when": " ".join(filter(None, (tasks.short_day(when[0]), when[1]))) if when else ""}
                  for when, t in open_tasks if wanted & tasks.names_of(t)]
         rows.append({"name": goal.name, "tasks": under[:MAX_GOAL_TASKS], "open": len(under), "recency": level, "days": days, "label": label,
@@ -375,7 +365,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--timezone", default=settings.local_zone_name(), help="IANA zone (default: system)")
     sub = parser.add_subparsers(dest="command", required=True)
     # On standard input: `stop` and `line` read {"line": …}, `remember` {"keep": […], "all": …}, `said` {"missing": …}.
-    for name in ("view", "back", "stop", "finish", "undo-place", "apps", "tell-phone"):
+    for name in ("view", "back", "stop", "finish", "undo-place", "apps", "tell-phone", "look-back"):
         sub.add_parser(name)
     for name in ("start", "retry", "open", "let-go", "undo-let-go", "line", "forget", "remember", "said", "put-away"):
         sub.add_parser(name).add_argument("row_id")
@@ -439,6 +429,14 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
         return {"ok": True, "times": times}
     if command == "pause":
         return {"ok": True, **pause.planned(read_snapshot(vault, now), now, kits.load_kits(kit_dir), state_dir, args.site, _session())}
+    if command == "look-back":
+        snapshot = read_snapshot(vault, now)
+        if not snapshot["complete"]:
+            raise Told(why_incomplete(snapshot))
+        return {"ok": True, **past.look_back(
+            snapshot, goals.read_goals_note(vault)[0] or "", goals.load_links(state_dir),
+            {what: marked_days(state_dir.parent, what) for what in ("kept", "closed")},
+            ((thought.at.astimezone(now.tzinfo).date(), thought.text) for thought in catch.Store(vault).thoughts()), now.date(), goals.DIRECTION)}
     if command == "tell-phone":
         return {"ok": True, "written": pause.tell_phone(vault, read_snapshot(vault, now), now, kits.load_kits(kit_dir), state_dir)}
     if command == "talk-with":

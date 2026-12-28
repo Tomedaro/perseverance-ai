@@ -25,6 +25,7 @@ MAX_MILESTONE_TEXT = 120
 _MILESTONE = re.compile(r" {0,3}[-*+][ \t]+\[([ xX])\][ \t]+(.+?)[ \t]*\Z")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 MAX_GOAL = 1500
+DIRECTION = "Where I am going"  # below the goals: what he accepted as understood in the conversation
 QUIET_DAYS = 21  # without a finished task, before home asks once whether the goal is still right
 
 
@@ -143,6 +144,16 @@ def rename_links(state_dir: Path, old: str, new: str, on: bool) -> None:
     links = load_links(state_dir)
     links.pop(new, None)
     write_state(state_dir / "goal-links.json", {**links, new: links.get(old, [old])} if on else links)
+
+
+def recency(last: date | None, day: date) -> tuple[str, int | None, str]:
+    if last is None:
+        return "none", None, "no completions yet"
+    days = (day - last).days
+    if days <= 1:
+        return ("warm", 1, "warm · yesterday") if days else ("lit", 0, "lit · today")
+    level = "cooling" if days <= 4 else "dim" if days <= 8 else "cold"
+    return level, days, f"{level} · {days} days"
 
 
 # --- One line on home ----------------------------------------------------------------

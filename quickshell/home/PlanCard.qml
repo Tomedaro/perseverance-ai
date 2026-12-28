@@ -42,7 +42,7 @@ Column {
                 color: Theme.p.hi; font.family: Theme.mono; font.pixelSize: 11; maximumLength: 5; selectByMouse: true
                 Component.onCompleted: follow()
                 onTextEdited: if (typed() !== "") section.planTime = typed()
-                Connections { target: root; function onPlanTimeChanged() { timeField.follow() } }
+                Connections { target: card.section; function onPlanTimeChanged() { timeField.follow() } }
                 Keys.onPressed: event => { if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape].includes(event.key)) { section.panel.focusKeys(); event.accepted = true } }
                 Small { visible: timeField.text === ""; anchors.centerIn: parent; text: "10:30…" }
             }

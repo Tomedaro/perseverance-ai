@@ -265,8 +265,8 @@ def test_recency_labels_at_their_boundaries():
              4: ("cooling", "cooling · 4 days"), 5: ("dim", "dim · 5 days"), 8: ("dim", "dim · 8 days"),
              9: ("cold", "cold · 9 days"), 40: ("cold", "cold · 40 days")}
     for days, (level, label) in cases.items():
-        assert home.recency(day - timedelta(days=days), day) == (level, days, label), days
-    assert home.recency(None, day) == ("none", None, "no completions yet")
+        assert goals.recency(day - timedelta(days=days), day) == (level, days, label), days
+    assert goals.recency(None, day) == ("none", None, "no completions yet")
 
 
 def test_recency_comes_only_from_recorded_completions():

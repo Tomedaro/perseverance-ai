@@ -84,7 +84,7 @@ class Day(Scratch):
 
     # Reading
 
-    def test_the_day_its_loose_ends_and_the_goals_that_need_a_project(self):
+    def test_the_day_its_loose_ends_and_the_goals(self):
         t(self.vault, "church", scheduled="2026-11-28T14:00", estimate=90)
         t(self.vault, "someday today", scheduled="2026-11-28")
         t(self.vault, "over", scheduled="2026-11-28T08:00", status="done", completed="2026-11-28")
@@ -100,12 +100,12 @@ class Day(Scratch):
                          {("church", "14:00", 90, False), ("someday today", "", None, False), ("daily", "", None, True)})
         self.assertEqual([(r["title"], r["since"], r["dur"]) for r in plan["loose"]], [("letter", "THU 26 NOV", None), ("speak", "", 5)])
         self.assertEqual([c["title"] for c in plan["caught"]], ["Go to the church"])
-        self.assertEqual([(g["name"], g["projects"], g["days"], g["ask"]) for g in plan["goals"]],
-                         [("French", ["French"], 8, False), ("Finish the thesis", [], None, True)])
+        self.assertEqual([(g["name"], g["projects"], g["days"]) for g in plan["goals"]],
+                         [("French", ["French"], 8), ("Finish the thesis", [], None)])
         goals.save_link(self.home, "Finish the thesis", ["Thesis"])
-        self.assertEqual([(g["projects"], g["ask"]) for g in self.view()["goals"]], [(["French"], False), (["Thesis"], False)])
+        self.assertEqual([g["projects"] for g in self.view()["goals"]], [["French"], ["Thesis"]])
         goals.save_link(self.home, "Finish the thesis", [])
-        self.assertEqual([(g["projects"], g["ask"]) for g in self.view()["goals"]], [(["French"], False), ([], False)])
+        self.assertEqual([g["projects"] for g in self.view()["goals"]], [["French"], []])
         goals.save_link(self.home, "Finish the thesis", None)
         self.assertEqual([g["name"] for g in self.view()["goals"]], ["French"])
 
@@ -135,14 +135,15 @@ class Day(Scratch):
         t(self.vault, "speak", projects=("French",), estimate=5, modified="2026-11-22T10:00:00Z")
         t(self.vault, "photos")
         self.thought()
-        good, prompt = self.draft(suggestion("L1", "17:00", 5), suggestion("C1", "16:00"),
-                                  suggestion("", "18:00", 20, title="Read: one / page", project="French"))
-        self.assertEqual([(s["title"], s["at"], s["dur"], s["project"], s["id"].split(":")[0]) for s in good["suggestions"]],
-                         [("Go to the church", "16:00", 30, None, "caught"), ("speak", "17:00", 5, "French", "task"),
-                          ("Read one page", "18:00", 20, "French", "new")])
+        three = (suggestion("L1", "17:00", 5), suggestion("", "18:00", 20, title="Read: one / page", project="French"), suggestion("C1", "16:00"))
+        shown = [("Go to the church", "16:00", 30, None, "caught"), ("speak", "17:00", 5, "French", "task"), ("Read one page", "18:00", 20, "French", "new")]
+        good, prompt = self.draft(*three)
+        self.assertEqual([(s["title"], s["at"], s["dur"], s["project"], s["id"].split(":")[0]) for s in good["suggestions"]], shown[1:])
+        with mock.patch.object(day, "THINGS", 4):  # the user's own number
+            self.assertEqual(len(self.draft(*three)[0]["suggestions"]), 3)
         self.assertEqual(good["say"], "Two things.")
         for needed in ("Saturday 28 November 2026 (today)", "12:15 now", "12:15 to 22:45", "- 14:00 | church | 90 min",
-                       "L1 | speak | project: French | 5 min", "C1 | Go to the church", "## French", "not said"):
+                       "L1 | speak | project: French | 5 min", "C1 | Go to the church", "## French", "Room for suggestions: 2."):
             self.assertIn(needed, prompt)
         self.assertNotIn("SPOKEN", prompt)
         bad = [suggestion("L1", "09:00"), suggestion("L1", "14:30"), suggestion("L1", "13:45"), suggestion("L9"), suggestion("L1", "25:00"),
@@ -153,8 +154,6 @@ class Day(Scratch):
             self.assertEqual((result["suggestions"], result["say"]), ([], "Nothing I thought of fits this day. That’s fine."), item)
         result, _ = self.draft(suggestion("L1", "17:00"), suggestion("L1", "18:00"), suggestion("L2", "17:15"))
         self.assertEqual(([s["at"] for s in result["suggestions"]], result["say"]), (["17:00"], "This is what fits."))
-        result, _ = self.draft(suggestion("L1", "17:00", 60), suggestion("L2", "19:00", 30), have=120)
-        self.assertEqual([s["title"] for s in result["suggestions"]], ["photos"])  # 90 of the 120 minutes are taken
         self.assertEqual(self.view()["loose"][0]["title"], "speak")
 
     def test_a_sentence_changes_the_draft_and_only_the_draft(self):

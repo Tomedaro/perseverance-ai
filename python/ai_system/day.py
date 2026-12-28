@@ -1,7 +1,7 @@
 """Plan and close the day inside the home panel (changes 0020 and 0021, ADR 0015 and 0016).
 
-    view     what is already in the day, the loose ends, and goals that need a project
-    draft    up to three suggestions from ChatGPT; nothing is saved
+    view     what is already in the day, the loose ends, and how the goals stand
+    draft    a few suggestions from ChatGPT; nothing is saved
     keep     writes the planned day: the day, time and length of tasks, or a new task
     evening  what today held, to close it
     close    writes what the user chose for each task: done, tomorrow or let go
@@ -34,11 +34,10 @@ from .daybook import State, ask, read_rows
 from .files import Refused, Told, one_line, replace_file
 from .model import COUNCIL, Question, problem
 from .notes import resolve_note
-from .settings import FIRST, LAST, STEP, UNKNOWN_LENGTH
+from .settings import FIRST, LAST, STEP, THINGS, UNKNOWN_LENGTH
 from .tasks import TaskProposal, edit_note, read_note
 
 SHORTEST, LONGEST = 5, 240  # what a model may suggest
-MAX_SUGGESTIONS = 3
 MAX_LOOSE = 40
 BROKEN = "Something went wrong with your notes. Undo puts back what changed."
 
@@ -48,7 +47,7 @@ You draft one day for them. They see your suggestions beside what they already p
 Give two fields:
 - say: one or two short sentences to them about this draft, at most 160 characters. When they told you something, \
 answer that first.
-- suggestions: the whole new list of suggestions, at most three. None is a good answer when the day is full, late or \
+- suggestions: the whole new list of suggestions, no more than there is room for. None is a good answer when the day is full, late or \
 they need rest. Fewer and smaller is better than more.
 
 Each suggestion:
@@ -112,15 +111,13 @@ def view(vault: Path, *, now: datetime, day: date, state: State, home_dir: Path)
     caught = [{"id": "caught:" + r["id"], "title": r["plan"]["title"], "at": r["plan"]["time"], "wanted": r["plan"]["day"]}
               for r in catch.view(catch.Store(vault), catch.State(state.folder.parent))["rows"]
               if r["state"] == "plan" and not r["clash"] and r["plan"]["day"] in ("", day.isoformat())]
-    projects, links = tasks.projects_in_use(snapshot["tasks"]), goals.load_links(home_dir)
-    known, rows = {p.casefold() for p in projects}, []
+    projects, links, rows = tasks.projects_in_use(snapshot["tasks"]), goals.load_links(home_dir), []
     for goal in goals.own_goals(goals.read_goals_note(vault)[0] or "", links):
         last = tasks.last_completion(snapshot["tasks"], goals.goal_projects(goal.name, links), now.date())
         rows.append({"name": goal.name, "projects": goals.shown_projects(goal.name, links, projects),
-                     "days": (now.date() - last).days if last else None,
-                     "ask": goal.name not in links and goal.name.casefold() not in known})
+                     "days": (now.date() - last).days if last else None})
     return {"version": 1, "ok": True, "day": day.isoformat(), "tomorrow": day > now.date(), "now": now.hour * 60 + now.minute,
-            "kept": day.isoformat() in state.days("kept"),
+            "kept": day.isoformat() in state.days("kept"), "most": THINGS,
             "items": [i for i in _items(snapshot, row, now.tzinfo, day) if not i["done"]],
             "loose": _loose(snapshot, row, now.tzinfo, day), "caught": caught, "goals": rows, "projects": projects}
 
@@ -140,14 +137,19 @@ def _choices(plan: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {f"{letter}{number}": row for letter, rows in groups.items() for number, row in enumerate(rows, 1)}
 
 
+def _room(plan: dict[str, Any]) -> int:
+    """How many things still fit a day that should hold a few."""
+    return max(0, THINGS - sum(i.get("mine", True) and not i.get("fixed") for i in plan["items"]))
+
+
 def build_prompt(plan: dict[str, Any], goals_note: str | None) -> str:
     day = date.fromisoformat(plan["day"])
-    have, own = _length(plan.get("have")), [i for i in plan["items"] if i.get("mine", True)]
+    own = [i for i in plan["items"] if i.get("mine", True)]
     lines = [f"The day: {day.strftime('%A %-d %B %Y')} ({'tomorrow' if plan['tomorrow'] else 'today'})."]
     if not plan["tomorrow"]:
         lines.append(f"It is {_clock(plan['now'])} now.")
     lines += [f"Allowed start times: {_clock(_earliest(plan))} to {_clock(LAST)}.",
-              f"Time they have for everything together: {f'{have} minutes' if have else 'not said'}.",
+              f"Room for suggestions: {_room(plan)}.",
               "", "## Their goals note", (goals_note or "(none yet)").strip(), "", "## Goals and last finished task"]
     lines += [f"- {g['name']} | projects: {', '.join(g['projects']) or 'none linked'} | " +
               ("nothing finished yet" if g["days"] is None else "today" if g["days"] == 0 else f"{g['days']} days ago")
@@ -179,11 +181,11 @@ def check_draft(raw: Any, plan: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(raw, dict) or not isinstance(raw.get("say"), str) or not isinstance(raw.get("suggestions"), list):
         raise Refused("model_invalid_output")
     own = [i for i in plan["items"] if i.get("mine", True)]
-    choices, used, have = _choices(plan), set(), _length(plan.get("have"))
+    choices, used = _choices(plan), set()
     titles = {r["title"].casefold() for r in plan["items"] + plan["loose"] + plan["caught"]}
     busy = [(_minutes(i["at"]), _minutes(i["at"]) + (i["dur"] or UNKNOWN_LENGTH)) for i in own if i["at"]]
-    total, result, dropped = sum(i["dur"] or 0 for i in own), [], 0
-    for item in raw["suggestions"][:MAX_SUGGESTIONS]:
+    result, dropped = [], 0
+    for item in raw["suggestions"][:_room(plan)]:
         dropped += 1  # until it passes
         if not isinstance(item, dict):
             continue
@@ -200,12 +202,9 @@ def check_draft(raw: Any, plan: dict[str, Any]) -> dict[str, Any]:
             continue
         if not isinstance(why, str) or not _earliest(plan) <= at <= LAST or not _free(at, length, busy):
             continue
-        if have and total + length > have:
-            continue
         dropped -= 1
         used.add(source["id"])
         busy.append((at, at + length))
-        total += length
         result.append({"id": source["id"], "rev": source.get("rev", ""), "fixed": False, "title": source["title"],
                        "project": source.get("project"), "at": _clock(at), "dur": length, "mine": False,
                        "why": one_line(why, 200)})

@@ -18,13 +18,14 @@ A home panel on the user's laptop, with a small phone part: catch a thought, pla
 
 |Feature|Page|Engine (`python/ai_system/`)|Panel section|
 |---|---|---|---|
-|Home, goals, loose ends|[home](docs/features/home.md)|`home.py`, `today.py` (what is planned for now), `goals.py`|`states walk goals`|
+|The rooms, NOW, goals, loose ends|[home](docs/features/home.md)|`home.py`, `today.py` (what is planned for now), `goals.py`|`states walk goals`|
 |Plan the day, close the day|[day](docs/features/day.md)|`day.py`|`plan close`|
 |START, what it opens, coming back, the Coach card|[start](docs/features/start.md)|`start.py`, `kits.py` (what it opens), `desktop.py`, `resume.py`, `stuck.py`, `prepare.py`|`resume coach prepare`|
 |Thoughts and answers|[catch](docs/features/catch.md)|`catch.py`, `phone-catch/`|`catch`|
 |Recordings|[listen](docs/features/listen.md)|`listen.py`|`listen`|
 |Talk about the goals, milestones reached|[talk](docs/features/talk.md)|`talk.py`|`talk direction`|
 |The pause before a site, or PipePipe on the phone|[pause](docs/features/pause.md)|`pause.py`, `phone-catch/`|`pause`|
+|Looking back|[past](docs/features/past.md)|`past.py`|`past`|
 |Reminders|[reminders](docs/features/reminders.md)|`reminders.py`|none|
 
 Shared, and the only place for what they do; look here before writing a helper:
@@ -54,7 +55,7 @@ Tasks are read through `tasknotes_reader.py`, which runs `integrations/tasknotes
 ## Working here
 
 - **New views and bigger ideas go to the user first,** as three versions on a board that differ in idea, not in shade, and that work rather than show. The shape of `board.json` is at the top of `dev/board.html`. Small changes are just made; he sees them in the preview.
-- **In the panel,** each view holds its own state in its own file and gets `shell.qml` as `panel`: `call`, `refresh`, `say` and what the views share. `shell.qml` holds home and the Coach's logic. An `id` of another file happens to resolve in QML, so never rely on one. A line of text is `CardField`, a title `Glow` with a `size`, dates and times `Days`, a drawn picture `Pixels`.
+- **In the panel,** each view is a `Room` in its own file, holds its own state and gets `shell.qml` as `panel`: `call`, `refresh`, `say` and what the rooms share. Where it lies is written in the room, never in `shell.qml`, which holds the frame and the Coach's logic. A second thing to do beside a `Key` is a `Quiet`, with its letter. An `id` of another file happens to resolve in QML, so never rely on one. A line of text is `CardField`, a title `Glow` with a `size`, dates and times `Days`, a drawn picture `Pixels`.
 - **One page for each feature, always true.** Change it in the same commit. Small fixes need no document.
 - In the panel check, never add a fixed pause for something the panel does, nor a pixel position for a button: use `settled`, `keys` and `click LABEL`.
 - "Change 0021" in a comment means a record in Git: `git show full-system-2026-12:changes/0021-evening-close/SPEC.md`. That tag also holds the earlier system (session coach, recovery, bridges, task-initiation kernel).

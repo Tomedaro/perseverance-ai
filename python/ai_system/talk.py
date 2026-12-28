@@ -18,7 +18,7 @@ from typing import Any, Mapping
 from . import goals, resume, tasks
 from .daybook import State, ask, read_rows
 from .files import Refused, Told, one_line, read_json, replace_file
-from .goals import GOALS_NOTE
+from .goals import DIRECTION, GOALS_NOTE
 from .model import COUNCIL, Question
 from .notes import ensure_inside, outline, resolve_note
 
@@ -30,7 +30,7 @@ MAX_CHANGES = 8  # in one answer
 MAX_TEXT = 240
 MAX_POINTS = 6
 MAX_DAYS = 366  # how far ahead a task may be put, or back it may have been finished
-BACKGROUND, REMEMBERED, DIRECTION = "Around the goals", "To remember", "Where I am going"
+BACKGROUND, REMEMBERED = "Around the goals", "To remember"
 THERE = "There when: "
 
 INSTRUCTIONS = COUNCIL + """

@@ -24,7 +24,7 @@
 - Prepared when a day is kept, or at START when nothing is ready; it takes about nine seconds and the card shows it when it arrives. A task that is not done by speaking gets nothing, and is not asked about again.
 - **Sent to ChatGPT:** the task's name, the text under the goals of that project in the goals note, words he said he was missing, and the last six questions. The goal is found through its projects, so an unlinked goal is not sent.
 - A missing word comes back in the next set, and stays missing until that set was used.
-- The languages are a list in `prepare.py`. Switched off or on under ▸ on a task.
+- The languages are a list in `prepare.py`. Switched off or on under `d`, details, on a task.
 
 ## On trial until 10 January 2027
 

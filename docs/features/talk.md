@@ -1,6 +1,6 @@
 # Talk about the goals
 
-`g` on home, TALK ABOUT YOUR GOALS, or the line under a quiet goal. Decided in [ADR 0020](../adr/0020-goals-conversation.md).
+TALK ABOUT YOUR GOALS in the room GOALS (or `g` twice), or the line under a quiet goal. Decided in [ADR 0020](../adr/0020-goals-conversation.md).
 
 - **The model names changes, `talk.py` decides what each would do.** It tries every change on the present notes before showing it and says how many it left out. A label like `T2` stands for a task, so the model never names a path.
 - **ACCEPT writes, NO is remembered** for this conversation, so that it is not proposed again. Notes are read anew for each message.
@@ -17,8 +17,8 @@
 
 A whole goal is written as its `##` heading, why, `There when: …` and `- [ ]` milestones. Below the second `#`: `## Where I am going` (what the Council understood) and `## To remember`.
 
-## The line on home
+## The line under a goal
 
-Home asks about one goal at a time. A milestone that was marked since he last answered comes first, also when it was marked in Obsidian. Otherwise "Still right?" after three weeks without a finished task, counted from the last one, his last answer, or the day home first showed the goal. Kept in `~/.local/state/perseverance-ai/home/goal-asked.json`. No model.
+GOALS asks about one goal at a time. A milestone that was marked since he last answered comes first, also when it was marked in Obsidian. Otherwise "Still right?" after three weeks without a finished task, counted from the last one, his last answer, or the day the panel first showed the goal. Kept in `~/.local/state/perseverance-ai/home/goal-asked.json`. No model.
 
 Tried on 2026-12-28 with three made-up people and Claude Sonnet, not through this switch but with the same words: the questions grew out of the answers, and a new conversation went on from the note alone. The packaged engine got a fitting answer from Claude the same day. Not seen yet: an answer from ChatGPT.

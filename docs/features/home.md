@@ -1,9 +1,30 @@
-# Home
+# The panel and its rooms
 
 What the panel shows on Super+I. Reading only, except LET GO, which archives a task, and REACHED, which marks a milestone in the goals note and can be undone.
 
-- **Now** holds what is planned with a time around now, else the next thing today. With two tasks at once it asks.
-- **Loose ends** are unfinished tasks from earlier days and tasks without a day. LET GO archives one as TaskNotes does, by adding its archive tag: it leaves the lists there too, the note and its day stay, and unarchiving it in Obsidian brings it back. UNDO works for the last one, until its note changes. If TaskNotes is set to move archived notes to a folder, Perseverance does not move them.
+|Room|Where|What for|
+|---|---|---|
+|NOW|the middle|One task and one button|
+|CAUGHT `c`|left, behind you|[Thoughts](catch.md) and loose ends|
+|DAY `p`, `e`|right, ahead|[Plan the day, close the day](day.md)|
+|GOALS `g`|above|Goals, and [the conversation](talk.md) behind them|
+|LOOK BACK `b`|below, a step away|[What was, and the trend](past.md)|
+
+He chose this on 28 December 2026 from three versions, over tabs and one long page. The names stand in the frame on the side where the room lies; the arrow keys, the letters and 1 to 5 lead there, Esc leads to NOW and from NOW closes the panel.
+
+- **A room says where it lies** (`Room.qml`: name, door, letter, place). The frame, the arrows, the numbers and the way a room slides in follow from that. A new one is a file and an entry in `rooms` of `shell.qml`. Two views may share a place, such as planning and closing; the one without a door is entered from inside.
+- **One subject, one filled button and at most one text field for each room.** Home had grown to nine subjects on 1,500 pixels, and he called it a mess. What does not fit goes into another room, not onto NOW.
+- **LISTEN stays on NOW:** his choice, against the proposal to move it.
+
+## NOW
+
+- It offers, in this order: the task that was started or left, what is planned around now, the next thing today, the loose ends. `x` offers the next one. With two tasks at the same time it asks and picks none.
+- With nothing planned it leads to the plan, and from the hour called `late` in `settings.py` to closing the day.
+- What START opens, the note and the line are under `d`, details.
+
+## What is shown
+
+- **Loose ends** (in CAUGHT) are unfinished tasks from earlier days and tasks without a day. LET GO archives one as TaskNotes does, by adding its archive tag: it leaves the lists there too, the note and its day stay, and unarchiving it in Obsidian brings it back. UNDO works for the last one, until its note changes. If TaskNotes is set to move archived notes to a folder, Perseverance does not move them.
 - **Skipped in TaskNotes** means gone from today, for one occurrence or the whole task.
 - **A calendar entry that makes no sense** (an end before its start, for example) is left out and its note is named; the rest of the day stays. A task note that cannot be read stops the view instead, because it could be the one planned for now; the note is named too.
 - Up to 5000 task notes are read, finished ones included. Above that the panel says so instead of showing half a plan.
@@ -17,4 +38,4 @@ What the panel shows on Super+I. Reading only, except LET GO, which archives a t
 
 ## Local state
 
-`~/.local/state/perseverance-ai/home/`: `let-go.json` (the note as it was, for UNDO), `goal-links.json` (heading → projects, `null` = not a goal), `goal-asked.json` ([the line on home](talk.md#the-line-on-home)), `resume.json` ([start](start.md)).
+`~/.local/state/perseverance-ai/home/`: `let-go.json` (the note as it was, for UNDO), `goal-links.json` (heading → projects, `null` = not a goal), `goal-asked.json` ([the line under a goal](talk.md#the-line-under-a-goal)), `resume.json` ([start](start.md)).

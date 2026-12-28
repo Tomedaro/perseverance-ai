@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Walks the home panel on private headless displays (changes 0014 to 0026).
+# Walks the home panel on private headless displays (docs/features/home.md).
 #   panel-check.sh OUTPUT_DIR            every section, side by side
 #   panel-check.sh OUTPUT_DIR SECTION…   only these
 # Pictures and logs land in OUTPUT_DIR. Nothing sleeps for a guess: `settled` waits until the panel has nothing under
 # way, and `click` finds a button by its label. Fixed waits are only for what the panel cannot know about.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-sections=(states walk listen catch plan close goals talk direction resume coach prepare pause)
+sections=(states walk listen catch plan close goals talk direction past resume coach prepare pause)
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
   # From this repository's pinned nixpkgs, so that the panel runs in the Quickshell and Qt it is installed with.
@@ -125,27 +125,27 @@ section_states() {
   grep -qxF '["retry","task:kit","1"]' "$FAKE_LOG" || fail "the failed application was not tried again"
 }
 
-section_walk() {
+section_walk() {  # through the rooms by their doors, the arrows, letters and numbers; then what NOW offers
   day_vault
-  open_at walk; shot hover-full
-  # Rest the pointer on the first loose end: its buttons appear and nothing flickers.
-  read -r x y <<<"$(where 'Unfinished and unscheduled')"; y=$((y + 45))
-  grim -g "1250,$((y - 20)) 150x50" "$out/hover-before.png"
-  point "1360 $y move"; sleep .4
-  for n in 1 2 3; do grim -g "1250,$((y - 20)) 150x50" "$out/hover-$n.png"; sleep .2; done
-  ! cmp -s "$out/hover-before.png" "$out/hover-1.png" || fail "hover buttons did not appear"
-  cmp "$out/hover-1.png" "$out/hover-2.png"; cmp "$out/hover-2.png" "$out/hover-3.png"
-  point "5 5 move"
-  keys -k Return; toggle
-  keys -k Down -k Down -k Return; toggle
-  keys -k o; toggle
-  keys -k Down -k Down -k Down -k l; keys -k u
-  keys -k 1 -k 2 -k 3 -k 0 -k p; where 'KEEP THIS DAY' >/dev/null; keys -k Escape
-  keys -k g; click 'OPEN THE NOTE'; toggle
+  room() { where "$1" >/dev/null || fail "$2 does not lead to $1"; }
+  open_at walk; shot walk-now
+  for way in 'Left|What crossed your mind' 'Right|What would make today good' 'Up|glow = recent progress' 'Down|Where you come from'; do
+    keys -k "${way%%|*}"; room "${way#*|}" "the arrow ${way%%|*}"; shot "walk-${way%%|*}"
+    keys -k Escape; room 'AFTER THAT' Esc
+  done
+  keys -k Up -k Down; room 'AFTER THAT' 'the way back'
+  for door in CAUGHT DAY GOALS 'LOOK BACK'; do click "$door"; click NOW; room 'AFTER THAT' "the door of $door"; done
+  keys c; room 'What crossed your mind' c; keys b; room 'Where you come from' b; keys 4; room 'glow = recent progress' 4; keys 1; room 'AFTER THAT' 1
+  toggle; toggle; : >"$FAKE_LOG"
+  keys -k Return; toggle                                          # what comes first
+  keys x -k Return; toggle                                        # not this one
+  keys o; toggle
+  keys c -k Down -s 100 l; click UNDO                             # the second loose end, let go in its room
+  click 5m; ! where 'Check LA bonne' 2>/dev/null || fail "what may take longer is still there"; keys -k Escape
+  keys -k Up g; click 'OPEN THE NOTE'; toggle
   keys -k Escape
-  printf '%s\n' '["view"]' '["view"]' '["start","task:kit"]' '["view"]' '["view"]' '["start","task:plain"]' '["view"]' '["view"]' \
-    '["open","task:kit"]' '["view"]' '["let-go","task:loose1"]' '["view"]' '["undo-let-go","task:loose1"]' '["view"]' \
-    '["open-goals"]' '["view"]' >"$tmp/expected"
+  printf '%s\n' '["start","task:kit"]' '["view"]' '["view"]' '["start","task:plain"]' '["view"]' '["view"]' '["open","task:kit"]' '["view"]' \
+    '["let-go","task:loose2"]' '["view"]' '["undo-let-go","task:loose2"]' '["view"]' '["open-goals"]' '["view"]' >"$tmp/expected"
   same "$tmp/expected" "$FAKE_LOG" "keyboard calls"
 }
 
@@ -166,11 +166,11 @@ section_listen() {
 section_catch() {  # the real engine on a scratch vault; then the plan card
   export FAKE_STATE=empty
   python3 "$root/tests/panel/catch-vault.py" "$CATCH_VAULT"
-  open_at catch; shot catch
+  open_at catch; keys -k Left; shot catch
   keys -k Down -s 100 -k Return; shot catch-open                  # the first thought with an answer
   keys -k Return                                                  # and fold it away
   keys -k Down -k c -s 100 'Why is glass clear? cgl' -s 100 -k Escape -s 100 -k c -s 100 -k Return; shot catch-added
-  toggle; toggle
+  toggle; toggle; keys -k Left
   keys -k Down -k Down -k Down -s 100 -k Return; shot plan-open
   keys -k Right -k t; shot plan-picked
   click '10:30…'; keys '10:45' -k Return; shot plan-typed
@@ -185,18 +185,20 @@ section_catch() {  # the real engine on a scratch vault; then the plan card
 section_plan() {
   day_vault
   open_at day planOn; shot day-draft; unchanged
-  keys -k Down -k Right; shot day-moved
-  point 1090 377 1187 377; settled; shot day-dragged             # the second flag, to 19:00
-  keys -k w -s 100 'only the evening' -s 100 -k Return
-  keys -k Escape -s 100 '+'; shot day-adding; unchanged
-  keys '+' -s 100 -k k; shot day-kept
+  keys -k Down -M shift -k Right -m shift; where 17:15 >/dev/null; shot day-moved
+  read -r x y <<<"$(where 16)"; read -r x2 _ <<<"$(where 18)"; hour=$(((x2 - x) / 2))  # the second flag, from 17:15 to 19:15
+  point "$((x + hour * 5 / 4 + 9)) $((y - 78)) $((x + hour * 13 / 4 + 9)) $((y - 78))"; settled; shot day-dragged; where 19:15 >/dev/null
+  click 'Sort the photos'; where '3 of 3' >/dev/null; click 'how long?'; where 5m >/dev/null; shot day-full
+  click 'Sort the photos'; where '2 of 3' >/dev/null
+  keys w -s 100 'only the evening' -s 100 -k Return; where 18:30 >/dev/null; unchanged
+  keys k; shot day-kept
   printf '["draft", ""]\n["draft", "only the evening"]\n["keep", "10:30 Go to the Chinese church", "18:30 Describe your weekend aloud"]\n' >"$tmp/expected"
   same "$tmp/expected" "$DAY_LOG" "day calls"
   grep -qF 'planned: "2026-12-15T18:30"' "$DAY_VAULT/Tasks/Describe your weekend aloud.md" || fail "the day was not kept"
   [[ $(notes | comm -13 "$tmp/notes-before" - | wc -l) == 1 ]] || fail "more than one note changed"
   stop_panel; "$PERSEVERANCE_DAY_CMD" undo >/dev/null; unchanged
   : >"$DAY_LOG"; export FAKE_MINUTE=37                            # a plan that begins right now, not at the next quarter
-  open_at day-now planOn; click NOW; shot day-now; keys -k Right; where 08:45 >/dev/null; click NOW; keys -k k
+  open_at day-now planOn; click 'RIGHT NOW'; shot day-now; keys -M shift -k Right -m shift; where 08:45 >/dev/null; keys n; where 08:37 >/dev/null; keys k
   grep -qF "planned: '2026-12-15T08:37'" "$DAY_VAULT/Tasks/Go to the Chinese church.md" || fail "it was not planned for now"
   stop_panel; "$PERSEVERANCE_DAY_CMD" undo >/dev/null; unchanged
   export FAKE_OFFLINE=1
@@ -223,10 +225,13 @@ section_close() {  # one task finished, one loose end that was finished too, the
   open_at evening-late closeOn; shot evening-late
 }
 
+# From NOW or GOALS into the conversation; the letter is the same twice.
+talk() { keys g; [[ -n $(ask find 'WHAT WOULD CHANGE' 1) ]] || keys g; }
+
 section_talk() {  # the conversation about goals: accept, undo, refuse, no connection; then a goal that has been quiet
   day_vault; real_home '# Goals\n\n## Speak French at work\nAround B1.\n\n## Clean up\n'
   note="$DAY_VAULT/Perseverance/Goals.md"
-  open_at talk; click NO; keys g; shot talk-open
+  open_at talk; talk; shot talk-open
   keys 'French only twice a week' -s 100 -k Return; shot talk-changes; unchanged
   click ACCEPT; shot talk-written
   grep -qxF 'Speaking twice a week, Tuesday and Thursday evening, 15 minutes.' "$note" || fail "the goals note was not changed"
@@ -237,22 +242,22 @@ section_talk() {  # the conversation about goals: accept, undo, refuse, no conne
   click 'ACCEPT ALL 3'; shot talk-all
   grep -qxF -- '- Thursdays are impossible.' "$note" || fail "nothing was remembered"
   [[ $(notes | comm -13 "$tmp/notes-before" - | wc -l) == 2 ]] || fail "not exactly two notes changed"
-  keys -k Escape -s 100 -k Escape; shot talk-home; ! where 'Sort the photos' 2>/dev/null || fail "what was let go is still on home"
-  keys g; keys 'What belongs to clean up' -s 100 -k Return; shot talk-tasks; click ACCEPT
+  keys -k Escape -s 100 -k Escape; shot talk-home; grep -q archived "$DAY_VAULT/Tasks/Sort the photos.md" || fail "what was let go is not archived"
+  talk; keys 'What belongs to clean up' -s 100 -k Return; shot talk-tasks; click ACCEPT
   [[ $(grep -lF '"Clean up"' "$DAY_VAULT"/Tasks/*.md | wc -l) -ge 2 ]] || fail "no tasks were put under the goal"
   keys -k Escape -s 100 -k Escape; click '▸ 2 open tasks'; where '▾ 2 open tasks' >/dev/null; shot talk-listed
-  keys g; click 'START OVER'; keys -k Escape -s 100 o; grep -q '^open_uri .*Goals' "$HOME_LOG" || fail "the note was not opened"
+  talk; click 'START OVER'; keys -k Escape -s 100 o; grep -q '^open_uri .*Goals' "$HOME_LOG" || fail "the note was not opened"
   stop_panel; export FAKE_OFFLINE=1
-  open_at talk-offline; keys g; keys 'hello' -s 100 -k Return; shot talk-offline
+  open_at talk-offline; talk; keys 'hello' -s 100 -k Return; shot talk-offline
   where 'No connection to ChatGPT' >/dev/null; where hello >/dev/null  # what was typed is still there
   click Claude; where 'Claude is logged out' >/dev/null; where 'Claude gets with each message' >/dev/null; shot talk-claude
   mkdir -p "$XDG_STATE_HOME/claude"; echo '{}' >"$XDG_STATE_HOME/claude/.credentials.json"
   keys -k Return; where 'THE COUNCIL · CLAUDE' >/dev/null; shot talk-claude-answered
   stop_panel; unset FAKE_OFFLINE
-  open_at talk-again; keys g; where 'Claude gets' >/dev/null            # the choice outlives the panel
+  open_at talk-again; talk; where 'Claude gets' >/dev/null            # the choice outlives the panel
   keys -k Escape -s 100 m; where 'ChatGPT gets' >/dev/null; stop_panel
   echo '{"Speak French at work": {"since": "2026-11-20", "reached": []}, "Clean up": {"since": "2026-11-20", "reached": []}}' >"$XDG_STATE_HOME/perseverance-ai/home/goal-asked.json"
-  open_at talk-quiet; shot talk-quiet
+  open_at talk-quiet; keys -k Up; shot talk-quiet
   click YES; where 'Nothing finished here' >/dev/null                      # answered for the first goal; now the second
   click 'TALK ABOUT IT'; where '“Clean up” has been quiet' >/dev/null; shot talk-about
   keys -k Escape -s 100 -k Escape; ! where 'Nothing finished here' 2>/dev/null || fail "it asks again"
@@ -264,7 +269,7 @@ section_talk() {  # the conversation about goals: accept, undo, refuse, no conne
 section_direction() {  # from "where am I going" to whole goals, then a milestone that is reached
   day_vault; real_home '# Goals\n\n## Speak French at work\nAround B1.\n'
   note="$DAY_VAULT/Perseverance/Goals.md"
-  open_at direction; click NO; keys g; click "Help me see where I'm going"; where 'Then let' >/dev/null
+  open_at direction; talk; click "Help me see where I'm going"; where 'Then let' >/dev/null
   keys 'Fixing the neighbour bike' -s 100 -k Return; shot direction-understood
   keys 'One evening, not two' -s 100 -k Return; where 'I can give one evening' >/dev/null
   ! where 'I can give two evenings' 2>/dev/null || fail "the corrected card is there twice"
@@ -290,7 +295,7 @@ section_goals() {  # choose a project, take a heading out of the goals and bring
   day_vault; real_home '# Goals\n## Speak French at work\n## Constraints\n# Around the goals\n## Open questions\n'
   linked() { python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])) != json.loads(sys.argv[2]))' \
     "$XDG_STATE_HOME/perseverance-ai/home/goal-links.json" "$1" || fail "goal links are not $1"; }
-  open_at goals; click NO; shot goals                             # the question about French pushes the goals out of sight
+  open_at goals; keys -k Up; shot goals
   click '▸ choose a project'; click French; shot goals-linked
   linked '{"Speak French at work": ["French"]}'
   click French; linked '{"Speak French at work": []}'
@@ -298,6 +303,23 @@ section_goals() {  # choose a project, take a heading out of the goals and bring
   linked '{"Speak French at work": [], "Constraints": null}'
   click Constraints; shot goals-back
   linked '{"Speak French at work": [], "Constraints": []}'; unchanged
+}
+
+section_past() {  # step back from now: a week, a month, a year; what a day held; the way back
+  day_vault; real_home '# Goals\n## Speak French at work\n- [ ] A first interview\n# Around the goals\n## Where I am going\n- I want to work in French.\n'
+  done_on() { printf -- "---\nmdbase_type: task\nid: %s\ntitle: %s\nstatus: done\ncompletedDate: '%s'\nprojects: [%s]\n---\n" "$1" "$1" "$2" "$3" >"$DAY_VAULT/Tasks/$1.md"; }
+  done_on 'Read a page aloud' 2026-12-13 'Speak French at work'; done_on 'Call the bank' 2026-12-02 ''; done_on 'Speak with Marie' 2026-07-20 'Speak French at work'
+  notes >"$tmp/notes-before"
+  open_at past; keys -k Down; shot past-week
+  where 'I want to work in French' >/dev/null; where 'ahead: A first interview' >/dev/null
+  where 'Sunday 13 December' >/dev/null; where '✓ Read a page aloud' >/dev/null  # the last day that held something
+  keys -k Left; where 'Sunday 13 December' >/dev/null || fail "it left the week"
+  keys -k Down -k Left; where '✓ Call the bank' >/dev/null; shot past-month
+  keys -k Down -k Left; where 'Monday 20 July' >/dev/null; shot past-year
+  keys -k Up; ! where 'Monday 20 July' 2>/dev/null || fail "a day out of sight is still open"
+  keys -k Up -k Up; where 'AFTER THAT' >/dev/null 2>&1 || where 'Go to the Chinese church' >/dev/null
+  rm "$DAY_VAULT/Tasks/Speak with Marie.md"; printf -- '---\ntitle: [broken\n---\n' >"$DAY_VAULT/Tasks/broken.md"
+  keys b; where "Couldn't read the full plan" >/dev/null; shot past-broken
 }
 
 section_pause() {  # YouTube comes to the front while something is planned
@@ -393,13 +415,13 @@ found = [[k["projects"], [s["target"] for s in k["steps"]], k.get("workspace", 0
 sys.exit(found != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/today/kits.json" "$1" || fail "START does not open $1"; }
   start_panel coach
   card false                                                      # nothing was started: the shortcut shows home
-  toggle; keys -k Down -k Down -k Return; shot coach-full
+  toggle; keys x -k Return; shot coach-full
   card true; shot coach-stop                                      # the same shortcut again asks where to stop
   keys 'Start with Saturday' -s 100 -k Return; shot coach-learn
   left "[null, {\"$weekend\": \"Start with Saturday\"}]"
   keys -k Return; shot coach-done                                 # YES, NEXT TIME
   opens '[[["French"], ["anki.desktop", "zen.desktop"], 0]]'
-  toggle; shot coach-home
+  toggle; keys xd; shot coach-home                                # past the church, which is planned for now
   click '▸ CONTINUE OPENS'; click '+ AN APP OR PAGE'
   keys 'kiw'; shot coach-adding; keys -k Return
   click '+ AN APP OR PAGE'; keys 'www.lemonde.fr/langue' -s 100 -k Return
@@ -411,7 +433,7 @@ sys.exit(found != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/tod
   left "[\"$weekend\", {\"$weekend\": \"Say one sentence: where were you on Saturday at ten?\"}]"
   click FINISHED; shot coach-finished                             # nothing is asked: the answer is known
   left '[null, {}]'
-  toggle; keys -k Down -k Down; shot coach-row                    # a loose end can be set up before it is ever started
+  toggle; keys -k Left; click 'Sort the photos'; shot coach-row   # a loose end can be set up before it is ever started
   click 'OPENS…'; shot coach-row-open; click 2; click SAVE
   opens '[[["French"], ["anki.desktop", "zen.desktop", "kiwix.desktop", "https://www.lemonde.fr/langue"], 4], [[], [], 2]]'
   printf '["smaller", {"title": "Describe your weekend aloud", "words": "I forgot the words", "before": []}]\n' >"$tmp/expected"
@@ -429,15 +451,15 @@ state = json.load(open(sys.argv[1]))
 found = [state["allowed"], {k.split("/")[1]: v["question"] for k, v in state["sets"].items()}, state["missing"]]
 sys.exit(found != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/home/prepared.json" "$1" || fail "what is prepared is not $1"; }
   state="$XDG_STATE_HOME/perseverance-ai/home"
-  open_at prepare; shot prepare-ask
+  open_at prepare; keys x; shot prepare-ask
   click 'SHOW ME ONE FIRST'; where 'Racontez un bon moment' >/dev/null  # it starts by itself, with the question on the card
   prepared '[{}, {"Describe your weekend aloud.md": "Racontez un bon moment de votre week-end."}, {}]'
   stop_panel; rm "$state/resume.json" "$state/prepared.json"; : >"$DAY_LOG"
-  open_at prepare
+  open_at prepare; keys x
   click 'YES, FOR FRENCH'; shot prepare-ready
   prepared '[{"French": true}, {"Describe your weekend aloud.md": "Racontez un bon moment de votre week-end."}, {}]'
   echo '{"allowed": {"French": true}}' >"$state/prepared.json"      # START before it is ready: it arrives on the card
-  keys -k Down -k Down -k Return; shot prepare-speak
+  keys -k Return; shot prepare-speak
   click 'to unwind'; click 'HOW COULD IT BEGIN?'; shot prepare-help; where 'décompresser' >/dev/null
   click "I'VE SAID IT"; keys 'to refuse' -s 100; shot prepare-said
   click 'KEEP IT FOR NEXT TIME'; shot prepare-after
@@ -446,7 +468,7 @@ sys.exit(found != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/hom
   click 'NOT THIS'; shot prepare-away
   click 'BRING IT BACK'; click 'NOT THIS'; click 'STOP PREPARING'; shot prepare-off
   prepared '[{"French": false}, {}, {"French": ["to refuse"]}]'
-  toggle; click '▸ OPENS NOTHING YET'; shot prepare-opens; click 'SOMETHING TO SAY'; click BACK  # switched on again
+  toggle; keys d; click '▸ OPENS NOTHING YET'; shot prepare-opens; click 'SOMETHING TO SAY'; click BACK  # switched on again
   prepared '[{"French": true}, {"Describe your weekend aloud.md": "Qui avez-vous vu dimanche ?"}, {"French": ["to refuse"]}]'
   shot prepare-on; stop_panel
   grep -qF 'Around B1.' "$DAY_LOG.prompts" || fail "the goal was not sent"

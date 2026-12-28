@@ -2,9 +2,10 @@
 
 ## Plan (`p`, or the 09:00 reminder)
 
-- What is scheduled is there at once. At most three suggestions follow, each with one reason. From 21:00 it plans tomorrow.
-- A sentence ("only the evening") changes suggestions, never what the user scheduled himself.
-- Times go in quarter hours; NOW puts a thing at this very minute.
+- **He chooses a few things, the times are found.** Three at most (`things` in `settings.py`), besides what repeats; TaskNotes itself can hold more, and a day that does is shown as it is. He chose this on 28 December 2026 over dragging into hours and over talking it through.
+- What is scheduled is chosen already. The Council fills the rest with suggestions, each with one reason, and none when the day is full. From 21:00 it plans tomorrow.
+- **One line** ("I'm tired", "only an hour") changes suggestions, never what he scheduled himself.
+- A flag can be dragged, ⇧ ← → moves the selected thing by quarter hours, and RIGHT NOW puts it at this very minute. A press on the length changes it.
 - **KEEP THIS DAY** is the only thing that writes: day and time, length, and TaskNotes' modification date. Repeating tasks are shown and not moved. [ADR 0015](../adr/0015-keeping-a-day.md)
 - Without ChatGPT, everything except suggestions and sentences works.
 

@@ -18,11 +18,6 @@ Item {
     implicitHeight: picture.height + 34
     function place(m) { return Math.max(0, Math.min(1, (m - from) / (to - from))) * width }
 
-    readonly property var far: [[14, 33, .95], [52, 25, .7], [93, 39, 1.05], [131, 27, .75], [168, 42, 1], [208, 29, .7], [243, 37, .95], [284, 30, .8]]
-    readonly property var near: [[0, 19, .42], [40, 15, .35], [76, 21, .45], [118, 15, .35], [149, 20, .42], [190, 16, .35], [226, 22, .45], [262, 17, .4], [297, 20, .42]]
-    readonly property var trees: [0, 1.5, 3, 1.5, 0, .5, 2, .5]
-    function peak(hills, x, base) { let m = base; for (let h of hills) m = Math.max(m, h[1] - Math.abs(x - h[0]) * h[2]); return m }
-    function star(x, y) { let h = Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) % 420 === 0 }
     function paint(minutes, H, fire) {
         const W = 291, small = H / 62, t = minutes / 60, sunX = Math.max(0, Math.min(1, (minutes - from) / (to - from))) * W;
         const up = Math.sin(Math.PI * Math.max(0, Math.min(12.5, t - 7)) / 12.5), day = Math.min(1, up * 2.2), night = t > 19.5 || t < 6.5;
@@ -30,18 +25,18 @@ Item {
         let lines = [];
         for (let y = 0; y < H; y++) lines.push(new Array(W));
         for (let x = 0; x < W; x++) {
-            const back = H - Math.round((peak(far, x, 15) + (x * 7 % 5) / 3) * small), front = H - Math.round((peak(near, x, 9) + trees[(x + (x >> 5)) % 8]) * small);
+            const back = H - Math.round((Pixels.peak(Pixels.far, x, 15) + (x * 7 % 5) / 3) * small), front = H - Math.round((Pixels.peak(Pixels.near, x, 9) + Pixels.trees[(x + (x >> 5)) % 8]) * small);
             const ground = H - Math.round(5 + 1.6 * Math.sin(x / 33) + Math.sin(x / 11)), close = Math.exp(-Math.abs(x - sunX) / 60) * (night ? .3 : 1);
-            const lit = (peak(far, x + 2, 15) - peak(far, x - 2, 15)) * (x - sunX) > 0;
+            const lit = (Pixels.peak(Pixels.far, x + 2, 15) - Pixels.peak(Pixels.far, x - 2, 15)) * (x - sunX) > 0;
             for (let y = 0; y < H; y++) {
                 const d = Math.hypot(x - sunX, (y - sunY) * 1.2);
                 let v;
                 if (y >= ground) v = 0;
                 else if (y >= front) v = 1 + (y < front + 2 ? close * 1.2 : 0);
                 else if (y >= back) v = (night ? 1.4 : 2) + (lit ? .6 + day * .5 + close * 1.6 : close * .7) + (y === back ? .5 + close : 0) - (y - back) / 26;
-                else if (night) { const m = Math.hypot(x - sunX, y - moonY); v = m < 6 ? (Math.hypot(x - sunX - 3, y - moonY + 2) < 5 ? 1 : 8) : .3 + 1.5 * Math.exp(-(m - 6) / 12); if (m > 14 && star(x, y)) v = 5 }
+                else if (night) { const m = Math.hypot(x - sunX, y - moonY); v = m < 6 ? (Math.hypot(x - sunX - 3, y - moonY + 2) < 5 ? 1 : 8) : .3 + 1.5 * Math.exp(-(m - 6) / 12); if (m > 14 && Pixels.star(x, y)) v = 5 }
                 else if (d < 11) v = y > sunY + 1 && (y - Math.round(sunY)) % 3 === 0 ? 5 : 8 - Math.max(0, y - sunY + 4) / 12;
-                else { v = .5 + day * .9 + 4.4 * Math.exp(-(d - 11) / 19) + 1.1 * day * (y / H); if (day < .5 && d > 60 && star(x, y)) v = 5 }
+                else { v = .5 + day * .9 + 4.4 * Math.exp(-(d - 11) / 19) + 1.1 * day * (y / H); if (day < .5 && d > 60 && Pixels.star(x, y)) v = 5 }
                 lines[y][x] = Pixels.shade(v, x, y);
             }
             // The path: walked so far, and still ahead.
@@ -57,7 +52,7 @@ Item {
     }
     component Tick: Text { color: "#b67432"; font.family: Theme.mono; font.pixelSize: 10; textFormat: Text.PlainText }
 
-    Image { id: picture; width: parent.width; height: scape.rows * 3; smooth: false; cache: false; source: scape.visible && scape.width > 0 ? scape.paint(scape.ahead ? scape.from : scape.now, scape.rows, scape.fire) : "" }
+    Image { id: picture; width: parent.width; height: scape.rows * 3; smooth: false; cache: false; retainWhileLoading: true; source: scape.visible && scape.width > 0 ? scape.paint(scape.ahead ? scape.from : scape.now, scape.rows, scape.fire) : "" }
     Rectangle { y: picture.height; width: parent.width; height: 1; color: "#5a4410" }
     Repeater {
         model: Array.from({length:Math.ceil((scape.to - scape.from) / 120)}, (_, k) => scape.from / 60 + 1 + 2 * k)

@@ -2,9 +2,10 @@ import QtQuick
 import QtQuick.Layouts
 
 // Close the day (change 0021). Nothing is written before CLOSE THE DAY.
-ColumnLayout {
+Room {
     id: view
-    required property var panel  // shell.qml, which holds what the views share and calls the engines
+    name: "evening"; hotkey: "e"; place: Qt.point(1, 0)
+    function enter() { open() }
     property var day: null        // what the day held, as the engine read it; null = not read yet
     property double readAt: 0
     property var items: []       // the day's things; choice: "" (leave as it is), "done", "tomorrow" or "let go"
@@ -18,7 +19,7 @@ ColumnLayout {
     readonly property int now: day ? (day.after_midnight ? 1440 : panel.clockAfter(day.now, readAt)) : panel.homeNow
     readonly property var loose: day ? day.loose.filter(r => !items.some(i => i.id === r.id)) : []
     function open() {
-        panel.showing = "evening";
+        panel.showing = name;
         day = null; items = []; lines = {}; picked = ""; adding = false; failed = false; say = ""; busy = "reading";
         let turn = ++turns;
         panel.callDay(["evening"], null, "Couldn't read your tasks.", r => {
@@ -66,17 +67,16 @@ ColumnLayout {
             if (turn !== turns) return;
             busy = "";
             if (!r.ok) { say = r.error; return }
-            panel.showing = "home"; panel.selection = 0; panel.dropDraft();
+            panel.showing = "now"; panel.dropDraft();
             let first = chosen.find(i => i.choice === "tomorrow" && i.line.trim() !== "");
             panel.kept = [name + " is closed."].concat(r.lit.length ? ["You moved " + r.lit.join(" and ") + " forward."] : [], r.failed, first ? [(day.after_midnight ? Days.dayName(day.next) : "Tomorrow") + ", “" + first.title + "” starts here:"] : []).join(" ");
-            panel.keptLine = first ? first.line.trim() : ""; panel.keptUndo = true; panel.keptNext = true;
+            panel.keptLine = first ? first.line.trim() : ""; panel.keptUndo = true; panel.keptNext = "PLAN " + (day.after_midnight ? Days.dayName(day.next).toUpperCase() : "TOMORROW");
             panel.refresh(); panel.readCaught();
         });
     }
     function key(event) {
         let open = items.filter(i => !i.done && !i.fixed), k = open.findIndex(i => i.id === picked), typed = event.text;
-        if (event.key === Qt.Key_Escape) panel.showing = "home";
-        else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) { if (open.length) picked = open[Math.max(0, Math.min(open.length - 1, k + (event.key === Qt.Key_Down ? 1 : -1)))].id }
+        if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) { if (open.length) picked = open[Math.max(0, Math.min(open.length - 1, k + (event.key === Qt.Key_Down ? 1 : -1)))].id }
         else if (typed === "d") chooseNext("done");
         else if (typed === "t") chooseNext("tomorrow");
         else if (typed === "l") chooseNext("let go");
@@ -87,9 +87,9 @@ ColumnLayout {
         event.accepted = true;
     }
     spacing: 10
-    Kicker {
+    DayHead {
         readonly property int finished: view.items.filter(i => i.done || i.choice === "done").length
-        label: view.day ? "CLOSE " + Days.dayName(view.day.day).toUpperCase() : "READING…"; side: finished ? finished + " done" : ""
+        panel: view.panel; at: "close"; title: view.day ? "How did " + Days.dayName(view.day.day) + " go?" : "Reading…"; side: finished ? finished + " done" : ""
     }
     Landscape {
         hours: panel.hours
@@ -173,7 +173,7 @@ ColumnLayout {
     }
     RowLayout {
         visible: !view.failed; Layout.fillWidth: true; Layout.topMargin: 6; spacing: 8
-        Key { big: true; filled: true; label: "CLOSE THE DAY"; onPressed: view.close() }
+        Key { big: true; filled: true; letter: "k"; label: "CLOSE THE DAY"; onPressed: view.close() }
         Item { Layout.fillWidth: true }
         Key { visible: view.adding || view.loose.length > 0; label: view.adding ? "HIDE LOOSE ENDS" : "+ SOMETHING ELSE I DID"; onPressed: view.adding = !view.adding }
     }

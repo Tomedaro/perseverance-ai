@@ -3,9 +3,9 @@ import QtQuick.Layouts
 
 // The conversation about goals (ADR 0020): what was said on the left, what would change on the right. Nothing is written
 // before ACCEPT, and the conversation is kept only here, until START OVER or a restart of the panel.
-Item {
+Room {
     id: view
-    required property var panel  // shell.qml, which holds what the views share and calls the engines
+    name: "talk"; place: Qt.point(0, -1); fills: true; spacing: 11
     property var said: []         // {me, text, by}; by: who answered, "" for the panel
     property var changes: []      // as the engine gave them, with state: "new", "yes" or "no"
     property var chips: []        // ready answers to what the panel itself asked
@@ -22,7 +22,7 @@ Item {
     readonly property var visibleChanges: changes.filter(c => c.state !== "no")
     // `about`: the goal home asked about, or "". What was already said stays; home's question is added to it.
     function open(about) {
-        panel.showing = "talk";
+        panel.showing = name;
         let goal = goals.find(g => g.name === about);
         if (goal && goal.ask) { ask(goal); panel.goalAnswered(about) }
         else if (said.length < 2) greet();
@@ -75,7 +75,7 @@ Item {
     function mark(ids, state) { changes = changes.map(c => ids.includes(c.id) ? Object.assign({}, c, {state:state}) : c) }
     function accept(list) {
         if (busy !== "" || !list.length) return;
-        if (panel.talking) field.resume();
+        if (here) field.resume();
         busy = "writing"; note = ""; if (talk === "") talk = String(Date.now());
         panel.callDay(["accept"], {talk:talk, changes:list}, "Couldn't write that. Look at your notes before you try again.", r => {
             busy = "";
@@ -83,36 +83,36 @@ Item {
             mark(r.done, "yes"); note = r.failed.join(" ");
             if (r.failed.length) refused(list.filter(c => !r.done.includes(c.id)));
             // What was reached in the conversation is being talked about already.
-            for (let c of list) if (c.kind === "milestone reached" && panel.talking) panel.goalAnswered(c.goal);
+            for (let c of list) if (c.kind === "milestone reached" && here) panel.goalAnswered(c.goal);
             panel.dropDraft(); panel.refresh();
         });
     }
     // A press on home that could not be written is told there, and leaves no card.
     function refused(list) {
-        if (panel.talking) return;
+        if (here) return;
         panel.say(note); changes = changes.filter(c => !list.some(l => l.id === c.id));
     }
     function takeBack(change) {
         if (busy !== "") return;
-        if (panel.talking) field.resume();
+        if (here) field.resume();
         busy = "writing"; note = "";
         panel.callDay(["take-back"], {talk:talk, id:change.id}, "Couldn't undo that.", r => {
             busy = "";
-            if (!r.ok) { note = r.error; if (!panel.talking) panel.say(r.error) }
+            if (!r.ok) { note = r.error; if (!here) panel.say(r.error) }
             else if (change.id.startsWith("home-")) changes = changes.filter(c => c.id !== change.id);
             else mark([change.id], "new");
             panel.dropDraft(); panel.refresh();
         });
     }
     function key(event) {
-        if (event.key === Qt.Key_Escape) panel.showing = "home";
+        if (event.key === Qt.Key_Escape) panel.showing = "goals";
         else if (event.text === "w") field.start();
         else if (event.text === "m") turn();
         else if (event.text === "o") panel.action("open-goals", null);
         else return;
         event.accepted = true;
     }
-    implicitHeight: Math.min(680, panel.room)
+    implicitHeight: Math.min(680, panel.most)
     // A list that scrolls by itself, because the view does not grow.
     component Scroll: Flickable {
         id: scroll
@@ -121,63 +121,60 @@ Item {
         Layout.fillWidth: true; Layout.fillHeight: true; contentHeight: column.implicitHeight; clip: true; boundsBehavior: Flickable.StopAtBounds
         ColumnLayout { id: column; width: parent.width; spacing: 11 }
     }
-    ColumnLayout {
-        anchors.fill: parent; spacing: 11
-        Kicker { label: "YOUR GOALS"; side: "open until you start over, never saved" }
-        RowLayout {
-            Layout.fillWidth: true; Layout.fillHeight: true; spacing: 22
-            ColumnLayout {
-                Layout.fillWidth: true; Layout.fillHeight: true; spacing: 10
-                Scroll {
-                    id: log
-                    onContentHeightChanged: end()
-                    Repeater {
-                        model: view.said
-                        ColumnLayout {
-                            id: turn; required property var modelData
-                            Layout.fillWidth: true; Layout.leftMargin: modelData.me ? 50 : 0; Layout.rightMargin: modelData.me ? 0 : 50; spacing: 3
-                            Small { Layout.alignment: turn.modelData.me ? Qt.AlignRight : Qt.AlignLeft; font.pixelSize: 10; text: turn.modelData.me ? "YOU" : "THE COUNCIL" + (turn.modelData.by ? " · " + turn.modelData.by.toUpperCase() : "") }
-                            Told { horizontalAlignment: turn.modelData.me ? Text.AlignRight : Text.AlignLeft; font.pixelSize: 14; color: turn.modelData.me ? Theme.p.text : Theme.p.read; text: turn.modelData.text }
-                        }
+    Kicker { label: "YOUR GOALS"; side: "open until you start over, never saved" }
+    RowLayout {
+        Layout.fillWidth: true; Layout.fillHeight: true; spacing: 22
+        ColumnLayout {
+            Layout.fillWidth: true; Layout.fillHeight: true; spacing: 10
+            Scroll {
+                id: log
+                onContentHeightChanged: end()
+                Repeater {
+                    model: view.said
+                    ColumnLayout {
+                        id: turn; required property var modelData
+                        Layout.fillWidth: true; Layout.leftMargin: modelData.me ? 50 : 0; Layout.rightMargin: modelData.me ? 0 : 50; spacing: 3
+                        Small { Layout.alignment: turn.modelData.me ? Qt.AlignRight : Qt.AlignLeft; font.pixelSize: 10; text: turn.modelData.me ? "YOU" : "THE COUNCIL" + (turn.modelData.by ? " · " + turn.modelData.by.toUpperCase() : "") }
+                        Told { horizontalAlignment: turn.modelData.me ? Text.AlignRight : Text.AlignLeft; font.pixelSize: 14; color: turn.modelData.me ? Theme.p.text : Theme.p.read; text: turn.modelData.text }
                     }
-                    Small { visible: view.busy === "thinking"; text: "The Council is thinking…" }
                 }
-                Told { visible: view.note !== ""; color: Theme.p.hi; text: view.note }
-                Flow {
-                    visible: view.said.length > 0 && !view.said[view.said.length - 1].me && view.said[view.said.length - 1].text === view.asked; Layout.fillWidth: true; spacing: 6
-                    Repeater { model: view.chips; Key { required property string modelData; label: modelData; onPressed: view.send(modelData) } }
-                }
-                CardField {
-                    id: field
-                    Layout.fillWidth: true; implicitHeight: 34; eager: false; maximumLength: 1500; hint: "Say anything, or what should change"
-                    onEntered: view.send(text)
-                    onLeave: view.panel.focusKeys()
-                }
+                Small { visible: view.busy === "thinking"; text: "The Council is thinking…" }
             }
-            ColumnLayout {
-                Layout.minimumWidth: 372; Layout.maximumWidth: 372; Layout.fillHeight: true; spacing: 10
-                RowLayout {
-                    Layout.fillWidth: true; Layout.preferredHeight: 26
-                    Small { Layout.fillWidth: true; text: "WHAT WOULD CHANGE" }
-                    Key { visible: view.waiting.length > 1; label: "ACCEPT ALL " + view.waiting.length; onPressed: view.accept(view.waiting) }
-                }
-                Told { visible: view.visibleChanges.length === 0; font.pixelSize: 12; color: Theme.p.muted; text: "When something should change, it appears here with before and after. Nothing is written until you accept it." }
-                Item { visible: view.visibleChanges.length === 0; Layout.fillHeight: true }
-                Scroll {
-                    visible: view.visibleChanges.length > 0
-                    onContentHeightChanged: end()
-                    Repeater { model: view.visibleChanges; ChangeCard { required property var modelData; change: modelData; busy: view.busy !== ""; onAccepted: view.accept([modelData]); onRefused: { view.mark([modelData.id], "no"); field.resume() } onTakenBack: view.takeBack(modelData) } }
-                }
+            Told { visible: view.note !== ""; color: Theme.p.hi; text: view.note }
+            Flow {
+                visible: view.said.length > 0 && !view.said[view.said.length - 1].me && view.said[view.said.length - 1].text === view.asked; Layout.fillWidth: true; spacing: 6
+                Repeater { model: view.chips; Key { required property string modelData; label: modelData; onPressed: view.send(modelData) } }
+            }
+            CardField {
+                id: field
+                Layout.fillWidth: true; implicitHeight: 34; eager: false; maximumLength: 1500; hint: "Say anything, or what should change"
+                onEntered: view.send(text)
+                onLeave: view.panel.focusKeys()
             }
         }
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.p.border }
-        RowLayout {
-            Layout.fillWidth: true; spacing: 8
-            Tumbler { opacity: view.busy === "" ? 1 : 0.4; names: [view.names.chatgpt, view.names.claude]; second: view.who === "claude"; onFlipped: view.turn() }
-            Small { Layout.fillWidth: true; Layout.leftMargin: 10; Layout.rightMargin: 6; wrapMode: Text.Wrap; text: view.names[view.who] + " gets with each message: your goals note, task names, days and lengths, and this whole conversation." }
-            Key { visible: view.said.length > 1 || view.changes.length > 0; label: "START OVER"; onPressed: view.startOver() }
-            Key { visible: view.goals.length > 0; label: "OPEN THE NOTE"; onPressed: view.panel.action("open-goals", null) }
-            Key { label: "BACK"; onPressed: view.panel.showing = "home" }
+        ColumnLayout {
+            Layout.minimumWidth: 372; Layout.maximumWidth: 372; Layout.fillHeight: true; spacing: 10
+            RowLayout {
+                Layout.fillWidth: true; Layout.preferredHeight: 26
+                Small { Layout.fillWidth: true; text: "WHAT WOULD CHANGE" }
+                Key { visible: view.waiting.length > 1; label: "ACCEPT ALL " + view.waiting.length; onPressed: view.accept(view.waiting) }
+            }
+            Told { visible: view.visibleChanges.length === 0; font.pixelSize: 12; color: Theme.p.muted; text: "When something should change, it appears here with before and after. Nothing is written until you accept it." }
+            Item { visible: view.visibleChanges.length === 0; Layout.fillHeight: true }
+            Scroll {
+                visible: view.visibleChanges.length > 0
+                onContentHeightChanged: end()
+                Repeater { model: view.visibleChanges; ChangeCard { required property var modelData; change: modelData; busy: view.busy !== ""; onAccepted: view.accept([modelData]); onRefused: { view.mark([modelData.id], "no"); field.resume() } onTakenBack: view.takeBack(modelData) } }
+            }
         }
+    }
+    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.p.border }
+    RowLayout {
+        Layout.fillWidth: true; spacing: 8
+        Tumbler { opacity: view.busy === "" ? 1 : 0.4; names: [view.names.chatgpt, view.names.claude]; second: view.who === "claude"; onFlipped: view.turn() }
+        Small { Layout.fillWidth: true; Layout.leftMargin: 10; Layout.rightMargin: 6; wrapMode: Text.Wrap; text: view.names[view.who] + " gets with each message: your goals note, task names, days and lengths, and this whole conversation." }
+        Key { visible: view.said.length > 1 || view.changes.length > 0; label: "START OVER"; onPressed: view.startOver() }
+        Key { visible: view.goals.length > 0; label: "OPEN THE NOTE"; onPressed: view.panel.action("open-goals", null) }
+        Key { label: "BACK"; onPressed: view.panel.showing = "goals" }
     }
 }

@@ -4,7 +4,7 @@ import QtQuick.Layouts
 // The goals of the goals note: how recently each moved, its milestones and its next step (changes 0014 and 0022).
 ColumnLayout {
     id: view
-    required property var panel  // shell.qml, which holds what the views share and calls the engines
+    required property var panel  // shell.qml, which holds what the rooms share and calls the engines
     readonly property bool unreadable: !!panel.viewData && panel.viewData.goals.note && panel.viewData.goals.rows.length === 0 && !panel.viewData.warnings.includes("goals_note_too_large")
     readonly property var goals: panel.viewData ? panel.viewData.goals.rows : []
     property string opened: ""      // the goal whose projects are being chosen

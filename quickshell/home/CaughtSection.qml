@@ -6,7 +6,9 @@ import QtQuick.Layouts
 // them and passes on what was pressed.
 ColumnLayout {
     id: view
-    required property var panel  // shell.qml, which holds what the views share and calls the engines
+    required property var panel  // shell.qml, which holds what the rooms share and calls the engines
+    required property var list   // CaughtRoom.qml, which holds the selection
+    readonly property int fresh: thoughts ? thoughts.rows.filter(r => ["ready", "plan"].includes(r.state)).length : 0
     readonly property bool idle: !caughtProcess.running && !unread
     property var thoughts: null         // the Catch view (change 0018); null = not read yet
     property bool unread: false  // another read was asked for while one was running
@@ -35,7 +37,7 @@ ColumnLayout {
         if (row.plan) draftPlan(row);
         if (row.state === "ready" || (row.state === "plan" && opened === row.id)) act(["read", row.id]);
         // Closing a read thought folds it into "earlier"; keep the selection on something that exists.
-        Qt.callLater(() => { let i = panel.entries().findIndex(e => e.kind === "caught" && e.row.id === row.id); panel.selection = Math.max(0, i) });
+        Qt.callLater(() => list.select(row.id));
     }
     function remove(row) {
         if (deleting !== row.id) { deleting = row.id; return }
@@ -50,7 +52,7 @@ ColumnLayout {
     }
     // Keys on an open card: ← → day, t time, a add.
     function key(event) {
-        let s = panel.selected();
+        let s = list.selected;
         if (!s || s.kind !== "caught" || opened !== s.row.id || !choosing(s.row)) return false;
         if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
             let n = (planDay.length === 10 ? Days.daysTo(planDay) : -1) + (event.key === Qt.Key_Right ? 1 : -1);
@@ -117,14 +119,14 @@ ColumnLayout {
         model: view.rows
         Rectangle {
             id: thought; required property var modelData; required property int index
-            readonly property bool picked: !!panel.isSelected("caught", modelData.id)
+            readonly property bool picked: !!list.isSelected(modelData.id)
             onPickedChanged: if (picked) panel.reveal(thought)
             readonly property bool open: view.opened === modelData.id
             readonly property bool fresh: modelData.state === "ready" || modelData.state === "plan"
             readonly property bool choosing: view.choosing(modelData)
             readonly property bool planned: modelData.state === "adding" || modelData.state === "added"
             Layout.fillWidth: true; implicitHeight: thoughtColumn.implicitHeight
-            color: open || thoughtHover.hovered || panel.isSelected("caught", modelData.id) ? Theme.p.selected : "transparent"
+            color: open || thoughtHover.hovered || list.isSelected(modelData.id) ? Theme.p.selected : "transparent"
             HoverHandler { id: thoughtHover }
             Column {
                 id: thoughtColumn; width: parent.width
@@ -139,7 +141,7 @@ ColumnLayout {
                     }
                     Small {
                         id: status; anchors { right: parent.right; rightMargin: 10; top: parent.top; topMargin: 10 }
-                        text: ({plan: "a plan? · " + (thought.modelData.plan ? Days.shortWhen(thought.modelData.plan.day) : ""), adding: "being added to your plan", added: "in your plan · " + (thought.modelData.task ? Days.shortWhen(thought.modelData.task.scheduled) : ""), ready: thought.modelData.from + " · " + thought.modelData.when, waiting: "the Council is looking into it", failed: "no answer came", read: thought.modelData.when, private: thought.modelData.when + " · private, never sent"})[thought.modelData.state]
+                        text: ({plan: "a plan? · " + (thought.modelData.plan ? Days.shortWhen(thought.modelData.plan.day) : ""), adding: "being added to your plan", added: "in your plan · " + (thought.modelData.task ? Days.shortWhen(thought.modelData.task.scheduled) : ""), ready: thought.modelData.from + " · " + thought.modelData.when, waiting: "on the way", failed: "no answer came", read: thought.modelData.when, private: thought.modelData.when + " · private, never sent"})[thought.modelData.state]
                     }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { panel.focusKeys(); view.toggle(thought.modelData) } }
                 }

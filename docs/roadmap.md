@@ -4,19 +4,21 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 
 **One thing at a time.** A new part starts after he has used the one before for a few days. When a trial fails, that part is changed or removed first.
 
-## Now: the pause
+## Now: the pause, and the rooms
 
 |Where|State|
 |---|---|
 |[YouTube and AsuraScans on the laptop](features/pause.md)|built, on trial until 18 January|
 |[PipePipe on the phone](features/pause.md#on-the-phone)|on trial with the laptop|
 |[AsuraScans in Fennec on the phone](features/pause.md#on-the-phone)|works on his phone; on trial with the others|
+|[The rooms of the panel](features/home.md)|in place of one long page; asked for by him on 28 December|
+|[Looking back](features/past.md)|on trial until 18 January|
 
 ## Next, in this order
 
 |#|What|Why here|
 |---|---|---|
-|1|**What actually helps.** Every two weeks one page: what was used, what it cost, what to change or remove|Four trials end by 10 January. Without it they end in a feeling|
+|1|**What actually helps.** Every two weeks one page, beside [looking back](features/past.md): what was used, what it cost, what to change or remove|Four trials end by 10 January. Without it they end in a feeling|
 |2|**Guess first, and what you know now.** Write what you think before an answer is shown; some evenings see both side by side|One idea in two halves, and it only needs thoughts that are caught already|
 |3|**Today on the phone.** The plan, START and done|The pause has brought the plan to the phone already|
 |4|**What it believes about you.** Facts, preferences and guesses on one page, each to correct or delete|Has to exist before the Council may speak first|
@@ -37,6 +39,7 @@ Later: working without internet through a small local model; other apps and site
 |10 January|Planning and closing a day|[see there](features/day.md)|
 |10 January|START, coming back, the Coach card, something to say|[see there](features/start.md)|
 |18 January|The pause|[see there](features/pause.md)|
+|18 January|Looking back|[see there](features/past.md)|
 
 ## Decided against
 

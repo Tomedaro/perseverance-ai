@@ -38,6 +38,8 @@ elif args[0] in ('let-go', 'undo-let-go'):
     if state_file:
         state_file.write_text(json.dumps(sorted(hidden)))
     print('{"ok":true}', flush=True)
+elif args[0] == 'look-back':
+    print('{"ok":true,"spans":[{"name":"A WEEK","days":7}],"today":"2026-12-15","direction":[],"lanes":[],"days":{}}', flush=True)
 elif args[0] in ('open', 'open-goals'):
     print('{"ok":true}', flush=True)
 else:

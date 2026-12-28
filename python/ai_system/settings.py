@@ -16,6 +16,8 @@ DEFAULTS = {
     # The landscape and the Plan view go from `first` to `last`; the evening close is offered from `evening`, and an
     # evening ends at `night`. From `late` on, PLAN means tomorrow.
     "first": "07:00", "last": "22:45", "evening": "18:00", "late": "21:00", "night": "04:00",
+    # What a day should hold at most, besides what repeats. The Plan view refuses more; TaskNotes does not.
+    "things": 3,
     # The panel pauses before these sites while something is planned: a name, also found in the site's address, and what
     # its page titles match (a JavaScript pattern, without the browser's own name at the end).
     "pause_sites": {"YouTube": "(^|[-)] )YouTube$", "AsuraScans": "(^|[-|–—] )Asura ?Scans( [-|–—]|$)"},
@@ -36,6 +38,7 @@ VAULT = Path(_chosen["vault"]).expanduser()
 MODELS = {"chatgpt": _chosen["model"], "claude": _chosen["claude_model"]}
 FIRST, LAST, EVENING, NIGHT = (minutes(_chosen[key]) for key in ("first", "last", "evening", "night"))
 PARTS = _chosen["parts"]
+THINGS = _chosen["things"]
 PAUSE_SITES = _chosen["pause_sites"]
 PHONE_APPS = _chosen["phone_apps"]
 STEP = 15  # minutes by which things are moved in a day
