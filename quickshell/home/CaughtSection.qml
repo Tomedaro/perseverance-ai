@@ -26,7 +26,6 @@ ColumnLayout {
     function reset() { opened = ""; deleting = ""; earlierShown = false }
     function write() { field.start() }
     function read() {
-        if (panel.catcher === "") return;
         if (caughtProcess.running) { unread = true; return }
         caughtProcess.running = true;
     }
@@ -136,7 +135,7 @@ ColumnLayout {
                         id: title; anchors { left: dot.right; leftMargin: 12; right: status.left; rightMargin: 14; top: parent.top; topMargin: 5 }
                         text: thought.open ? thought.modelData.text : thought.modelData.text.replace(/\s+/g, " ")
                         wrapMode: thought.open ? Text.Wrap : Text.NoWrap; elide: thought.open ? Text.ElideNone : Text.ElideRight
-                        font.family: Theme.face(text); font.pixelSize: Theme.px(text, 22); color: thought.fresh ? Theme.p.hi : Theme.p.text; glowing: thought.fresh
+                        size: 22; color: thought.fresh ? Theme.p.hi : Theme.p.text; glowing: thought.fresh
                     }
                     Small {
                         id: status; anchors { right: parent.right; rightMargin: 10; top: parent.top; topMargin: 10 }
@@ -147,8 +146,8 @@ ColumnLayout {
                 Column {
                     visible: thought.open; x: 31; width: parent.width - 45; spacing: 8; bottomPadding: 14
                     Loader { active: thought.open && thought.choosing; visible: active; width: parent.width; sourceComponent: Component { PlanCard { section: view; row: thought.modelData } } }
-                    Glow { visible: !!thought.modelData.task; text: thought.modelData.task ? Days.longWhen(thought.modelData.task.scheduled) : ""; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 26); color: Theme.p.hi }
-                    Glow { visible: thought.modelData.lead !== "" && !thought.choosing && !thought.planned; width: parent.width; wrapMode: Text.Wrap; text: thought.modelData.lead; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 26); color: Theme.p.hi }
+                    Glow { visible: !!thought.modelData.task; text: thought.modelData.task ? Days.longWhen(thought.modelData.task.scheduled) : ""; size: 26; color: Theme.p.hi }
+                    Glow { visible: thought.modelData.lead !== "" && !thought.choosing && !thought.planned; width: parent.width; wrapMode: Text.Wrap; text: thought.modelData.lead; size: 26; color: Theme.p.hi }
                     Text {
                         width: Math.min(parent.width, 640); wrapMode: Text.Wrap; textFormat: Text.PlainText; font.family: Theme.mono; font.pixelSize: 13; lineHeight: 1.35; color: Theme.p.read; visible: text !== "" && !thought.choosing
                         text: ({waiting: "Not answered yet.", failed: "The Council couldn't answer this one. Your thought is safe.", private: "Private. No model has seen this.", adding: "Being added to your plan.", added: thought.modelData.task ? "Task: " + thought.modelData.task.title : ""})[thought.modelData.state] || thought.modelData.why

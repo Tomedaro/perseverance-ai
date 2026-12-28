@@ -13,7 +13,7 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from ai_system import catch
+from ai_system import catch, settings
 
 PHONE = Path(__file__).resolve().parents[1] / "phone-catch"
 spec = importlib.util.spec_from_file_location("phone_catch_build", PHONE / "build.py")
@@ -166,6 +166,11 @@ class PhoneCatch(unittest.TestCase):
         self.assertEqual(both([ids["b"], "plan.2030-01-02.new"])["b"][0], "adding")
         catch.add_plans(laptop, state)
         self.assertEqual(both()["b"][0], "added")
+
+    def test_the_phone_means_the_same_hours_by_morning(self):
+        page = (PHONE / "thoughts.html").read_text(encoding="utf-8")  # it works without the laptop, so it has its own
+        for name, clock in settings.DEFAULTS["parts"].items():
+            self.assertIn(f"'{clock}': '{name.upper()}'", page)
 
     def test_what_is_picked_on_the_card(self):
         (self.root).mkdir(parents=True)

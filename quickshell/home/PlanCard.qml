@@ -7,7 +7,7 @@ Column {
     property var row
     readonly property bool dated: section.planDay.length === 10
     width: parent ? parent.width : 0; spacing: 9
-    Glow { width: parent.width; wrapMode: Text.Wrap; text: card.row.plan.title; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 26); color: Theme.p.hi }
+    Glow { width: parent.width; wrapMode: Text.Wrap; text: card.row.plan.title; size: 26; color: Theme.p.hi }
     Small { color: Theme.p.read; font.pixelSize: 13; text: section.planDay === "?" ? "That was for " + Days.longWhen(card.row.plan.day) + ". Pick a new day." : card.dated ? Days.longWhen(section.planDay) : "Which day?" }
     Row {
         spacing: 4

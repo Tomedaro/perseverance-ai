@@ -51,7 +51,7 @@ Tasks are read through `tasknotes_reader.py`, which runs `integrations/tasknotes
 ## Working here
 
 - **New views and bigger ideas go to the user first,** as three versions on a board that differ in idea, not in shade, and that work rather than show. The shape of `board.json` is at the top of `dev/board.html`. Small changes are just made; he sees them in the preview.
-- **`shell.qml` is being taken apart:** when a view changes, move it to its own file first, as a commit of its own. The state and the engine calls stay in `shell.qml` and are passed as `panel`; an `id` of another file happens to resolve in QML, so never rely on one.
+- **In the panel,** each view holds its own state in its own file and gets `shell.qml` as `panel`: `call`, `refresh`, `say` and what the views share. `shell.qml` holds home and the Coach's logic. An `id` of another file happens to resolve in QML, so never rely on one. A line of text is `CardField`, a title `Glow` with a `size`, dates and times `Days`.
 - **One page for each feature, always true.** Change it in the same commit. Small fixes need no document.
 - In the panel check, never add a fixed pause for something the panel does, nor a pixel position for a button: use `settled`, `keys` and `click LABEL`.
 - "Change 0021" in a comment means a record in Git: `git show full-system-2026-12:changes/0021-evening-close/SPEC.md`. That tag also holds the earlier system (session coach, recovery, bridges, task-initiation kernel).

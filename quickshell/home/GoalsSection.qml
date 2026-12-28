@@ -12,10 +12,10 @@ ColumnLayout {
     }
     spacing: 15
     Kicker { label: "GOALS"; side: "glow = recent progress · track = your milestones" }
-    RowLayout { visible: panel.viewData && !panel.viewData.goals.note; Glow { text: "No goals yet"; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 25) } Key { label: "PLAN"; onPressed: panel.askPlanner() } }
+    RowLayout { visible: panel.viewData && !panel.viewData.goals.note; Glow { text: "No goals yet"; size: 25 } Key { label: "PLAN"; onPressed: panel.askPlanner() } }
     ColumnLayout {
         visible: view.unreadable; Layout.fillWidth: true; spacing: 8
-        Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Your goals note has no goals the panel can read."; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 25) }
+        Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Your goals note has no goals the panel can read."; size: 25 }
         Small { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Give each goal its own ## heading, with - [ ] milestones under it. Put everything else below a second # heading." }
         Row { spacing: 8; Key { label: "OPEN GOALS"; onPressed: panel.action("open-goals", null) } Key { label: "ASK THE PLANNER"; onPressed: panel.askPlanner() } }
     }
@@ -29,10 +29,10 @@ ColumnLayout {
                 opacity: panel.reading || (panel.viewData && panel.viewData.state === "incomplete") ? 0.5 : 1
                 readonly property int nextIndex: modelData.milestones.findIndex(m => !m.done)
                 Column { id: nameColumn; width: 175; anchors.verticalCenter: parent.verticalCenter
-                    Glow { width: parent.width; elide: Text.ElideRight; text: goal.modelData.name; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 28); color: ["lit","warm"].includes(goal.modelData.recency) ? Theme.p.hi : goal.modelData.recency === "cooling" ? Theme.p.text : goal.modelData.recency === "dim" ? Theme.p.muted : Theme.p.faint; glow: goal.modelData.recency === "lit" ? 1 : goal.modelData.recency === "warm" ? 0.7 : goal.modelData.recency === "cooling" ? 0.3 : 0.1; glowing: !["cold","none"].includes(goal.modelData.recency) }
+                    Glow { width: parent.width; elide: Text.ElideRight; text: goal.modelData.name; size: 28; color: ["lit","warm"].includes(goal.modelData.recency) ? Theme.p.hi : goal.modelData.recency === "cooling" ? Theme.p.text : goal.modelData.recency === "dim" ? Theme.p.muted : Theme.p.faint; glow: goal.modelData.recency === "lit" ? 1 : goal.modelData.recency === "warm" ? 0.7 : goal.modelData.recency === "cooling" ? 0.3 : 0.1; glowing: !["cold","none"].includes(goal.modelData.recency) }
                     Small { text: goal.modelData.label; color: Theme.p.muted }
                     Small {
-                        visible: panel.dayer !== ""; width: parent.width; elide: Text.ElideRight
+                        width: parent.width; elide: Text.ElideRight
                         text: (view.opened === goal.modelData.name ? "▾ " : "▸ ") + (goal.modelData.projects.join(", ") || "choose a project")
                         color: projectMouse.containsMouse || view.opened === goal.modelData.name ? Theme.p.hi : Theme.p.muted
                         MouseArea { id: projectMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { panel.focusKeys(); view.opened = view.opened === goal.modelData.name ? "" : goal.modelData.name } }
@@ -57,7 +57,7 @@ ColumnLayout {
                 }
                 Column { id: nextColumn; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: Math.max(100, parent.width - 535); spacing: 4
                     Small { text: "NEXT STEP" }
-                    Glow { visible: goal.modelData.next !== null; width: parent.width; text: goal.modelData.next ? goal.modelData.next.title + (goal.modelData.next.when ? " · " + goal.modelData.next.when : "") : ""; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 22) }
+                    Glow { visible: goal.modelData.next !== null; width: parent.width; text: goal.modelData.next ? goal.modelData.next.title + (goal.modelData.next.when ? " · " + goal.modelData.next.when : "") : ""; elide: Text.ElideRight; size: 22 }
                     Row { visible: goal.modelData.next === null; spacing: 8; Small { text: "no next step"; anchors.verticalCenter: parent.verticalCenter } Key { label: "PLAN"; onPressed: panel.plan() } }
                 }
             }
@@ -70,7 +70,7 @@ ColumnLayout {
         }
     }
     Flow {
-        visible: panel.dayer !== "" && !!panel.viewData && panel.viewData.goals.not_goals.length > 0; Layout.fillWidth: true; spacing: 6
+        visible: !!panel.viewData && panel.viewData.goals.not_goals.length > 0; Layout.fillWidth: true; spacing: 6
         Small { height: 26; verticalAlignment: Text.AlignVCenter; text: "Not goals. Press one to bring it back:" }
         Repeater { model: panel.viewData ? panel.viewData.goals.not_goals : []; Key { required property string modelData; label: modelData; onPressed: { view.opened = modelData; panel.linkGoal(modelData, []) } } }
     }

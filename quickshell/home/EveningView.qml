@@ -18,7 +18,6 @@ ColumnLayout {
     readonly property int now: day ? (day.after_midnight ? 1440 : panel.clockAfter(day.now, readAt)) : panel.homeNow
     readonly property var loose: day ? day.loose.filter(r => !items.some(i => i.id === r.id)) : []
     function open() {
-        if (panel.dayer === "") { panel.askPlanner(); return }
         panel.showing = "evening";
         day = null; items = []; lines = {}; picked = ""; adding = false; failed = false; say = ""; busy = "reading";
         let turn = ++turns;
@@ -119,7 +118,7 @@ ColumnLayout {
                 RowLayout { x: 10; width: parent.width - 20; height: closeRow.open ? 42 : 34; spacing: 10
                     Small { Layout.preferredWidth: 46; text: closeRow.modelData.at || "—"; font.pixelSize: 13; color: closeRow.finished ? Theme.p.muted : Theme.p.read }
                     Flag { n: closeRow.index + 1; mine: closeRow.finished; opacity: closeRow.leaving || closeRow.modelData.done ? 0.4 : 1 }
-                    Glow { Layout.fillWidth: true; text: closeRow.modelData.title; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 23); font.strikeout: closeRow.modelData.done; color: closeRow.modelData.done || closeRow.leaving ? Theme.p.faint : closeRow.finished ? Theme.p.hi : Theme.p.text; glowing: closeRow.modelData.choice === "done" }
+                    Glow { Layout.fillWidth: true; text: closeRow.modelData.title; elide: Text.ElideRight; size: 23; font.strikeout: closeRow.modelData.done; color: closeRow.modelData.done || closeRow.leaving ? Theme.p.faint : closeRow.finished ? Theme.p.hi : Theme.p.text; glowing: closeRow.modelData.choice === "done" }
                     Small { visible: !closeRow.open; text: closeRow.modelData.done ? "done" : closeRow.modelData.id.startsWith("note:") ? "time block" : "repeats, tick it in TaskNotes" }
                     Repeater {
                         model: closeRow.open ? [["DONE", "done"], [view.day && view.day.after_midnight ? Days.dayName(view.day.next).toUpperCase() : "TOMORROW", "tomorrow"], ["LET GO", "let go"]] : []
@@ -149,7 +148,7 @@ ColumnLayout {
                 id: alsoRow; required property var modelData; Layout.fillWidth: true; implicitHeight: 32; color: alsoMouse.containsMouse ? Theme.p.selected : "transparent"
                 RowLayout { anchors { fill: parent; leftMargin: 10; rightMargin: 10 } spacing: 10
                     Rectangle { implicitWidth: 13; implicitHeight: 13; color: "transparent"; border.color: alsoMouse.containsMouse ? Theme.p.hi : Theme.p.control }
-                    Glow { Layout.fillWidth: true; text: alsoRow.modelData.title; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 21) }
+                    Glow { Layout.fillWidth: true; text: alsoRow.modelData.title; elide: Text.ElideRight; size: 21 }
                     Small { text: alsoRow.modelData.since ? "from " + alsoRow.modelData.since : alsoRow.modelData.project || "" }
                 }
                 MouseArea { id: alsoMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { panel.focusKeys(); view.addFinished(alsoRow.modelData) } }

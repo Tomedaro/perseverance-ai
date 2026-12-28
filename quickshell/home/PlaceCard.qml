@@ -18,7 +18,7 @@ Rectangle {
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 5
                 Small { text: card.running ? "YOU STARTED THIS AT " + card.row.since : (card.row.started ? "YOU STARTED THIS · " : "YOU STOPPED HERE · ") + card.row.when.toUpperCase() }
-                Glow { Layout.fillWidth: true; text: card.row.title; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 34); color: Theme.p.hi }
+                Glow { Layout.fillWidth: true; text: card.row.title; elide: Text.ElideRight; size: 34; color: Theme.p.hi }
                 Line { visible: card.row.line !== ""; text: card.row.line }
                 Small { visible: text !== ""; color: Theme.p.hi; text: panel.readyLine(card.row) }
                 OpensLine { panel: card.panel; Layout.fillWidth: true; visible: card.row.id !== ""; row: card.row; verb: card.running ? "START" : "CONTINUE" }
@@ -33,7 +33,7 @@ Rectangle {
             Key { visible: !card.running; label: "FORGET THIS PLACE"; onPressed: panel.setPlace(["forget", card.row.id], null, "Forgotten. “" + card.row.title + "” itself stays in your tasks.", true) }
             Key { label: "NOTE"; onPressed: panel.action("open", card.row) }
             Item { Layout.fillWidth: true }
-            Key { visible: panel.nowHidden && panel.dayer !== ""; label: panel.viewData && panel.viewData.state === "empty" ? "PLAN" : "CHANGE THE DAY"; onPressed: panel.plan() }
+            Key { visible: panel.nowHidden; label: panel.viewData && panel.viewData.state === "empty" ? "PLAN" : "CHANGE THE DAY"; onPressed: panel.plan() }
         }
         ColumnLayout {
             visible: panel.asking !== ""; Layout.fillWidth: true; spacing: 9

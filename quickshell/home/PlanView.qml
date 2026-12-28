@@ -118,7 +118,7 @@ ColumnLayout {
     spacing: 10
     RowLayout {
         Layout.fillWidth: true; spacing: 10
-        Glow { text: view.day ? "YOUR " + Days.fromIso(view.day.day).toLocaleDateString(Qt.locale("en_GB"), "dddd").toUpperCase() : "READING…"; font.family: Theme.crt; font.pixelSize: 22; font.letterSpacing: 2; color: Theme.p.hi }
+        Glow { text: view.day ? "YOUR " + Days.fromIso(view.day.day).toLocaleDateString(Qt.locale("en_GB"), "dddd").toUpperCase() : "READING…"; size: 22; font.letterSpacing: 2; color: Theme.p.hi }
         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.p.border }
         Key { label: "TODAY"; picked: !!view.day && !view.day.tomorrow; onPressed: view.open(false) }
         Key { label: "TOMORROW"; picked: !!view.day && view.day.tomorrow; onPressed: view.open(true) }
@@ -161,7 +161,7 @@ ColumnLayout {
                         Layout.fillWidth: true; spacing: 10
                         Small { Layout.preferredWidth: 46; text: planRow.modelData.at || "—"; font.pixelSize: 13; color: Theme.p.read }
                         Flag { n: planRow.index + 1; mine: planRow.modelData.mine }
-                        Glow { Layout.fillWidth: true; text: planRow.modelData.title; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 23); color: Theme.p.hi }
+                        Glow { Layout.fillWidth: true; text: planRow.modelData.title; elide: Text.ElideRight; size: 23; color: Theme.p.hi }
                         Small { text: (planRow.modelData.dur ? Days.lengthOf(planRow.modelData.dur) : "how long?") + " · " + (planRow.modelData.fixed ? "repeats" : planRow.modelData.mine ? "yours" : "suggested") }
                         Key { visible: !planRow.modelData.fixed && (planRow.picked || view.over); label: !planRow.modelData.mine ? "LEAVE OUT" : view.day && view.day.tomorrow ? "NOT TOMORROW" : "NOT TODAY"; onPressed: view.drop(planRow.modelData) }
                     }
@@ -177,7 +177,7 @@ ColumnLayout {
                 }
             }
         }
-        Glow { visible: !!view.day && view.items.length === 0; Layout.topMargin: 6; text: view.busy === "drafting" ? "Nothing here yet." : "An open day. That's allowed."; font.family: Theme.crt; font.pixelSize: 25 }
+        Glow { visible: !!view.day && view.items.length === 0; Layout.topMargin: 6; text: view.busy === "drafting" ? "Nothing here yet." : "An open day. That's allowed."; size: 25 }
     }
     ColumnLayout {
         visible: view.adding; Layout.fillWidth: true; spacing: 2
@@ -188,7 +188,7 @@ ColumnLayout {
                 id: addRow; required property var modelData; Layout.fillWidth: true; implicitHeight: 32; color: addMouse.containsMouse ? Theme.p.selected : "transparent"
                 RowLayout { anchors { fill: parent; leftMargin: 10; rightMargin: 10 } spacing: 10
                     Rectangle { implicitWidth: 40; implicitHeight: 20; color: "transparent"; border.color: Theme.p.control; Small { anchors.centerIn: parent; text: addRow.modelData.dur ? Days.lengthOf(addRow.modelData.dur) : "?" } }
-                    Glow { Layout.fillWidth: true; text: addRow.modelData.title; elide: Text.ElideRight; font.family: Theme.face(text); font.pixelSize: Theme.px(text, 21) }
+                    Glow { Layout.fillWidth: true; text: addRow.modelData.title; elide: Text.ElideRight; size: 21 }
                     Small { text: addRow.modelData.id.startsWith("caught:") ? "caught" : addRow.modelData.since ? "from " + addRow.modelData.since : addRow.modelData.project || "" }
                 }
                 MouseArea { id: addMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { panel.focusKeys(); view.add(addRow.modelData) } }

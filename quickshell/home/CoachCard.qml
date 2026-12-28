@@ -21,7 +21,7 @@ Rectangle {
                 Layout.fillWidth: true; spacing: 9
                 Flame {}
                 Small { visible: !["done", "after"].includes(panel.coach); Layout.fillWidth: true; wrapMode: Text.Wrap; text: panel.coach === "learn" ? panel.placeSay.toUpperCase() : panel.coach === "reply" && panel.step !== "" ? "A SMALLER STEP" : ["speak", "said"].includes(panel.coach) ? "PREPARED FOR YOU · SPEAKING" : "SINCE " + coachCard.task.since }
-                Loud { visible: ["done", "after"].includes(panel.coach); font.pixelSize: Theme.px(text, 21); text: panel.coach === "after" ? panel.coachTold : panel.placeSay }
+                Loud { visible: ["done", "after"].includes(panel.coach); size: 21; text: panel.coach === "after" ? panel.coachTold : panel.placeSay }
                 Key { visible: panel.coach === "done" && panel.placeUndo; label: "UNDO"; onPressed: panel.setPlace(["undo-place"], null, "Undone.", false) }
                 Key { visible: !["learn", "done"].includes(panel.coach); label: "–"; onPressed: panel.showCoach("small") }
             }
@@ -34,7 +34,7 @@ Rectangle {
                 Key { visible: panel.onHyprland && panel.taskMonitor === "" && !!panel.onTask && panel.onTask.back; filled: true; label: "BACK TO IT"; onPressed: panel.carryOn() }
                 Key { label: "STOP HERE"; onPressed: panel.showCoach("stop") }
                 Key { label: "FINISHED"; onPressed: panel.finishTask() }
-                Key { visible: panel.dayer !== ""; label: "I'M STUCK"; onPressed: { panel.steps = []; panel.showCoach("stuck") } }
+                Key { label: "I'M STUCK"; onPressed: { panel.steps = []; panel.showCoach("stuck") } }
                 Key { visible: panel.offerStop; label: "STOP PREPARING"; onPressed: panel.stopPreparing() }
                 Key { visible: !!panel.onTask && panel.putAwayId === panel.onTask.id; label: "BRING IT BACK"; onPressed: panel.bringBack() }
             }
