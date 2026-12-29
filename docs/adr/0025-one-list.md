@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-29, by the user ("go"), after an unflattering review he had asked for. Replaces KEEP THIS DAY of [ADR 0015](0015-keeping-a-day.md) and CLOSE THE DAY of [ADR 0016](0016-marking-tasks-done.md). Their limits on what may change in a note hold.
+Accepted, 2026-12-29, by the user ("go"), after an unflattering review he had asked for; tried in the preview and installed at his word the same day. Replaces KEEP THIS DAY of [ADR 0015](0015-keeping-a-day.md) and CLOSE THE DAY of [ADR 0016](0016-marking-tasks-done.md). Their limits on what may change in a note hold.
 
 ## Context
 

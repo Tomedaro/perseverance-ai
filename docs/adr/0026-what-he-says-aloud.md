@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-29, by the user ("go"), to a plan that named it: speaking turned into text on his laptop, one correction, and one recording a month. Extends [ADR 0019](0019-preparing-something-to-say.md), where nothing listened.
+Accepted, 2026-12-29, by the user ("go"), to a plan that named it: speaking turned into text on his laptop, one correction, and one recording a month. Installed at his word the same day. Extends [ADR 0019](0019-preparing-something-to-say.md), where nothing listened.
 
 ## Context
 
