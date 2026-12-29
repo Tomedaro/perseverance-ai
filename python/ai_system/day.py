@@ -322,7 +322,7 @@ def main(argv: list[str] | None = None) -> int:
         "drop": lambda: aloud.recording(settings.state_dir("aloud"), args.recording).unlink(),
         "talk": talked,
         "accept": lambda: talk.accept(vault, said(), state, **here),
-        "take-back": lambda: talk.take_back(vault, said(), state, home_dir=home_dir),
+        "take-back": lambda: talk.take_back(vault, said(), state, **here),
         "link": lambda: goals.save_link(home_dir, args.goal, None if args.not_a_goal else args.projects),
     }
     try:

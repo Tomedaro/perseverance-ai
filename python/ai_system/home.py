@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 from . import aloud, catch, change, goals, kits, model, past, pause, phone, prepare, resume, settings, tasks, today
 from .files import Told, read_json, write_state
 from .notes import Target, note_headings, resolve_note, target_uri
-from .reminders import mark_planned, planned_days
+from .reminders import planned_days
 from .start import Desktop, Session
 from .tasknotes_reader import MAX_TASKS, read_snapshot
 
@@ -337,15 +337,6 @@ def talk_with(state_dir: Path) -> str:
     return chosen if chosen in model.NAMES else model.CHATGPT
 
 
-def _planned(state_dir: Path, row_id: str, projects: list[str], days: list[str], now: datetime) -> list[str]:
-    """Something was put on these days. Gives the task when something to say should be ready for it."""
-    days = [day for day in days if day]
-    for day in days:
-        mark_planned(state_dir.parent, day)
-    soon = any((datetime.fromisoformat(day).date() - now.date()).days <= 1 for day in days)
-    return [row_id] if soon and prepare.load(state_dir)["allowed"].get(prepare.language(projects)) is True else []
-
-
 # --- Command line ----------------------------------------------------------------
 
 def _emit(data: dict[str, Any]) -> None:
@@ -466,11 +457,11 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
         task = home().tasks.get(row)
         _done(task)
         return {"ok": True, "said": change.change(vault, task, args.what, state_dir, now),
-                "prepare": _planned(state_dir, row, tasks.projects_of(task), change.days_of(args.what), now)}
+                "prepare": change.to_prepare(state_dir, row, tasks.projects_of(task), change.day_of(args.what), now)}
     if command == "add":
         asked = said()
         told, row = change.add(vault, asked, state_dir, now)
-        return {"ok": True, "said": told, "prepare": _planned(state_dir, row, [asked.get("project") or ""], [(asked.get("day") or "")[:10]], now)}
+        return {"ok": True, "said": told, "prepare": change.to_prepare(state_dir, row, [asked.get("project") or ""], (asked.get("day") or "")[:10], now)}
     if command == "undo-change":
         return {"ok": True, "said": change.undo(vault, state_dir, now)}
     {"back": lambda: back(state_dir, now=now, desktop=desktop()),

@@ -22,7 +22,6 @@ from .files import Refused, Told, locked, read_json, replace_file, revision, wri
 from .kits import kit_for
 from .notes import resolve_note
 from .pause import PHONE, phone_app
-from .reminders import mark_planned
 
 NAME = re.compile(r"\d{13}-[0-9a-f]{4}")
 TASK = re.compile(r"done|let-go|no-day|day:\d{4}-\d\d-\d\d(T\d\d:\d\d)?")
@@ -66,8 +65,6 @@ def _change_task(vault: Path, one: Mapping[str, Any], open_tasks: Mapping[str, A
     if present[:REV] != one.get("rev") and present not in mine:
         raise Told("It was changed on the laptop meanwhile, so I left it alone.")
     change.change(vault, task, what, state_dir, now, at=one["at"], keep=keep)
-    for day in change.days_of(what):
-        mark_planned(state_dir.parent, day)
 
 
 def _do(vault: Path, one: Mapping[str, Any], open_tasks: Mapping[str, Any], ways: Mapping[str, Any], state_dir: Path, now: datetime,

@@ -5,8 +5,10 @@ from __future__ import annotations
 import unittest
 from datetime import timedelta
 
-from ai_system import goals, home, talk, tasks
+from ai_system import change as changes
+from ai_system import goals, home, prepare, resume, talk, tasks
 from ai_system.files import Refused, Told
+from ai_system.reminders import planned_days
 from day_smoke import Model, Scratch
 from home_smoke import t
 from same_vault import reuse_reads
@@ -62,7 +64,7 @@ class Talk(Scratch):
         return talk.accept(self.vault, {"talk": talk_id, "changes": list(changes)}, self.state, now=self.now, home_dir=self.home)
 
     def back(self, one):
-        return talk.take_back(self.vault, {"talk": "1", "id": one["id"]}, self.state, home_dir=self.home)
+        return talk.take_back(self.vault, {"talk": "1", "id": one["id"]}, self.state, now=self.now, home_dir=self.home)
 
     def shown(self, *changes, **more):
         return [(c["head"], c["old"], c["new"], c["more"]) for c in self.answer(*changes, **more)["changes"]]
@@ -175,7 +177,7 @@ class Talk(Scratch):
                             change("move task", task=at["letter"], day="2026-12-01", time="19:30", minutes=15), change("let go task", task=at["photos"]),
                             change("new task", text="Ask Marie", project="French", day="2026-11-29"))["changes"]
         for order in (found, found[::-1], found[2:] + found[:2]):
-            self.assertEqual(self.accept(*found), {"ok": True, "done": [c["id"] for c in found], "failed": []})
+            self.assertEqual(self.accept(*found), {"ok": True, "done": [c["id"] for c in found], "failed": [], "prepare": []})
             letter = self.text("letter")
             self.assertIn('planned: "2026-12-01T19:30"', letter.replace("'", '"'))
             self.assertIn("estimate: 15", letter)
@@ -215,7 +217,7 @@ class Talk(Scratch):
         with self.assertRaisesRegex(Told, "changed since"):
             self.back(fresh[0])
         with self.assertRaisesRegex(Told, "any more"):  # another conversation
-            talk.take_back(self.vault, {"talk": "2", "id": fresh[0]["id"]}, self.state, home_dir=self.home)
+            talk.take_back(self.vault, {"talk": "2", "id": fresh[0]["id"]}, self.state, now=self.now, home_dir=self.home)
 
     def test_what_he_says_is_done_is_marked_done_and_lights_its_goal(self):
         self.answer()
@@ -234,6 +236,92 @@ class Talk(Scratch):
         self.assertEqual(digest(self.vault), before)
         for bad in (change("task done", task=letter, day="2026-11-29"), change("task done", task=letter, day="soon"), change("task done", task=self.label["drill"])):
             self.assertEqual(self.answer(bad)["changes"], [], bad)
+
+    # What follows a change
+
+    LETTER = "task:Tasks/letter.md"
+
+    def place(self, id=LETTER):
+        """Whether the task is started, and its line."""
+        state = resume.load(self.home, self.now)
+        return bool(state["on"] and state["on"]["id"] == id), state["places"].get(id, {}).get("line")
+
+    def test_a_change_has_the_same_consequences_as_in_tasks(self):
+        prepare.allow(self.home, "French", True)
+        self.answer()
+        letter, before = self.label["letter"], self.text("letter")
+        tomorrow = (True, "half a page")
+        for what, card in {"done": change("task done", task=letter), "let-go": change("let go task", task=letter),
+                           "day:2026-11-29": change("move task", task=letter, day="2026-11-29"), "day:2026-11-28": change("move task", task=letter, day="2026-11-28"),
+                           "day:2026-12-05": change("move task", task=letter, day="2026-12-05"), "length:15": change("move task", task=letter, minutes=15)}.items():
+            found = []
+            for here in (True, False):
+                (self.home.parent / "day/days.json").unlink(missing_ok=True)
+                resume.begin(self.home, self.LETTER, self.now)
+                resume.change_line(self.home, self.LETTER, "half a page", self.now)
+                if here:
+                    task = home.read_home(self.vault, self.now, kit_dir=self.tmp / "kits", state_dir=self.home).tasks[self.LETTER]
+                    changes.change(self.vault, task, what, self.home, self.now)
+                    ready = changes.to_prepare(self.home, self.LETTER, ["French"], changes.day_of(what), self.now)
+                else:
+                    one = self.answer(card)["changes"][0]
+                    ready = self.accept(one)["prepare"]
+                found.append((self.place(), planned_days(self.home.parent), ready))
+                if here:
+                    changes.undo(self.vault, self.home, self.now)
+                else:
+                    self.back(one)
+                self.assertEqual((self.place(), self.text("letter")), (tomorrow, before), what)
+            self.assertEqual(found[0], found[1], what)
+        self.assertEqual(self.accept(*self.answer(change("new task", text="Ask Marie", project="French", day="2026-11-29"))["changes"])["prepare"],
+                         [f"task:{tasks.tasks_folder(self.vault)}/Ask Marie.md"])
+
+    def test_taking_back_gives_the_start_back_only_when_nothing_else_ends_it(self):
+        t(self.vault, "letter", scheduled="2026-11-28", projects=("French",))
+        self.answer()
+        letter = self.label["letter"]
+        resume.begin(self.home, self.LETTER, self.now)
+        resume.change_line(self.home, self.LETTER, "half a page", self.now)
+        first = self.answer(change("move task", task=letter, day="2026-12-01"))["changes"][0]
+        self.accept(first)
+        self.answer()  # its label is another one now
+        second = self.answer(change("move task", task=self.label["letter"], day="2026-12-02"))["changes"][0]
+        self.accept(second)
+        self.back(first)
+        self.assertEqual(self.place(), (False, "half a page"))  # the other card still moves it away
+        self.back(second)
+        self.assertEqual(self.place(), (True, "half a page"))
+        self.answer()
+        # He stopped with a line of his own meanwhile: that counts.
+        one = self.answer(change("move task", task=self.label["letter"], day="2026-12-01"))["changes"][0]
+        self.accept(one)
+        resume.begin(self.home, self.LETTER, self.now + timedelta(minutes=5))
+        resume.stop(self.home, "the last line is missing", self.now + timedelta(minutes=9))
+        self.back(one)
+        self.assertEqual(self.place(), (False, "the last line is missing"))
+        # Another one was started since: it stays the started one.
+        resume.begin(self.home, self.LETTER, self.now)
+        one = self.answer(change("task done", task=self.label["letter"]))["changes"][0]
+        self.accept(one)
+        resume.begin(self.home, "task:Tasks/photos.md", self.now)
+        self.back(one)
+        self.assertEqual((self.place()[0], self.place("task:Tasks/photos.md")[0]), (False, True))
+
+    def test_a_started_task_that_is_renamed_stays_started(self):
+        self.answer()
+        resume.begin(self.home, self.LETTER, self.now)
+        resume.change_line(self.home, self.LETTER, "half a page", self.now)
+        name = self.answer(change("rename task", task=self.label["letter"], text="Cover letter"))["changes"][0]
+        self.accept(name)
+        self.assertEqual((self.place(), self.place("task:Tasks/Cover letter.md")), ((False, None), (True, "half a page")))
+        self.answer()
+        done = self.answer(change("task done", task=self.label["Cover letter"]))["changes"][0]
+        self.accept(done)
+        self.assertEqual(self.place("task:Tasks/Cover letter.md"), (False, None))
+        self.back(name)  # below a finished one: the other card stands
+        self.assertEqual(self.place(), (False, None))
+        self.back(done)
+        self.assertEqual(self.place(), (True, "half a page"))
 
     def test_he_never_sees_the_labels_of_the_prompt(self):
         self.answer()

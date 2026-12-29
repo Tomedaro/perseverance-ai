@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from . import home, tasks
-from .files import Refused, Told, read_json, revision, write_state
+from .files import Refused, Told, change_state, revision, write_state
 from .model import CHATGPT, DAILY_CALLS, Question
 from .notes import resolve_note
 from .tasknotes_reader import read_snapshot
@@ -24,11 +24,14 @@ class State:
         write_state(self.folder / name, value)
 
     def count_call(self, question: Question) -> None:
-        value, today = read_json(self.folder / "days.json"), date.today().isoformat()
-        calls = value.get("calls", 0) if value.get("calls_day") == today else 0
-        if calls >= DAILY_CALLS:
-            raise Told(question.limit(DAILY_CALLS))
-        self.write("days.json", {**value, "calls_day": today, "calls": calls + 1})
+        today = date.today().isoformat()
+
+        def one_more(value: dict[str, Any]) -> dict[str, Any]:
+            calls = value.get("calls", 0) if value.get("calls_day") == today else 0
+            if calls >= DAILY_CALLS:
+                raise Told(question.limit(DAILY_CALLS))
+            return {**value, "calls_day": today, "calls": calls + 1}
+        change_state(self.folder / "days.json", one_more)
 
 
 def read_whole(vault: Path, now: datetime, state_dir: Path) -> dict[str, Any]:

@@ -9,7 +9,7 @@ import os
 import stat
 import tempfile
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 MAX_STATE = 256 * 1024
 
@@ -68,7 +68,7 @@ def write_state(path: Path, value: dict[str, Any]) -> None:
 def locked(path: Path, *, wait: bool = True) -> Iterator[bool]:
     """Private state that several engines change: read, change and write it under one lock. False: another one has it."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with path.open("w") as file:
+    with os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT, 0o600), "w") as file:
         try:
             fcntl.flock(file, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
         except BlockingIOError:
@@ -86,3 +86,9 @@ def read_json(path: Path, limit: int = MAX_STATE) -> dict[str, Any]:
     except (OSError, ValueError):
         return {}
     return value if isinstance(value, dict) else {}
+
+
+def change_state(path: Path, change: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
+    """Reads private state, changes it and writes it, while no other engine does."""
+    with locked(path.with_suffix(".lock")):
+        write_state(path, change(read_json(path)))

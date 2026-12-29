@@ -18,6 +18,7 @@ from unittest import mock
 from ai_system import catch
 from ai_system.files import Refused
 from ai_system.model import CodexModel
+from ai_system.reminders import planned_days
 
 GOOD = {"lead": "Say « j’ai bien mangé ».", "why": "It is what people say."}
 
@@ -261,7 +262,7 @@ class Catch(unittest.TestCase):
         self.phone_mark(id, f"plan.{self.in_days(2)}T1030")
         self.assertEqual(self.row(id)["state"], "adding")
         self.answer(Model())
-        self.assertEqual(list(self.tasks()), ["Go to the Chinese church"])
+        self.assertEqual((list(self.tasks()), planned_days(self.state.folder)), (["Go to the Chinese church"], [self.in_days(2)]))
         self.assertIn(f'scheduled: "{self.in_days(2)}T10:30"', self.tasks()["Go to the Chinese church"])
         row = self.row(id)
         self.assertEqual((row["state"], row["task"]["scheduled"]), ("added", f"{self.in_days(2)}T10:30"))

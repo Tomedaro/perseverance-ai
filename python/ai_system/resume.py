@@ -9,12 +9,13 @@ A start is what the user pressed, not evidence of work.
 """
 from __future__ import annotations
 
+import functools
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from . import settings
-from .files import one_line, read_json, write_state
+from .files import locked, one_line, read_json, write_state
 
 MAX_LINE = 300
 MAX_PLACES = 100
@@ -75,8 +76,18 @@ def clean(line: Any) -> str:
     return one_line("".join(c if c.isprintable() else " " for c in text), MAX_LINE)
 
 
+def _alone(change: Callable) -> Callable:
+    """Several engines change this file: each reads and writes it under one lock. None of these may call another."""
+    @functools.wraps(change)
+    def run(state_dir: Path, *args: Any, **more: Any) -> Any:
+        with locked(state_dir / "resume.lock"):
+            return change(state_dir, *args, **more)
+    return run
+
+
 # --- What the user presses ---------------------------------------------------------
 
+@_alone
 def begin(state_dir: Path, row_id: str, now: datetime) -> None:
     state = load(state_dir, now)
     if state["on"] and state["on"]["id"] != row_id:
@@ -85,6 +96,7 @@ def begin(state_dir: Path, row_id: str, now: datetime) -> None:
     _save(state_dir, state)
 
 
+@_alone
 def set_workspace(state_dir: Path, row_id: str, workspace: str | None, session: str | None) -> None:
     state = _read(state_dir)
     if state["on"] and state["on"]["id"] == row_id:
@@ -92,6 +104,7 @@ def set_workspace(state_dir: Path, row_id: str, workspace: str | None, session: 
         _save(state_dir, state)
 
 
+@_alone
 def stop(state_dir: Path, line: Any, now: datetime) -> bool:
     before, state = load(state_dir, now), load(state_dir, now)
     if not state["on"]:
@@ -102,6 +115,7 @@ def stop(state_dir: Path, line: Any, now: datetime) -> bool:
     return True
 
 
+@_alone
 def change_line(state_dir: Path, row_id: str, line: Any, now: datetime) -> bool:
     before, state = load(state_dir, now), load(state_dir, now)
     if row_id not in state["places"]:
@@ -113,6 +127,7 @@ def change_line(state_dir: Path, row_id: str, line: Any, now: datetime) -> bool:
     return True
 
 
+@_alone
 def forget(state_dir: Path, row_id: str, now: datetime) -> bool:
     before, state = load(state_dir, now), load(state_dir, now)
     if state["places"].pop(row_id, None) is None:
@@ -121,6 +136,7 @@ def forget(state_dir: Path, row_id: str, now: datetime) -> bool:
     return True
 
 
+@_alone
 def undo(state_dir: Path) -> bool:
     before = _read(state_dir)["before"]
     if not isinstance(before, dict):
@@ -131,34 +147,53 @@ def undo(state_dir: Path) -> bool:
 
 # --- A change to the task ------------------------------------------------------------
 
-def snapshot(state_dir: Path, row_ids: list[str], now: datetime) -> dict[str, Any]:
-    """What a change to these tasks is about to end or move, for its undo."""
-    state = load(state_dir, now)
-    return {"on": state["on"] if state["on"] and state["on"]["id"] in row_ids else None,
-            "places": {i: state["places"].get(i) for i in row_ids}}
-
-
-def settle(state_dir: Path, row_id: str, now: datetime, *, over: bool) -> None:
-    """A task that is `over` has no place to come back to. One that waits for another day is left, and keeps its line."""
-    state = load(state_dir, now)
+def _settle(state: dict[str, Any], row_id: str, now: datetime, over: bool) -> None:
     if state["on"] and state["on"]["id"] == row_id:
         _leave(state, now.timestamp(), started=False)
     if over:
         state["places"].pop(row_id, None)
+
+
+@_alone
+def settle(state_dir: Path, row_id: str, now: datetime, *, over: bool) -> None:
+    """A task that is `over` has no place to come back to. One that waits for another day is left, and keeps its line."""
+    state = load(state_dir, now)
+    _settle(state, row_id, now, over)
     _save(state_dir, state)
 
 
-def restore(state_dir: Path, old: Any, now: datetime) -> None:
-    if not isinstance(old, dict):
-        return
+def way_back(state_dir: Path, row_id: str, now: datetime, over: bool | None) -> dict[str, Any]:
+    """What `settle` is about to end or move, for UNDO, and the place it will leave. `over` None: it is not called."""
     state = load(state_dir, now)
-    for row_id, value in (old.get("places") or {}).items():
-        if value is None:
-            state["places"].pop(row_id, None)
-        else:
-            state["places"][row_id] = value
-    state["on"] = state["on"] or old.get("on")
+    way = {"on": state["on"] if state["on"] and state["on"]["id"] == row_id else None, "place": state["places"].get(row_id)}
+    if over is not None:
+        _settle(state, row_id, now, over)
+    return {**way, "left": state["places"].get(row_id)}
+
+
+@_alone
+def restore(state_dir: Path, row_id: str, way: Any, now: datetime) -> None:
+    """What he did with the task since then counts more than the way back: a line of his is never replaced by an older one."""
+    state = load(state_dir, now)
+    if not isinstance(way, dict) or state["places"].get(row_id) != way.get("left"):
+        return
+    state["places"].pop(row_id, None)
+    if way.get("place"):
+        state["places"][row_id] = way["place"]
+    if way.get("on") and not state["on"]:
+        state["on"] = {**way["on"], "id": row_id}
     _save(state_dir, _valid(state))
+
+
+@_alone
+def rename(state_dir: Path, old: str, new: str, now: datetime) -> None:
+    """The note of a task has another name: its place and its start go along."""
+    state = load(state_dir, now)
+    if old in state["places"]:
+        state["places"][new] = state["places"].pop(old)
+    if state["on"] and state["on"]["id"] == old:
+        state["on"]["id"] = new
+    _save(state_dir, state)
 
 
 # --- For the panel --------------------------------------------------------------------

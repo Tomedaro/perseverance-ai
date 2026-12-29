@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import goals, resume, tasks
+from .change import ends, follow, to_prepare
 from .daybook import State, ask, read_rows, without_labels
 from .files import Refused, Told, one_line, read_json, replace_file
 from .goals import DIRECTION, GOALS_NOTE
@@ -486,7 +487,7 @@ def _shown(raw: Mapping[str, Any], known: Mapping[str, Any], now: datetime, vaul
             if scheduled == task["scheduled"] and not minutes:
                 raise ValueError("nothing changes")
             return {**change, "new": (_day_and_time(scheduled) or "no day") + (f" · {minutes} min" if minutes else ""),
-                    "scheduled": scheduled, "minutes": minutes}
+                    "scheduled": scheduled, "was": task["scheduled"], "minutes": minutes, "projects": task["projects"]}
         title = tasks.clean_title(raw.get("text"))
         if not title or title.casefold() in known["titles"]:
             raise ValueError("no new name")
@@ -690,26 +691,54 @@ def _planned(vault: Path, change: dict[str, Any], notes: list[dict[str, Any]], n
     return {**entry, "path": path, "last": after, "ops": [*entry["ops"], op]}, where, op
 
 
+def _effect(op: Mapping[str, Any]) -> dict[str, Any]:
+    """What `change.follow` needs to know. It counts what really changes: a card about the length carries the day as well."""
+    if op["kind"] in ("new task", "move task"):
+        day = (op.get("scheduled") or "")[:10]
+        return {"day": None if day == (op.get("was") or "")[:10] else day}
+    return {"over": op["kind"] in ("task done", "let go task")}
+
+
+def _with_way_back(entry: dict[str, Any], op: dict[str, Any], home_dir: Path, now: datetime) -> dict[str, Any]:
+    """The started task and its line, as they were before the first card that ends or moves the task. For all such cards
+    together: while one of them still stands, the task stays ended."""
+    effect = _effect(op)
+    ended = ends(effect.get("over", False), effect.get("day"), now) if op["kind"] != "new task" else None
+    if ended is None:
+        return entry
+    way, first = resume.way_back(home_dir, "task:" + entry["path"], now, ended), entry.get("way")
+    if first and any(o.get("ends") for o in entry["ops"][:-1]) and way["place"] == first["left"] and not way["on"]:
+        way = {**first, "left": way["left"]}
+    return {**entry, "way": way, "ops": [*entry["ops"][:-1], {**op, "ends": True}]}
+
+
 def accept(vault: Path, asked: dict[str, Any], state: State, *, now: datetime, home_dir: Path) -> dict[str, Any]:
-    """Writes what was accepted, one card after the other. What cannot be written is told and changes nothing."""
-    names, done, failed = tasks.field_names(vault), [], []
+    """Writes what was accepted, one card after the other. What cannot be written is told and changes nothing. `prepare`:
+    the tasks that should have something to say."""
+    names, done, failed, prepare = tasks.field_names(vault), [], [], []
     journal = read_json(state.folder / "talk.json", 64 * 1024 * 1024)
     notes = journal["notes"] if journal.get("talk") == asked["talk"] else []  # what an older conversation did stays done
     for change in asked["changes"]:
         try:  # a whole goal can bring its first task, and a goal gets several tasks at once: all or nothing
             planned = [_planned(vault, part, notes, names, now) for part in change.get("each") or (change, change.get("step")) if part]
+            planned = [(_with_way_back(entry, op, home_dir, now), where, op) for entry, where, op in planned]
             notes = [n for n in notes if n["path"] not in {where for _, where, _ in planned}] + [entry for entry, _, _ in planned]
             state.write("talk.json", {"talk": asked["talk"], "notes": notes})  # the way back comes first
             for entry, where, op in planned:
                 _put(vault, where, entry["path"], entry["last"])
                 _local(home_dir, op, True)
+                row_id, effect = "task:" + entry["path"], _effect(op)
+                if where != entry["path"]:
+                    resume.rename(home_dir, "task:" + where, row_id, now)
+                follow(home_dir, row_id, now, **effect)
+                prepare += to_prepare(home_dir, row_id, op.get("projects") or [op.get("project") or ""], effect.get("day"), now)
         except Told as error:
             failed.append(str(error))
         except (Refused, ValueError):
             failed.append(f"“{change['head']}” can’t be changed safely. Change it in Obsidian.")
         else:
             done.append(change["id"])
-    return {"ok": True, "done": done, "failed": failed}
+    return {"ok": True, "done": done, "failed": failed, "prepare": list(dict.fromkeys(prepare))}
 
 
 def _local(home_dir: Path, op: Mapping[str, Any], on: bool) -> None:
@@ -720,7 +749,7 @@ def _local(home_dir: Path, op: Mapping[str, Any], on: bool) -> None:
         goals.save_link(home_dir, op["link"], [op["project"]])
 
 
-def take_back(vault: Path, asked: dict[str, Any], state: State, *, home_dir: Path) -> dict[str, Any]:
+def take_back(vault: Path, asked: dict[str, Any], state: State, *, now: datetime, home_dir: Path) -> dict[str, Any]:
     """Undoes one accepted card: each of its notes is made again from what it was, with the other changes."""
     journal = read_json(state.folder / "talk.json", 64 * 1024 * 1024)
     notes = journal.get("notes", []) if journal.get("talk") == asked["talk"] else []
@@ -745,6 +774,10 @@ def take_back(vault: Path, asked: dict[str, Any], state: State, *, home_dir: Pat
     for entry, op, new in again:
         _put(vault, entry["path"], new["path"], new["last"])
         _local(home_dir, op, False)
+        if new["path"] != entry["path"]:
+            resume.rename(home_dir, "task:" + entry["path"], "task:" + new["path"], now)
+        if op.get("ends") and not any(other.get("ends") for other in new["ops"]):
+            resume.restore(home_dir, "task:" + new["path"], entry.get("way"), now)
         notes = [new if n is entry else n for n in notes]
     state.write("talk.json", {**journal, "notes": [n for n in notes if n["ops"]]})
     return {"ok": True}

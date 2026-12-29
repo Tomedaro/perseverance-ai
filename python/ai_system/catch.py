@@ -31,6 +31,7 @@ from .attic import Attic, address
 from .files import Refused, Told, locked, one_line, read_json, write_json, write_state
 from .model import COUNCIL, DAILY_CALLS, Question, problem
 from .notes import Target, resolve_note, target_uri
+from .reminders import mark_planned
 from .tasks import TaskProposal, clean_title, create_task, tasks_folder
 
 FOLDER = "Perseverance/Catch"
@@ -338,6 +339,8 @@ def add_plans(store: Store, state: State) -> None:
                     write_json(path, {**record, "state": "exists"})
                     continue
             write_json(path, {**record, "state": "added", "note": note})
+            if record["scheduled"]:
+                mark_planned(state.folder, record["scheduled"][:10])
 
 
 def _add_plans_if_possible(store: Store, state: State) -> None:

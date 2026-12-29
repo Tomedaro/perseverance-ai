@@ -10,13 +10,14 @@ import stat
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from ai_system import change, goals, home, kits, prepare, resume, tasks
+from ai_system import change, day, goals, home, kits, prepare, resume, tasks
 from ai_system.files import Told
-from ai_system.reminders import planned_days
+from ai_system.reminders import mark_planned, planned_days
 from same_vault import reuse_reads
 from tasknotes_reader_smoke import NOW, digest, empty_vault, use_contract
 from today_smoke import APPS, FRENCH, FakeDesktop, Launcher, note
@@ -239,11 +240,44 @@ def test_what_is_put_on_a_near_day_is_prepared_and_counts_as_planned():
     with tempfile.TemporaryDirectory() as temp:
         state = Path(temp) / "home"
         speak = ("task:Tasks/speak.md", ["French"])
-        assert home._planned(state, *speak, ["2026-11-28"], MOMENT) == []  # he did not say yes to French
+        assert change.to_prepare(state, *speak, "2026-11-28", MOMENT) == []  # he did not say yes to French
         prepare.allow(state, "French", True)
-        assert home._planned(state, *speak, ["2026-11-29"], MOMENT) == [speak[0]]
-        assert home._planned(state, *speak, ["2026-12-05"], MOMENT) == home._planned(state, speak[0], ["Thesis"], ["2026-11-28"], MOMENT) == []
-        assert home._planned(state, *speak, [""], MOMENT) == [] and planned_days(Path(temp)) == ["2026-11-29", "2026-12-05", "2026-11-28"]
+        assert change.to_prepare(state, *speak, "2026-11-29", MOMENT) == [speak[0]]
+        assert change.to_prepare(state, *speak, "2026-12-05", MOMENT) == change.to_prepare(state, speak[0], ["Thesis"], "2026-11-28", MOMENT) == []
+        assert change.to_prepare(state, *speak, "", MOMENT) == change.to_prepare(state, *speak, None, MOMENT) == [] and planned_days(Path(temp)) == []
+        for day in ("2026-11-29", "", None, "2026-12-05"):
+            change.follow(state, speak[0], MOMENT, day=day)
+        assert planned_days(Path(temp)) == ["2026-11-29", "2026-12-05"]
+
+
+def test_undo_never_replaces_a_newer_line():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, state, pile = named_fields(vault_in(temp)), Path(temp) / "home", "task:Tasks/pile.md"
+        t(vault, "pile")
+        line = lambda: resume.load(state, MOMENT)["places"].get(pile, {}).get("line")  # noqa: E731
+        for what in ("length:15", "done", "day:2026-12-03"):
+            resume.begin(state, pile, MOMENT)
+            resume.stop(state, "old line", MOMENT)
+            change.change(vault, read(vault, temp).tasks[pile], what, state, MOMENT)
+            if what == "done":
+                resume.begin(state, pile, MOMENT + timedelta(minutes=1))
+                resume.stop(state, "newer line", MOMENT + timedelta(minutes=2))
+            else:
+                assert line() == "old line" and resume.change_line(state, pile, "newer line", MOMENT)
+            change.undo(vault, state, MOMENT + timedelta(minutes=3))
+            assert line() == "newer line" and resume.load(state, MOMENT)["on"] is None, what
+
+
+def test_state_that_several_engines_change_loses_nothing():
+    with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(8) as pool:
+        state, counted = Path(temp) / "home", day.State(Path(temp) / "day")
+        list(pool.map(lambda n: (mark_planned(Path(temp), f"2026-12-{n:02}"), counted.count_call(day.QUESTION),
+                                 resume.begin(state, f"task:{n}", MOMENT + timedelta(minutes=n))), range(1, 31)))
+        assert sorted(planned_days(Path(temp))) == [f"2026-12-{n:02}" for n in range(1, 31)]
+        assert json.loads((Path(temp) / "day/days.json").read_text())["calls"] == 30
+        now = resume.load(state, MOMENT)
+        assert {now["on"]["id"], *now["places"]} == {f"task:{n}" for n in range(1, 31)}
+        assert {stat.S_IMODE(p.stat().st_mode) for p in Path(temp).rglob("*.*")} == {0o600}
 
 
 def test_someone_tired_gets_what_is_short_and_serves_a_goal_first():

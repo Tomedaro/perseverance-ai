@@ -53,7 +53,7 @@ Tasks are read through `tasknotes_reader.py`, which runs `integrations/tasknotes
 - **Nothing starts by itself** except the morning reminder, the answers to caught thoughts, up to three exercises for the phone in a language he said yes to, one visit for the title of a caught page, and the pause before a site he named, while something is planned. No other model, account or paid service is used when one fails.
 - **A start is a press, not work done.** Goals light up only from tasks marked done. No streaks, scores or blame.
 - **Two tasks at the same time stay a question.** Code never picks one.
-- **What can be done with a task does not depend on the room.** It is one entry in `change.py` and one key in `TaskMore.qml`, never something a single view can do. Which question each room answers: [home](docs/features/home.md#what-each-room-is-for).
+- **What can be done with a task does not depend on the room.** It is one entry in `change.py` and one key in `TaskMore.qml`, never something a single view can do. What follows a change (`change.follow`) is the same from every place; what is written is not, see the comment there. Which question each room answers: [home](docs/features/home.md#what-each-room-is-for).
 - QML decides nothing about tasks. It shows what the engine sent and calls it back.
 - The vault, `~/.local/state/perseverance-ai` and the recordings are private: never in a test, a commit or a log. `chatgpt-bundles/` is ignored by Git and may hold them.
 

@@ -14,11 +14,12 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
-from . import goals, resume, tasks
+from . import goals, prepare, resume, tasks
 from .files import Refused, Told, read_json, replace_file, write_state
 from .notes import resolve_note
+from .reminders import mark_planned
 
 LONGEST = 1440
 UNSAFE = "That note is written in a way I can\u2019t change safely. Change it in Obsidian."
@@ -68,9 +69,34 @@ def _told(vault: Path, task: Mapping[str, Any], what: str, state_dir: Path, now:
             "time": f"{title} is at {value}.", "length": f"{title} takes {value} minutes."}[kind]
 
 
-def days_of(what: str) -> list[str]:
-    """The days something is put on by a change."""
-    return [part[4:14] for part in what.split() if part.startswith("day:")]
+# --- What follows ------------------------------------------------------------------
+#
+# The same wherever a task is changed: here, in the conversation, on the phone. What is written into the note is not shared
+# on purpose: here a task keeps its hour when only the day changes, and a card in the conversation writes what it showed.
+# `day`: the one it was put on, "" = none, None = it keeps the one it had.
+
+
+def ends(over: bool, day: str | None, now: datetime) -> bool | None:
+    """Whether the task is over (True) or waits for another day (False), so that it is not the started one any more."""
+    return True if over else False if day is not None and day != now.date().isoformat() else None
+
+
+def follow(state_dir: Path, row_id: str, now: datetime, *, over: bool = False, day: str | None = None) -> None:
+    if (ended := ends(over, day, now)) is not None:
+        resume.settle(state_dir, row_id, now, over=ended)
+    if day:
+        mark_planned(state_dir.parent, day)
+
+
+def to_prepare(state_dir: Path, row_id: str, projects: Iterable[str], day: str | None, now: datetime) -> list[str]:
+    """The task, when something to say should be ready for it: on today or tomorrow, in a language he said yes to."""
+    soon = bool(day) and (date.fromisoformat(day) - now.date()).days <= 1
+    return [row_id] if soon and prepare.load(state_dir)["allowed"].get(prepare.language(list(projects))) is True else []
+
+
+def day_of(what: str) -> str | None:
+    """The day a change puts its task on."""
+    return "" if "no-day" in what.split() else next((part[4:14] for part in what.split() if part.startswith("day:")), None)
 
 
 def change(vault: Path, task: Mapping[str, Any], what: str, state_dir: Path, now: datetime, *, at: datetime | None = None,
@@ -84,7 +110,8 @@ def change(vault: Path, task: Mapping[str, Any], what: str, state_dir: Path, now
     if path is None:
         raise Told("That note is gone.")
     stamp = now.isoformat(timespec="milliseconds")
-    parts = what.split() or [""]
+    parts, day = what.split() or [""], day_of(what)
+    over = parts[0] in ("done", "let-go")
     try:
         before = tasks.read_note(path)
         if what == "let-go":
@@ -94,16 +121,14 @@ def change(vault: Path, task: Mapping[str, Any], what: str, state_dir: Path, now
             after = tasks.edit_note(before, {**fields, names["dateModified"]: f'"{stamp}"'})
     except ValueError as error:
         raise Told(UNSAFE) from error
-    way = {"path": task["path"], "title": task["title"], "before": before, "after": after, "resume": resume.snapshot(state_dir, [row_id], now)}
+    way = {"path": task["path"], "title": task["title"], "before": before, "after": after,
+           "resume": resume.way_back(state_dir, row_id, now, ends(over, day, now))}
     if keep:
         keep(way)
     else:
         write_state(state_dir / "change.json", way)
     replace_file(path, after)
-    if parts[0] in ("done", "let-go"):
-        resume.settle(state_dir, row_id, now, over=True)
-    elif parts[0] == "no-day" or any(day != now.date().isoformat() for day in days_of(what)):
-        resume.settle(state_dir, row_id, now, over=False)  # not for today: it is no longer the started one, and keeps its line
+    follow(state_dir, row_id, now, over=over, day=day)
     return _told(vault, task, parts[0], state_dir, now)
 
 
@@ -127,6 +152,7 @@ def add(vault: Path, asked: Mapping[str, Any], state_dir: Path, now: datetime) -
         raise Told(f"You already have a task called \u201c{title}\u201d." if error.code == "task_exists" else UNSAFE) from error
     path = note.relative_to(vault).as_posix()
     write_state(state_dir / "change.json", {"path": path, "title": title, "before": None, "after": tasks.read_note(note)})
+    follow(state_dir, "task:" + path, now, day=day[:10] if day else None)
     return (_told(vault, {"title": title}, f"day:{day}", state_dir, now) if day else f"\u201c{title}\u201d is in your list."), "task:" + path
 
 
@@ -141,7 +167,7 @@ def take_back(vault: Path, last: Mapping[str, Any], state_dir: Path, now: dateti
         path.unlink()
     else:
         replace_file(path, last["before"])
-    resume.restore(state_dir, last.get("resume"), now)
+    resume.restore(state_dir, "task:" + last["path"], last.get("resume"), now)
     return f"Taken back: \u201c{last.get('title') or path.stem}\u201d."
 
 

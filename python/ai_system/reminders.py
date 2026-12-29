@@ -9,24 +9,28 @@ import shlex
 import subprocess
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from . import settings
-from .files import read_json, write_state
+from .files import change_state, read_json
 
 KINDS = {"morning": ("Plan your day", "A few minutes now: what matters today?", "Plan now")}
 ACTION = "open"
 
 
-def planned_days(base: Path) -> list[str]:
-    """Days he put something on in the panel. `base`: its private state."""
-    days = read_json(base / "day/days.json").get("kept")
+def _kept(value: dict[str, Any]) -> list[str]:
+    days = value.get("kept")
     return [day for day in days if isinstance(day, str)] if isinstance(days, list) else []
 
 
+def planned_days(base: Path) -> list[str]:
+    """Days he put something on. `base`: the private state of the panel."""
+    return _kept(read_json(base / "day/days.json"))
+
+
 def mark_planned(base: Path, day: str) -> None:
-    path = base / "day/days.json"
-    write_state(path, {**read_json(path), "kept": [*(d for d in planned_days(base) if d != day), day][-400:]})
+    change_state(base / "day/days.json", lambda value: {**value, "kept": [*(d for d in _kept(value) if d != day), day][-400:]})
 
 
 def is_due(kind: str, now: datetime, base: Path) -> bool:

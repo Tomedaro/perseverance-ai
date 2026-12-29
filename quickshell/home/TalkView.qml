@@ -89,7 +89,7 @@ Room {
         panel.callDay(["accept"], {talk:talk, changes:list}, "Couldn't write that. Look at your notes before you try again.", r => {
             busy = "";
             if (!r.ok) { note = r.error; refused(list); return }
-            mark(r.done, "yes"); note = r.failed.join(" ");
+            mark(r.done, "yes"); note = r.failed.join(" "); panel.prepareRows(r.prepare);
             if (r.failed.length) refused(list.filter(c => !r.done.includes(c.id)));
             // What was reached in the conversation is being talked about already.
             for (let c of list) if (c.kind === "milestone reached" && here) panel.goalAnswered(c.goal);
