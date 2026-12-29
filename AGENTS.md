@@ -10,6 +10,7 @@ A home panel on the user's laptop, with a small phone part: catch a thought, sta
 |Before a commit|`bash dev/quick.sh --all`: every test, the document links, the QML checkers and the whole panel check, in two to three minutes|
 |One test file|`nix develop -c python3 dev/run_tests.py tests/day_smoke.py`|
 |Try the panel|`bash dev/preview.sh`: beside the installed one, on the user's real plan. Its actions are real|
+|Give the phone the present version|`nix develop -c phone-catch/publish.py`: writes to the real vault, so only when he asked to install|
 |Ask the user|`python3 dev/board.py FOLDER`|
 
 `NOTHING CHECKS` in the output names a changed file without a test. Pictures and logs of the panel check are in `/tmp/perseverance-panel`; look at them after a visible change.

@@ -53,7 +53,7 @@ function start(tries) {
   });
   add('button', '', 'I’M INTENTIONAL', function () { choose('intentional'); });
   add('button', 'small', 'NOT TODAY ANY MORE', function () { choose('off'); });
-  began = Date.now(); tick();
+  began = Date.now(); tick(); if (window.paiFine) paiFine();
 }
 paint(0); start(40);
 </script></body></html>

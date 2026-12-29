@@ -156,7 +156,7 @@ function start(tries) {
   if (!root) { problem = 'Catch isn’t set up yet. Run “PAI Catch Setup” in Tasker.'; draw(); return; }
   // The back gesture on an answer returns to the list; the screen then sets catch_reading to false.
   Tasker.onVariableChanged('catch_reading', function (name, value) { if (value === 'false' && open) show(null); });
-  refresh();
+  refresh(); if (window.paiFine) paiFine();
   setInterval(refresh, 10000);
   document.addEventListener('visibilitychange', refresh);
 }

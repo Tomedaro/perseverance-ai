@@ -26,6 +26,6 @@ Decided in [ADR 0022](../adr/0022-the-house.md).
 
 - `bash dev/house-check.sh /tmp/house` tries it in the installed Obsidian, hidden, on a made-up vault: mouse, finger, undo, thirty shelves, a phone's width. The gate cannot, because it has no Obsidian. Run it after every change.
 - `bash obsidian/install.sh` puts it into the vault. Raise `version` in `manifest.json` first: the phone compares it.
-- `.obsidian` does not sync. The installer therefore leaves a copy and the names of the folders in `Workshop/Phone setup/Obsidian`; the plugin on the phone offers to take them.
+- `.obsidian` does not sync. The installer therefore leaves a copy and the names of the folders in `Workshop/Phone setup/Obsidian`. The phone gets both with its [updates](../../phone-catch/README.md#updates), so run `phone-catch/publish.py` too. Until that has been seen to work there, the older way stays: the plugin on the phone offers to take them.
 
 On trial until 19 January 2027. It has failed if the Desk holds more papers then than on 29 December, when there were thirteen, or if he closes the house without using it.

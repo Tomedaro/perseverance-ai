@@ -16,6 +16,7 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 |[The rooms of the panel](features/home.md)|in place of one long page; asked for by him on 28 December. Since 29 December every room can finish and change a task, and there is [one list](features/tasks.md) of them|
 |[Looking back](features/past.md)|on trial until 18 January|
 |[Today on the phone](features/phone.md)|chosen by him on 29 December; not yet seen on his phone|
+|[Updates of the phone](../phone-catch/README.md#updates)|asked for by him on 29 December; not yet seen on his phone. When it works, the older way of the house to get its files goes|
 |[Speaking French, and being heard](features/start.md#something-to-say)|moved up on 29 December, because it serves the first goal; on trial until 12 January|
 |[The house in Obsidian](features/house.md)|asked for by him on 29 December; on trial until 19 January|
 |[The attic](features/attic.md)|asked for by him on 29 December; on trial until 19 January|
@@ -24,13 +25,13 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 
 |#|What|Why here|
 |---|---|---|
-|1|**Choose a field, by trying.** The Council proposes small real trials of a field, half an hour each; afterwards two questions, and the answers side by side|His second goal has nothing here yet. Chosen by him on 29 December|
-|2|**Guess first, and what you know now.** Write what you think before an answer is shown; some evenings see both side by side|One idea in two halves, and it only needs thoughts that are caught already|
-|3|**What it believes about you.** Facts, preferences and guesses on one page, each to correct or delete|Has to exist before the Council may speak first|
-|4|**It starts a conversation,** on a morning without a plan or when a goal and the days contradict each other|Needs 3, and what the trials show about interruptions|
-|5|**A map of the goals, and a landscape that grows** with milestones he reached|Both draw the same thing, and need milestones to draw|
-|6|**A sign in the bar,** and a small window that grows|A matter of polish, once it is clear what deserves a sign|
-|7|**Opportunities:** a short list of courses, jobs or events that fit the goals|Needs clear goals, and a new permission to search the web|
+|1|**Guess first, and what you know now.** Write what you think before an answer is shown; some evenings see both side by side|One idea in two halves, and it only needs thoughts that are caught already|
+|2|**What it believes about you.** Facts, preferences and guesses on one page, each to correct or delete|Has to exist before the Council may speak first|
+|3|**It starts a conversation,** on a morning without a plan or when a goal and the days contradict each other|Needs 2, and what the trials show about interruptions|
+|4|**A map of the goals, and a landscape that grows** with milestones he reached|Both draw the same thing, and need milestones to draw|
+|5|**A sign in the bar,** and a small window that grows|A matter of polish, once it is clear what deserves a sign|
+|6|**Opportunities:** a short list of courses, jobs or events that fit the goals|Needs clear goals, and a new permission to search the web|
+|7|**Choose a field, by trying.** The Council proposes small real trials of a field, half an hour each; afterwards two questions, and the answers side by side|One goal among several, and not yet: he put it last on 29 December, after the main functions|
 
 In January, when there is something to count: **what actually helps**, one page every two weeks: what was used, what it cost, what to change or remove.
 

@@ -1,6 +1,6 @@
 # Today on the phone
 
-One card with one thing on it, in a [Tasker project](../../phone-catch/README.md) of its own. What the phone may do: [ADR 0027](../adr/0027-today-on-the-phone.md).
+One card with one thing on it, shown by [Tasker](../../phone-catch/README.md). What the phone may do: [ADR 0027](../adr/0027-today-on-the-phone.md).
 
 |He does|It means|Why this move|
 |---|---|---|

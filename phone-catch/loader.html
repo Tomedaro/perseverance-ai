@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html{background:#0c0a04}</style></head><body><script>
+// Shows the newest version of this page that the laptop has published, else the one that came with the project. A page that
+// did not get as far as `paiFine` the last time is left out once.
+var paiOwn = @@OWN@@;
+(function () {
+  var name = '@@NAME@@', done = false;
+  function put(html) { if (done) return; done = true; document.open(); document.write(html); document.close(); }
+  function go(tries) {
+    if (!window.Tasker) { if (tries) setTimeout(go, 50, tries - 1); else put(paiOwn); return; }
+    var dir = Tasker.getVariable('PaiDir'), mark = 'tried.' + name;
+    if (!dir) return put(paiOwn);
+    function run(cmd) { return Tasker.runShell({ cmd: "cd '" + dir + "' && " + cmd, timeout: 5 }); }
+    window.paiFine = function () { run('rm -f ' + mark); };
+    setTimeout(put, 1500, paiOwn);
+    run('if [ -e ' + mark + ' ]; then rm ' + mark + '; else : >' + mark + "; grep '^" + name + "\t' release; fi").then(function (r) {
+      var line = (r && r.stdout) || '';
+      put(line ? JSON.parse(line.slice(line.indexOf('\t') + 1)) : paiOwn);
+    }).catch(function () { put(paiOwn); });
+  }
+  go(40);
+})();
+</script></body></html>

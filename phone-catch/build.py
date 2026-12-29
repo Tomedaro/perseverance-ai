@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Builds the Tasker projects for the phone: catching a thought (change 0018), the pause before YouTube (ADR 0021) and
-today's tasks (ADR 0027).
+"""Builds the Tasker project for the phone: catching a thought (change 0018), the pause before YouTube (ADR 0021) and
+today's tasks (ADR 0027). And what a release holds: the pages and scripts, which the phone replaces by itself (ADR 0028).
 
 Only action formats already proven on the user's phone are used: Variable Set (547),
 JavaScriptlet (129) and Show Scene V2 (479). The catch screen is a native Scene V2, because
@@ -11,13 +11,23 @@ from __future__ import annotations
 
 import base64
 import gzip
+import hashlib
 import json
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Callable
 
 HERE = Path(__file__).resolve().parent
-CATCH, PAUSE, TODAY = (HERE / f"Perseverance{name}.prj.xml" for name in ("Catch", "Pause", "Today"))
+PROJECT = HERE / "Perseverance.prj.xml"
+# What only an import can change: tasks, profiles, the catch screen, update.js. Raise the number when the mark no longer fits
+# (the tests say so): the phone then asks him to import, instead of running new scripts in an old project.
+SHELL, SHELL_MARK = 1, "55ee3133407d"
+FRESH = ("count.js", "pause.js", "pause-choice.js", "pause-left.js", "pause-watch.js")  # not save.js: a thought is never at risk
+PAGES = ("thoughts.html", "pause.html", "today.html")
+HOUSE = HERE.parent / "obsidian"
+# Tasker's functions. In a text that a script evaluates they need a prefix, says Tasker's guide.
+TASKER = re.compile(r"(?<![\w.'$])(shell|writeFile|global|setGlobal|performTask|mediaControl|loadApp|goHome|systemLock|flash|flashLong)\(")
 SCENE = "PAI Catch Screen"
 THOUGHTS = "PAI Catch Thoughts Screen"
 SUNSET = "PAI Pause Sunset"
@@ -158,11 +168,26 @@ def page(name: str) -> str:
     return html
 
 
+def loader(name: str) -> str:
+    """The page as the project holds it: it shows the newest published one, else itself."""
+    own = json.dumps(page(name), ensure_ascii=False).replace("</", "<\\/")
+    return (HERE / "loader.html").read_text(encoding="utf-8").replace("@@NAME@@", name).replace("@@OWN@@", own)
+
+
+def release(folders: dict) -> list[str]:
+    """One line for each file: its name, a tab, its text as JSON in plain ASCII. `folders`: Obsidian's settings on the laptop."""
+    texts = {name: TASKER.sub(r"tk.\1(", (HERE / name).read_text(encoding="utf-8")) for name in (*FRESH, "after.js")}
+    texts |= {name: page(name) for name in PAGES}
+    texts |= {f"house/{name}": (HOUSE / "house" / name).read_text(encoding="utf-8") for name in ("manifest.json", "main.js", "styles.css")}
+    texts |= {"house/signs.css": (HOUSE / "signs.css").read_text(encoding="utf-8"), "folders.json": json.dumps(folders, sort_keys=True)}
+    return [f"{name}\t{json.dumps(text)}" for name, text in texts.items()]
+
+
 def page_scene(name: str, file: str, address: str = "", **extra) -> dict:
     return {"name": name, "statusBarColor": BG, "navigationBarColor": BG,
             "isLightStatusBars": "true", "isLightNavigationBars": "true", **extra,
             "root": {"type": "Box", "id": "root", "modifiers": [{"type": "FillSize"}, {"type": "Background", "color": BG}],
-                     "children": [{"type": "WebView", "id": "page", "content": page(file), "backgroundColor": BG, "darkMode": "ForceLight",
+                     "children": [{"type": "WebView", "id": "page", "content": loader(file), "backgroundColor": BG, "darkMode": "ForceLight",
                                    "supportZoom": "false", "useWideViewPort": "true", **({"baseUrl": address} if address else {}),
                                    "modifiers": [{"type": "FillSize"}]}]}}
 
@@ -204,7 +229,11 @@ def wait(task: ET.Element, seconds: int) -> None:
 
 
 def javascript(task: ET.Element, name: str) -> None:
-    action(task, 129, {0: (HERE / name).read_text(encoding="utf-8"), 1: ""}, {2: 1, 3: 45})
+    text = (HERE / name).read_text(encoding="utf-8")
+    if name in FRESH:
+        text = (HERE / "newest.js").read_text(encoding="utf-8").replace("@@NAME@@", name).replace("@@OWN@@", text.rstrip())
+    text = text.replace("@@KEY@@", (HERE / "key.pub").read_text().strip()).replace("@@SHELL@@", str(SHELL))
+    action(task, 129, {0: text, 1: ""}, {2: 1, 3: 45})
 
 
 def nothing_else() -> ET.Element:
@@ -272,19 +301,20 @@ def build(project_name: str, scenes: list[dict], tasks: dict[int, tuple[str, Cal
     return ET.tostring(data, encoding="utf-8", xml_declaration=True) + b"\n"
 
 
-def catch() -> bytes:
-    def open_screen(task: ET.Element) -> None:
+def project() -> bytes:
+    def look_for_newer(task: ET.Element) -> None:
+        javascript(task, "update.js")  # last, so that nothing he does waits for it
+
+    def catch(task: ET.Element) -> None:
         assign(task, "%CatchState", "edit")
         show(task, SCENE, "pai-catch")
         javascript(task, "count.js")  # the screen is already open and updates itself
-    return build("Perseverance Catch", [scene(), thoughts_scene()], {
-        2501: ("PAI Catch", open_screen),
-        2502: ("PAI Catch Save", lambda task: javascript(task, "save.js")),
-        2503: ("PAI Catch Setup", lambda task: javascript(task, "setup.js")),
-        2504: ("PAI Catch Thoughts", lambda task: show(task, THOUGHTS, "pai-thoughts"))})
+        look_for_newer(task)
 
+    def thoughts(task: ET.Element) -> None:
+        show(task, THOUGHTS, "pai-thoughts")
+        look_for_newer(task)
 
-def pause() -> bytes:
     def sunset(task: ET.Element) -> None:
         show(task, SUNSET, "pai-pause", over=True)
 
@@ -293,6 +323,10 @@ def pause() -> bytes:
         if still:
             assign(task, "%pause_still", "yes")
         javascript(task, "pause.js")
+
+    def left(task: ET.Element) -> None:
+        javascript(task, "pause-left.js")
+        look_for_newer(task)
 
     def watch(task: ET.Element) -> None:
         task.append(ET.Element("rty"))  # it starts itself anew as its last step, so two may overlap
@@ -306,31 +340,43 @@ def pause() -> bytes:
         assign(task, "%PausePlan", json.dumps({"place": "PipePipe", "things": [{"title": "Try it: Anki", "until": "later", "opens": "Anki", "app": "com.ichi2.anki"},
                                                               {"title": "Try it: something else", "until": "later", "opens": "", "app": ""}]}))
         sunset(task)
-    return build("Perseverance Pause", [page_scene(SUNSET, "pause.html")], {
+
+    def card(task: ET.Element, trying: str) -> None:
+        assign(task, "%TodayTry", trying)
+        show(task, CARD, "pai-today")
+        look_for_newer(task)
+    return build("Perseverance", [scene(), thoughts_scene(), page_scene(SUNSET, "pause.html"), today_scene()], {
+        2501: ("PAI Catch", catch),
+        2502: ("PAI Catch Save", lambda task: javascript(task, "save.js")),
+        2503: ("PAI Catch Setup", lambda task: javascript(task, "setup.js")),
+        2504: ("PAI Catch Thoughts", thoughts),
         2601: ("PAI Pause", lambda task: look(task, "PipePipe")),
-        2602: ("PAI Pause Left", lambda task: javascript(task, "pause-left.js")),
+        2602: ("PAI Pause Left", left),
         2603: ("PAI Pause Screen", sunset),
         2604: ("PAI Pause Choice", lambda task: javascript(task, "pause-choice.js")),
         2605: ("PAI Pause Try", rehearse),
         2606: ("PAI Pause Watch", watch),
         2607: ("PAI Pause Site", lambda task: look(task, "AsuraScans")),
         2609: ("PAI Pause Still", lambda task: look(task, "PipePipe", still=True)),
+        2701: ("PAI Today", lambda task: card(task, "no")),
+        2702: ("PAI Today Try", lambda task: card(task, "yes")),
+        2703: ("PAI Today Open", lambda task: javascript(task, "today-open.js")),
+        2704: ("PAI Today Keep", lambda task: javascript(task, "today-keep.js")),
     }, ({"id": "2600", "mid0": "2601", "mid1": "2602", "nme": "PAI Pause PipePipe", **VIDEOS},
         {"id": "2608", "mid0": "2607", "nme": "PAI Pause AsuraScans", "port": "38417"}))
 
 
-def today() -> bytes:
-    def card(task: ET.Element, rehearse: str) -> None:
-        assign(task, "%TodayTry", rehearse)
-        show(task, CARD, "pai-today")
-    return build("Perseverance Today", [today_scene()], {
-        2701: ("PAI Today", lambda task: card(task, "no")),
-        2702: ("PAI Today Try", lambda task: card(task, "yes")),
-        2703: ("PAI Today Open", lambda task: javascript(task, "today-open.js")),
-        2704: ("PAI Today Keep", lambda task: javascript(task, "today-keep.js"))})
+def shell_mark() -> str:
+    """Of all that a release cannot bring: the project with the texts taken out that it does bring."""
+    whole = ET.fromstring(project())
+    for screen in whole.iter("lj"):
+        text = gzip.decompress(base64.b64decode(screen.text)).decode()
+        screen.text = re.sub(r'("type":"WebView","id":"page","content":)"(?:[^"\\]|\\.)*"', r"\1", text)
+    for script in whole.iter("Str"):
+        script.text = re.sub(r"(?s)^// Runs the newest version of (\S+) .*", r"\1", script.text or "")
+    return hashlib.sha256(ET.tostring(whole)).hexdigest()[:12]
 
 
 if __name__ == "__main__":
-    for path, project in ((CATCH, catch()), (PAUSE, pause()), (TODAY, today())):
-        path.write_bytes(project)
-        print(path)
+    PROJECT.write_bytes(project())
+    print(PROJECT)

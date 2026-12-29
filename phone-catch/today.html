@@ -339,6 +339,7 @@ function begin(tries) {
   Tasker.onVariableChanged('today_turned', function (name, value) { if (value === 'false' && over) turn(false); });
   if (trying) plan = sample(); else if (!root) { problem = 'Run “PAI Catch Setup” in Tasker first.'; return draw(); }
   load(); setInterval(function () { if (!document.hidden) load(); }, 60000);
+  if (window.paiFine) paiFine();
 }
 document.addEventListener('visibilitychange', function () { if (!document.hidden) { opened = Date.now(); load(); } });
 function sample() {

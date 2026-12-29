@@ -35,17 +35,20 @@ for (const name of ['flash', 'performTask', 'mediaControl', 'loadApp', 'goHome',
   globalThis[name] = (...given) => { said.push(name === 'performTask' ? [given[0], ...given.slice(2, 4).filter(p => p !== '')] : [name, ...given.slice(0, 1)]); return !(name === 'systemLock' && G.NoLock) };
 if (%(now)s) Date.now = () => %(now)s;
 globalThis.writeFile = (p, t, a) => { if (%(broken)s) return false; const f = std.open(p, a ? 'a' : 'w'); if (!f) return false; f.puts(t); f.close(); return true };
-globalThis.shell = (c, root, s) => { const p = std.popen("mksh -c '" + c.replaceAll('/sdcard', %(sdcard)s).replaceAll("'", `'"'"'`) + "'", 'r'); const o = p.readAsString(); return p.close() === 0 ? o : undefined };
+globalThis.shell = (c, root, s) => { const p = std.popen("mksh -c '" + c.replaceAll('/sdcard', %(sdcard)s).replaceAll('/data/data', %(sdcard)s + '/data').replaceAll("'", `'"'"'`) + "'", 'r'); const o = p.readAsString(); return p.close() === 0 ? o : undefined };
+// Under this name a text that is evaluated finds them.
+globalThis.tk = Object.fromEntries(['global', 'setGlobal', 'flash', 'flashLong', 'performTask', 'mediaControl', 'loadApp', 'goHome', 'systemLock', 'writeFile', 'shell'].map(n => [n, globalThis[n]]));
+globalThis.navigator = { userAgent: 'Mozilla/5.0 (Linux; Android 16) Chrome/143.0.0.0 Mobile' };
 Object.assign(globalThis, %(locals)s);
 std.evalScript(%(script)s);
 print(JSON.stringify({G, said}));
 """
 
 
-def run(script: str, sdcard: Path, *, globals=None, locals=None, answer=None, broken=False, now=0) -> dict:
+def run(script: str, sdcard: Path, *, text=None, globals=None, locals=None, answer=None, broken=False, now=0) -> dict:
     js = json.dumps
     source = TASKER % {"globals": js(globals or {}), "locals": js(locals or {}), "answer": js(answer), "broken": js(broken), "now": js(now),
-                       "sdcard": js(str(sdcard)), "script": js((PHONE / script).read_text(encoding="utf-8"))}
+                       "sdcard": js(str(sdcard)), "script": js(text or (PHONE / script).read_text(encoding="utf-8"))}
     with tempfile.NamedTemporaryFile("w", suffix=".mjs", encoding="utf-8") as file:
         file.write(source)
         file.flush()
@@ -328,7 +331,7 @@ class PhoneCatch(unittest.TestCase):
         self.assertEqual([self.opened(dict(state), m) for m in (30, 13 * 60, 17 * 60)], [[], [], ["Anki"]])
 
     def test_a_rehearsal_leaves_nothing_behind(self):
-        sample = next(a.findtext("Str[@sr='arg1']") for a in ET.fromstring(build.pause()).iter("Action") if a.findtext("Str[@sr='arg0']") == "%PausePlan")
+        sample = next(a.findtext("Str[@sr='arg1']") for a in ET.fromstring(build.project()).iter("Action") if a.findtext("Str[@sr='arg0']") == "%PausePlan")
         state = {"CatchRoot": str(self.root), "PausePlan": sample}
         self.assertEqual(self.chose(state, "started")[-1], ["loadApp", "com.ichi2.anki"])
         self.assertEqual(self.chose(state, "started", "1")[-1], ["systemLock"])
@@ -338,14 +341,15 @@ class PhoneCatch(unittest.TestCase):
 
     # The projects
 
-    def project(self, path, built, profiles, codes=()):
-        committed = path.read_bytes()
-        self.assertEqual(committed, built, "run phone-catch/build.py")
+    def test_the_project_is_current_and_consistent(self):
+        committed = build.PROJECT.read_bytes()
+        self.assertEqual(committed, build.project(), "run phone-catch/build.py")
         data = ET.fromstring(committed)
         tasks = {t.findtext("id"): t.findtext("nme") for t in data.findall("Task")}
-        self.assertEqual({a.findtext("code") for a in data.iter("Action")}, {"547", "129", "479", *codes})
+        self.assertEqual({a.findtext("code") for a in data.iter("Action")}, {"547", "129", "479", "30"})
         self.assertEqual(data.findtext("Project/tids"), ",".join(tasks))
-        self.assertEqual([(p.findtext("App/pkg0"), *(tasks[p.findtext(m)] for m in ("mid0", "mid1") if p.find(m) is not None)) for p in data.findall("Profile")], profiles)
+        self.assertEqual([(p.findtext("App/pkg0"), *(tasks[p.findtext(m)] for m in ("mid0", "mid1") if p.find(m) is not None)) for p in data.findall("Profile")],
+                         [("InfinityLoop1309.NewPipeEnhanced", "PAI Pause", "PAI Pause Left"), (None, "PAI Pause Site")])
         screens = [json.loads(gzip.decompress(base64.b64decode(s.findtext("lj")))) for s in data.findall("Scene")]
         self.assertEqual([s["name"] for s in screens], data.findtext("Project/scenes").split(","))
         shown = {a.findtext("Str[@sr='arg1']") for a in data.iter("Action") if a.findtext("code") == "479"}
@@ -373,7 +377,7 @@ class PhoneCatch(unittest.TestCase):
             self.assertIsNone(re.search(r"%[A-Za-z]", script))
             called.update(re.findall(r"'(PAI [^']+)'", script))
             self.assertIsNone(re.search(r"\bpar\d", re.sub(r"//.*", "", script)), "Tasker does not hand these to a script")
-        self.assertLessEqual(called, {*tasks.values(), "PAI Catch"})  # that one is in the first project
+        self.assertLessEqual(called, {*tasks.values()})
         # What a script takes from its task without asking whether it is there is set in that task, or by the page that runs it.
         for task in data.findall("Task"):
             given = {a.findtext("Str[@sr='arg0']")[1:] for a in task.findall("Action") if a.findtext("code") == "547"}
@@ -382,16 +386,11 @@ class PhoneCatch(unittest.TestCase):
                     needs = set(re.findall(r"String\((pause_\w+)\)", a.findtext("Str[@sr='arg0']")))
                     self.assertLessEqual(needs, given, task.findtext("nme"))
 
-    def test_projects_are_current_and_consistent(self):
-        self.project(build.CATCH, build.catch(), [])
-        self.project(build.TODAY, build.today(), [])
-        self.project(build.PAUSE, build.pause(), [("InfinityLoop1309.NewPipeEnhanced", "PAI Pause", "PAI Pause Left"), (None, "PAI Pause Site")], ["30"])
-
     def test_the_add_on_sees_one_site_and_speaks_to_this_phone_only(self):
         manifest = json.loads((PHONE / "fennec/manifest.json").read_text())
         self.assertEqual(manifest["permissions"], ["http://127.0.0.1/*"])
         self.assertEqual([c["matches"] for c in manifest["content_scripts"]], [["*://*.asurascans.com/*", "*://*.asuracomic.net/*"]])
-        port = ET.fromstring(build.pause()).find("Profile/Event/Int[@sr='arg1']").get("val")
+        port = ET.fromstring(build.project()).find("Profile/Event/Int[@sr='arg1']").get("val")
         self.assertIn(f"'http://127.0.0.1:{port}/pause/asurascans'", (PHONE / "fennec/tell.js").read_text())
 
 

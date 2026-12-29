@@ -11,7 +11,7 @@ A sunset of six seconds over the whole screen when a named site comes to the fro
 
 ## On the phone
 
-The same sunset over PipePipe, and over AsuraScans in Fennec, a [Tasker project](../../phone-catch/README.md) of its own. The rules are those above, with these differences:
+The same sunset over PipePipe, and over AsuraScans in Fennec, shown by [Tasker](../../phone-catch/README.md). The rules are those above, with these differences:
 
 - **The app** is `VIDEOS` in `phone-catch/build.py`.
 - **During a visit:** while PipePipe stays in front, a small task looks every half minute whether a planned time has begun; the add-on's sign of life does the same for AsuraScans each minute. A changed plan is noticed after at most ten minutes.
