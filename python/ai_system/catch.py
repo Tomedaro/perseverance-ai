@@ -5,10 +5,10 @@ Everything lives in `Perseverance/Catch/` in the synced vault, and every file ha
     thoughts/<id>.json                            the device that caught it
     answers/<id>.json                             the laptop
     plans/<id>.json                               the laptop: the task made from a thought
-    marks/<id>.<device>.<read|thought|deleted>    that device; an empty file, its name says it all
+    marks/<id>.<device>.<read|thought|ask|deleted>  that device; an empty file, its name says it all
     marks/<id>.<device>.plan.<when>[.new]         that device asks for a task: `someday`, a day, or a day and time
 
-Only the text of a thought that is not private reaches the model. No text is logged, and none is kept elsewhere
+Only the text of a thought that is not private reaches the model, and a bare link only when he asks. No text is logged, and none is kept elsewhere
 except the title of a task the user asked for.
 """
 from __future__ import annotations
@@ -41,8 +41,9 @@ PAGE = 30  # what one search gives at a time
 
 _ID = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 _FILE = re.compile(rf"({_ID})\.json")
-_MARK = re.compile(rf"({_ID})\.(phone|laptop)\.(read|thought|deleted)")
+_MARK = re.compile(rf"({_ID})\.(phone|laptop)\.(read|thought|ask|deleted)")
 _ASK = re.compile(rf"({_ID})\.(phone|laptop)\.plan\.(someday|[0-9T-]+)(\.new)?")
+_LINK = re.compile(r"https?://\S+(\s+https?://\S+)*", re.IGNORECASE)
 _WHEN = re.compile(r"(\d{4}-\d\d-\d\d)(?:T(\d\d)(\d\d))?")
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
@@ -112,6 +113,11 @@ class Thought:
     at: datetime
     day: date  # on the device that caught it
 
+    @property
+    def link(self) -> bool:
+        """Nothing but addresses. A model could only guess what is there, and an address can hold a key."""
+        return _LINK.fullmatch(self.text.strip()) is not None
+
 
 @dataclass(frozen=True)
 class Ask:
@@ -144,7 +150,7 @@ class Store:
         self.root = self.vault / FOLDER
 
     def marks(self) -> dict[str, set[str]]:
-        found: dict[str, set[str]] = {"read": set(), "thought": set(), "deleted": set()}
+        found: dict[str, set[str]] = {"read": set(), "thought": set(), "ask": set(), "deleted": set()}
         with contextlib.suppress(FileNotFoundError):
             for path in (self.root / "marks").iterdir():
                 if match := _MARK.fullmatch(path.name):
@@ -336,9 +342,9 @@ def answer_waiting(store: Store, state: State, model: Any) -> int:
         store.purge()
         tried: set[str] = set()
         while True:
-            now = state.read()
+            now, asked = state.read(), store.marks()["ask"]
             waiting = [t for t in reversed(store.thoughts())
-                       if not t.private and t.id not in tried and store.answer(t.id) is None
+                       if not t.private and (not t.link or t.id in asked) and t.id not in tried and store.answer(t.id) is None
                        and now["failures"].get(t.id, 0) < MAX_FAILURES]
             if not waiting:
                 break
@@ -402,6 +408,8 @@ def _rows(store: Store, state: State, thoughts: list[Thought]) -> Iterator[dict[
         record = store.record(thought.id) if plan else None
         if thought.private:
             status = "private"
+        elif not answer and thought.link and thought.id not in marks["ask"]:
+            status = "link"  # kept as it is until he asks
         elif not answer:
             status = "failed" if private_state["failures"].get(thought.id, 0) >= MAX_FAILURES else "waiting"
         elif record and record["state"] == "added":
@@ -419,9 +427,10 @@ def _rows(store: Store, state: State, thoughts: list[Thought]) -> Iterator[dict[
 
 
 def view(store: Store, state: State) -> dict[str, Any]:
-    current, earlier = [], []
-    for row in _rows(store, state, store.thoughts()):
-        (earlier if row["state"] in ("private", "read", "added") else current).append(row)
+    current, earlier, thoughts = [], [], store.thoughts()
+    for thought, row in zip(thoughts, _rows(store, state, thoughts), strict=True):
+        over = row["state"] in ("private", "read", "added") or (row["state"] == "link" and thought.day != date.today())
+        (earlier if over else current).append(row)
     waiting = any(row["state"] == "waiting" for row in current)
     return {"version": 1, "rows": current, "earlier": earlier[:EARLIER_SHOWN], "earlier_total": len(earlier),
             "problem": _why_stopped(state.read()["problem"]) if waiting else None}
@@ -464,7 +473,7 @@ def main(argv: list[str] | None = None) -> int:
                                      "word shows in the list of processes")
     commands.add_parser("answer", help="answer the thoughts that are waiting")
     commands.add_parser("add", help="catch the text on standard input").add_argument("--private", action="store_true")
-    for name in ("read", "thought", "delete", "retry", "plan"):
+    for name in ("read", "thought", "ask", "delete", "retry", "plan"):
         commands.add_parser(name).add_argument("id")
     commands.choices["plan"].add_argument("when", help="someday, 2026-12-27 or 2026-12-27T1030")
     commands.choices["plan"].add_argument("--new", action="store_true", help="use another title: this one is taken")
@@ -493,7 +502,7 @@ def main(argv: list[str] | None = None) -> int:
             store.add(sys.stdin.read(), args.private)
         elif not any(t.id == args.id for t in store.thoughts()):
             raise Told("That thought is already gone.")
-        elif args.command in ("read", "thought"):
+        elif args.command in ("read", "thought", "ask"):
             store.mark(args.id, args.command)
         elif args.command == "plan":
             scheduled = parse_when(args.when)

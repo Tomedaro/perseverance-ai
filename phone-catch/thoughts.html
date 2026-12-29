@@ -61,7 +61,7 @@ function decide(kind, state) {
 function item(row) {
   var note = row.state === 'ready' ? row.answer.lead : row.state === 'plan' ? 'A plan? ' + longWhen(row.plan.day && row.plan.day + (row.plan.time ? 'T' + row.plan.time : '')) :
     row.state === 'added' ? 'In your plan · ' + longWhen(row.scheduled) :
-    when(row.at, Date.now()) + { waiting: ' · waiting for an answer', adding: ' · will be added to your plan', read: ' · answered', 'private': ' · private · never sent' }[row.state];
+    when(row.at, Date.now()) + { waiting: ' · waiting for an answer', adding: ' · will be added to your plan', read: ' · answered', 'private': ' · private · no model gets it', link: ' · link · not sent' }[row.state];
   var b = el('button', 'item ' + row.state, '', el('div', 'crt', row.text), el('small', '', note));
   b.onclick = function () {
     if (row.state === 'ready' || row.state === 'plan') mark(row, 'read').catch(function () {});
@@ -76,7 +76,7 @@ function list() {
   }, 'key fill')));
   if (problem || !rows) { m.append(el('p', 'why', problem || 'Reading…')); return; }
   if (!rows.length) m.append(el('p', 'why', 'Nothing caught yet.'));
-  [['PLANS TO CHECK', ['plan']], ['ANSWERS READY', ['ready']], ['WAITING', ['waiting', 'adding']], ['EARLIER', ['read', 'added', 'private']]].forEach(function (g) {
+  [['PLANS TO CHECK', ['plan']], ['ANSWERS READY', ['ready']], ['WAITING', ['waiting', 'adding']], ['EARLIER', ['read', 'added', 'private', 'link']]].forEach(function (g) {
     var some = rows.filter(function (r) { return g[1].indexOf(r.state) >= 0; });
     if (some.length) m.append(el('div', 'group', g[0]));
     some.forEach(function (r) { m.append(item(r)); });
@@ -126,9 +126,10 @@ function answer() {
   if (open.state === 'added') m.append(el('div', 'group', 'IN YOUR PLAN'), el('div', 'crt lead', longWhen(open.scheduled)));
   else if (open.state === 'adding') m.append(el('div', 'group', 'YOUR PLAN'), el('div', 'why', 'Will be added when your laptop is on.'));
   else if (open.answer) m.append(el('div', 'group', 'THE COUNCIL'), el('div', 'crt lead', open.answer.lead), el('div', 'why', open.answer.why));
-  else m.append(el('div', 'why', open.state === 'private' ? 'Private. No model has seen this.' : 'Not answered yet. It will come when your laptop is on.'));
+  else m.append(el('div', 'why', open.state === 'private' ? 'Private. No model has seen this. It is on your phone and your laptop.' : open.state === 'link' ? 'Kept as you wrote it. Nothing was sent, and nobody opened the page.' : 'Not answered yet. It will come when your laptop is on.'));
   if (problem) m.append(el('div', 'why', problem));
   if (open.plan && open.state === 'read') m.append(key('ADD TO PLAN', function () { pick = firstPick(open, Date.now()); draw(); }));
+  if (open.state === 'link') m.append(key('ASK CHATGPT ABOUT IT', function () { decide('ask', 'waiting'); }));
   m.append(el('div', 'keys', '', remove(), key('GOT IT', function () { show(null); }, 'key fill')));
 }
 function draw() { m.replaceChildren(); (open ? answer : list)(); }

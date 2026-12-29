@@ -2,12 +2,12 @@
 
 A thought saved on the phone or with `c`, and one short answer that waits until he looks. No notification.
 
-- **Answered automatically** unless marked private: saving it is the request. A private thought is never sent. [ADR 0014](../adr/0014-requested-answers.md)
+- **Answered automatically** unless marked private or nothing but a link: saving it is the request. A private thought is never sent. [ADR 0014](../adr/0014-requested-answers.md)
 - **Sent to ChatGPT:** the thought's text and fixed instructions. No date, notes, goals or tasks. 40 a day, one at a time, one pinned model.
 - **A plan becomes a card** with a day, a time and at most one question. ADD TO PLAN creates one TaskNotes task; it never changes an existing note. The model returns "tomorrow", and the laptop works out the date from when the thought was caught.
 - **Every file in `Perseverance/Catch/` has one writing device,** so that Syncthing never makes a conflict: the catching device writes the thought, the laptop the answer, each its own marks. The phone asks for a task with a mark; the laptop creates it.
 - **Nothing disappears by being read.** The panel lists the last 30 that were read, private or planned; `perseverance-catch find` reaches all of them, by any of the words, in the thought or its answer, without regard to accents. It reads the files each time (5,000 in under half a second), keeps no index, logs nothing and asks no model. Private ones are only counted until they are asked for. Not in the panel yet.
-- A link is kept as it was written and never opened, also not to answer: an answer about one is a guess from its address.
+- **A bare link is kept and not sent.** ASK sends the address, and the answer is marked as a guess from it: no model opens a page. OPEN THE PAGE opens it in his browser.
 - "Private" means that no model gets it. It still travels between the laptop and the phone.
 - Deleting leaves a marker without text, so a late sync cannot bring a thought back.
 

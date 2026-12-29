@@ -1,6 +1,7 @@
 // Reads and marks the synced files through one shell command each. Used by thoughts.html.
 var ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-var KIND = /^(read|thought|deleted|plan\.(someday|\d{4}-\d\d-\d\d(T\d{4})?)(\.new)?)$/;
+var KIND = /^(read|thought|ask|deleted|plan\.(someday|\d{4}-\d\d-\d\d(T\d{4})?)(\.new)?)$/;
+var LINK = /^https?:\/\/\S+(\s+https?:\/\/\S+)*$/i; // as in catch.py: kept without an answer until he asks
 function sq(v) { return "'" + String(v).replace(/'/g, "'\"'\"'") + "'"; }
 
 function readCommand(root) {
@@ -21,7 +22,7 @@ function markCommand(root, id, kind) {
 function parse(out) {
   var lines = String(out || '').split('\n').filter(function (l) { return l; });
   if (lines[lines.length - 1] !== 'END') return null;
-  var thoughts = [], answers = {}, records = {}, asks = {}, marks = { read: {}, thought: {}, deleted: {} };
+  var thoughts = [], answers = {}, records = {}, asks = {}, marks = { read: {}, thought: {}, ask: {}, deleted: {} };
   lines.forEach(function (line) {
     var rest = line.slice(2), value;
     if (line[0] === 'M') {
@@ -44,7 +45,7 @@ function parse(out) {
     return { id: t.id, text: t.text, at: Date.parse(t.created_at) || 0, answer: answer, plan: plan,
       scheduled: record && record.state === 'added' ? record.scheduled : null,
       clash: record && record.state === 'exists' ? record.title : '',
-      state: secret ? 'private' : !answer ? 'waiting' : record && record.state === 'added' ? 'added' :
+      state: secret ? 'private' : !answer ? LINK.test(t.text.trim()) && !marks.ask[t.id] ? 'link' : 'waiting' : record && record.state === 'added' ? 'added' :
         asked || record && record.state === 'adding' ? 'adding' : plan && plan.sure && !marks.thought[t.id] ? 'plan' :
         marks.read[t.id] || marks.thought[t.id] ? 'read' : 'ready' };
   }).sort(function (a, b) { return b.at - a.at; });

@@ -15,6 +15,7 @@ The user finds it hard to capture thoughts and questions, and wants to see somet
 
 - **A requested answer is not a task-initiation intervention.** The user writes a thought, knowing it will be answered. The answer waits until they look. A8 still applies to everything the system would start by itself: nudges, suggested tasks, coaching and unasked advice.
 - **Saving a thought without marking it private is the request.** The user chose automatic answers over pressing a button for each one.
+- **A bare link is the exception** (his choice, 2026-12-29): it is kept, and sent only when he presses ASK. No model opens a page here, so an answer would be a guess, and an address can hold a key. With words of his beside it, it is a thought like any other.
 - **Only the thought's text and fixed instructions are sent,** through the user's ChatGPT subscription, with one pinned model. When that fails, the thought waits. There is no switch to another model, account or paid service.
 - **Perseverance may write in `Perseverance/Catch/`,** a folder it owns. Every file there has one writing device. It still may not change the user's notes or tasks; Done, moving a task and milestones need their own decision, as before.
 

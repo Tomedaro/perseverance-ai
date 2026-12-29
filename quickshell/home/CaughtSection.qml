@@ -124,6 +124,8 @@ ColumnLayout {
             readonly property bool open: view.opened === modelData.id
             readonly property bool fresh: modelData.state === "ready" || modelData.state === "plan"
             readonly property bool choosing: view.choosing(modelData)
+            // One address and nothing else: it can be opened, by him.
+            readonly property string address: /^https?:\/\/\S+$/i.test(modelData.text.trim()) ? modelData.text.trim() : ""
             readonly property bool planned: modelData.state === "adding" || modelData.state === "added"
             Layout.fillWidth: true; implicitHeight: thoughtColumn.implicitHeight
             color: open || thoughtHover.hovered || list.isSelected(modelData.id) ? Theme.p.selected : "transparent"
@@ -141,7 +143,7 @@ ColumnLayout {
                     }
                     Small {
                         id: status; anchors { right: parent.right; rightMargin: 10; top: parent.top; topMargin: 10 }
-                        text: ({plan: "a plan? · " + (thought.modelData.plan ? Days.shortWhen(thought.modelData.plan.day) : ""), adding: "being added to your plan", added: "in your plan · " + (thought.modelData.task ? Days.shortWhen(thought.modelData.task.scheduled) : ""), ready: thought.modelData.from + " · " + thought.modelData.when, waiting: "on the way", failed: "no answer came", read: thought.modelData.when, private: thought.modelData.when + " · private, never sent"})[thought.modelData.state]
+                        text: ({plan: "a plan? · " + (thought.modelData.plan ? Days.shortWhen(thought.modelData.plan.day) : ""), adding: "being added to your plan", added: "in your plan · " + (thought.modelData.task ? Days.shortWhen(thought.modelData.task.scheduled) : ""), ready: thought.modelData.from + " · " + thought.modelData.when, waiting: "on the way", failed: "no answer came", read: thought.modelData.when, private: thought.modelData.when + " · private, no model gets it", link: thought.modelData.when + " · link, not sent"})[thought.modelData.state]
                     }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { panel.focusKeys(); view.toggle(thought.modelData) } }
                 }
@@ -152,10 +154,13 @@ ColumnLayout {
                     Glow { visible: thought.modelData.lead !== "" && !thought.choosing && !thought.planned; width: parent.width; wrapMode: Text.Wrap; text: thought.modelData.lead; size: 26; color: Theme.p.hi }
                     Text {
                         width: Math.min(parent.width, 640); wrapMode: Text.Wrap; textFormat: Text.PlainText; font.family: Theme.mono; font.pixelSize: 13; lineHeight: 1.35; color: Theme.p.read; visible: text !== "" && !thought.choosing
-                        text: ({waiting: "Not answered yet.", failed: "The Council couldn't answer this one. Your thought is safe.", private: "Private. No model has seen this.", adding: "Being added to your plan.", added: thought.modelData.task ? "Task: " + thought.modelData.task.title : ""})[thought.modelData.state] || thought.modelData.why
+                        text: ({waiting: "Not answered yet.", failed: "The Council couldn't answer this one. Your thought is safe.", private: "Private. No model has seen this. It is on your laptop and your phone.", link: "Kept as you wrote it. Nothing was sent, and nobody opened the page.", adding: "Being added to your plan.", added: thought.modelData.task ? "Task: " + thought.modelData.task.title : ""})[thought.modelData.state] || thought.modelData.why
                     }
+                    Small { visible: thought.address !== "" && thought.modelData.lead !== ""; text: "A guess from the address. Nobody opened the page." }
                     Row {
                         spacing: 8; topPadding: 4
+                        Key { visible: thought.address !== ""; label: "OPEN THE PAGE"; onPressed: { Qt.openUrlExternally(thought.address); panel.hidePanel() } }
+                        Key { visible: thought.modelData.state === "link"; label: "ASK CHATGPT ABOUT IT"; onPressed: view.act(["ask", thought.modelData.id]) }
                         Key { visible: ["ready", "read", "added"].includes(thought.modelData.state) && !thought.choosing; label: "GOT IT"; onPressed: view.toggle(thought.modelData) }
                         Key { visible: !!thought.modelData.plan && ["ready", "read"].includes(thought.modelData.state) && !thought.choosing; label: "ADD TO PLAN"; onPressed: { view.draftPlan(thought.modelData); view.planFor = thought.modelData.id } }
                         Key { visible: !!thought.modelData.task && thought.modelData.task.uri !== ""; label: "OPEN TASK"; onPressed: { Qt.openUrlExternally(thought.modelData.task.uri); panel.hidePanel() } }

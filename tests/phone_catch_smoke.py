@@ -151,12 +151,12 @@ class PhoneCatch(unittest.TestCase):
         self.assertEqual(result["said"], ["OK\n", "OK\n"])
         self.assertEqual(sorted(r["state"] for r in result["rows"]), ["read", "ready"])
         self.assertEqual(count(), "1")
-        self.assertEqual(laptop.marks(), {"read": {ids["later"]}, "thought": set(), "deleted": {ids["mine"]}})
+        self.assertEqual(laptop.marks(), {"read": {ids["later"]}, "thought": set(), "ask": set(), "deleted": {ids["mine"]}})
         self.assertEqual(sorted(t.text for t in laptop.thoughts()), ["a « b »\nc 'd'", "later"])
         self.assertFalse((self.root / f"thoughts/{ids['mine']}.json").exists())
 
     def test_plans_agree_with_the_laptop(self):
-        for text in ("a", "b", "c", "d"):
+        for text in ("a", "b", "c", "d", "https://a.example/x?y#z", "https://a.example see this"):
             self.save(catch_text=text)
         laptop, state = catch.Store(self.vault), catch.State(self.sdcard / "state")
         ids = {t.text: t.id for t in laptop.thoughts()}
@@ -170,7 +170,13 @@ class PhoneCatch(unittest.TestCase):
             view = catch.view(laptop, state)
             self.assertEqual(states(phone), states(view["rows"] + view["earlier"]))
             return states(phone)
-        self.assertEqual({t: s for t, (s, _) in both().items()}, {"a": "plan", "b": "plan", "c": "plan", "d": "ready"})
+        link, about = "https://a.example/x?y#z", "https://a.example see this"
+        seen = {t: s for t, (s, _) in both().items()}
+        self.assertEqual((seen.pop(link), seen.pop(about)), ("link", "plan"))
+        self.assertEqual(seen, {"a": "plan", "b": "plan", "c": "plan", "d": "ready"})
+        self.assertEqual(both([ids[link], "ask"])[link][0], "waiting")
+        for text in (link, about):
+            self.list([ids[text], "deleted"])
         (self.vault / "TaskNotes/Tasks").mkdir(parents=True)
         (self.vault / "TaskNotes/Tasks/Task b.md").write_text("mine")
         asked = both([ids["a"], "plan.2030-01-02T0900"], [ids["b"], "plan.2030-01-02"], [ids["c"], "thought"], [ids["d"], "plan.someday"])

@@ -1,4 +1,4 @@
-"""Fills a scratch vault for the panel check: one waiting thought, two answers, one private thought, one plan."""
+"""Fills a scratch vault for the panel check: one waiting thought, two answers, one private thought, one plan, and one link."""
 import datetime
 import json
 import pathlib
@@ -17,6 +17,7 @@ ROWS = [
      ("Cold air still holds heat.", "The fluid in the pump is colder than the air outside, so heat flows into it."), False),
     ("Вещи на продажу", None, True),
     ("Go to the Chinese church tomorrow", ("Sit near the back the first time.", "You can watch before you join in."), False),
+    ("https://example.invalid/tools?ref=a#part", None, False),
 ]
 now = datetime.datetime.now().astimezone()
 for n, (text, answer, private) in enumerate(ROWS):

@@ -325,10 +325,29 @@ class Catch(unittest.TestCase):
     def find(self, words="", **more):
         return catch.find(self.store, self.state, words, **more)
 
+    def test_a_bare_link_waits_until_he_asks(self):
+        bare = [self.phone(text, minutes=m) for text, m in ((self.URL, 3), (f"  {self.URL}\nhttp://b.example/?key=SECRET ", 4), (self.URL, 3 * 1440))]
+        self.phone(f"Is this good? {self.URL}", minutes=1)
+        self.phone("example.invalid", minutes=2)
+        model = Model()
+        self.answer(model)
+        self.assertEqual(model.asked, ["example.invalid", f"Is this good? {self.URL}"])
+        view = self.view()
+        self.assertEqual(([r["state"] for r in view["rows"]], [r["id"] for r in view["earlier"]]), (["ready", "ready", "link", "link"], [bare[2]]))
+        self.assertEqual(self.find("ref=a#part")["total"], 4)
+        self.assertEqual(self.cli("ask", bare[0]), (0, {"ok": True}))
+        self.assertEqual({r["state"] for r in self.view()["rows"] if r["id"] == bare[0]}, {"waiting"})
+        self.phone_mark(bare[2], "ask")
+        self.answer(model)
+        self.assertEqual(model.asked[2:], [self.URL, self.URL])  # the old one first; never the one with a key in it
+        self.assertEqual([r["state"] for r in self.view()["rows"] if r["id"] in bare], ["ready", "link", "ready"])
+
     def many(self, count=35):
         """The link and the bare name, caught first; then `count` read ones, seven at each moment, so that a page ends within one."""
         def at(n): return (datetime(2026, 3, 1, 9).astimezone() + timedelta(hours=n)).isoformat(timespec="seconds")
         ids = [self.phone(text, created_at=at(0)) for text in (self.URL, "Anytype")]
+        for id in ids:
+            self.phone_mark(id, "ask")
         ids += [self.phone(f"Fictional reference {n}", created_at=at(1 + n // 7)) for n in range(count)]
         self.answer(Model())
         for id in ids:

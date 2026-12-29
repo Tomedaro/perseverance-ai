@@ -175,8 +175,10 @@ section_catch() {  # the real engine on a scratch vault; then the plan card
   keys -k Right -k t; shot plan-picked
   click '10:30…'; keys '10:45' -k Return; shot plan-typed
   keys -k a; shot plan-added
+  click 'https://example.invalid'; where 'Kept as you wrote it' >/dev/null; where 'OPEN THE PAGE' >/dev/null; shot link-open
+  click 'ASK CHATGPT ABOUT IT'; where 'Not answered yet' >/dev/null    # nothing is sent before this
   church=00000004-0000-4000-8000-000000000000 day=$(date -d '2 days' +%F)
-  printf 'read 00000001-0000-4000-8000-000000000000\nadd\nread %s\nplan %s %sT1045\n' $church $church "$day" >"$tmp/expected"
+  printf 'read 00000001-0000-4000-8000-000000000000\nadd\nread %s\nplan %s %sT1045\nask 00000005-0000-4000-8000-000000000000\n' $church $church "$day" >"$tmp/expected"
   same "$tmp/expected" "$CATCH_LOG" "catch calls"
   grep -rqF '"text": "Why is glass clear? cgl"' "$CATCH_VAULT/Perseverance/Catch/thoughts" || fail "typed thought not saved"
   grep -qF "scheduled: \"${day}T10:45\"" "$CATCH_VAULT/TaskNotes/Tasks/Go to the Chinese church.md" || fail "planned task not created"
