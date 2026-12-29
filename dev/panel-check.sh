@@ -6,7 +6,7 @@
 # way, and `click` finds a button by its label. Fixed waits are only for what the panel cannot know about.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-sections=(states walk listen catch plan close goals talk direction past resume coach prepare pause)
+sections=(states walk listen catch attic plan close goals talk direction past resume coach prepare pause)
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
   # From this repository's pinned nixpkgs, so that the panel runs in the Quickshell and Qt it is installed with.
@@ -307,6 +307,33 @@ section_goals() {  # choose a project, take a heading out of the goals and bring
   linked '{"Speak French at work": [], "Constraints": []}'; unchanged
 }
 
+section_attic() {  # the things and the curtain; the detective and the case; the sky; the box; the evening round with undo
+  local caught="$CATCH_VAULT/Perseverance/Catch"
+  python3 "$root/tests/panel/attic-vault.py" "$CATCH_VAULT"
+  held() { (cd "$CATCH_VAULT" && find . -type f -exec sha256sum {} + | sort); }
+  held >"$tmp/held"
+  open_at attic; keys a; where 'TAKE THE LAMP: THE EVENING ROUND' >/dev/null; shot attic
+  for thing in question link word remark; do keys -k Tab; shot "attic-$thing"; done
+  where 'The dentist said' >/dev/null
+  keys -k Tab; where '2 things only you know' >/dev/null; ! where 'bicycle lock' 2>/dev/null || fail "the box was open"; shot attic-box
+  keys -k Return; where 'bicycle lock' >/dev/null; shot attic-unlocked
+  keys -k Tab; keys 'Write it down here' -k Return; where '“Write it down here” is caught' >/dev/null; shot attic-write
+  rm "$(grep -rl 'Write it down here' "$caught/thoughts")"; keys -k Escape -k Escape -k Escape; keys a
+  keys y; where '8 of 19' >/dev/null; shot attic-yes; keys -k BackSpace; keys -k Escape
+  keys / 'cafe'; where 'Nothing fits all that' >/dev/null; keys -k Escape -k BackSpace; click 'begin again'
+  keys / 'pourquoi' -k BackSpace -k BackSpace -k BackSpace -k BackSpace -k BackSpace -k BackSpace -k BackSpace -k BackSpace 'ПОЧЕМУ'; where 'It was this one' >/dev/null; click 'Почему'; where 'I KNOW IT NOW' >/dev/null; shot attic-found; keys -k Escape -k Escape
+  click 'begin again'; keys -k Escape -k Return; where 'back inside' >/dev/null; shot attic-sky; keys -k Escape
+  held | cmp - "$tmp/held" || fail "looking around changed something"
+  keys r; where 'How does a heat pump' >/dev/null || fail "the round does not begin with an answer"; shot attic-round
+  keys 1; keys u; held | cmp - "$tmp/held" || fail "UNDO did not give everything back"
+  keys 4; keys 2; shot attic-round-2                              # a question stays open; a letter goes to the Desk
+  [[ -f "$CATCH_VAULT/Desk/Tools that work without a connection.md" ]] || fail "the letter is not on the Desk"
+  keys 1; keys 1; where 'Something only you know' >/dev/null; keys 2            # known, planned, and what is private stays
+  where 'Silas Marner' >/dev/null; keys 2; shot attic-shelves; click Mind; keys 3; where 'The lamp is out' >/dev/null; shot attic-end
+  [[ -f "$CATCH_VAULT/Library/Mind/Silas Marner.md" && -f "$CATCH_VAULT/.trash/Services.md" ]] || fail "the papers were not put away"
+  [[ -f "$CATCH_VAULT/TaskNotes/Tasks/A shelf above the desk would keep the table free for drawing.md" ]] || fail "nothing was planned"
+  keys -k Return; keys -k Down; where 'What crossed your mind' >/dev/null || fail "CAUGHT is not below"
+}
 section_past() {  # step back from now: a week, a month, a year; what a day held; the way back
   day_vault; real_home '# Goals\n## Speak French at work\n- [ ] A first interview\n# Around the goals\n## Where I am going\n- I want to work in French.\n'
   done_on() { printf -- "---\nmdbase_type: task\nid: %s\ntitle: %s\nstatus: done\ncompletedDate: '%s'\nprojects: [%s]\n---\n" "$1" "$1" "$2" "$3" >"$DAY_VAULT/Tasks/$1.md"; }

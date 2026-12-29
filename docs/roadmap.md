@@ -14,6 +14,7 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 |[The rooms of the panel](features/home.md)|in place of one long page; asked for by him on 28 December|
 |[Looking back](features/past.md)|on trial until 18 January|
 |[The house in Obsidian](features/house.md)|asked for by him on 29 December; on trial until 19 January|
+|[The attic](features/attic.md)|asked for by him on 29 December; on trial until 19 January|
 
 ## Next, in this order
 
@@ -42,6 +43,7 @@ Later: working without internet through a small local model; other apps and site
 |18 January|The pause|[see there](features/pause.md)|
 |18 January|Looking back|[see there](features/past.md)|
 |19 January|The house|[see there](features/house.md)|
+|19 January|The attic and its round|[see there](features/attic.md)|
 
 ## Decided against
 

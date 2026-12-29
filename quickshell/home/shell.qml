@@ -32,7 +32,7 @@ ShellRoot {
     property string listenNext: ""   // pressed while another clip was still stopping
     property var listenLast: ({})    // last clip ID per moment, for rotation
     // The rooms (docs/features/home.md). Where they lie, what their doors say and which key leads there is written in each of them.
-    readonly property var rooms: [nowView, planView, eveningView, caughtRoom, goalsRoom, talkView, pastView]
+    readonly property var rooms: [nowView, planView, eveningView, caughtRoom, goalsRoom, talkView, pastView, atticRoom]
     readonly property var doors: rooms.filter(r => r.door !== "")
     property string showing: "now"
     readonly property var page: rooms.find(r => r.name === showing) || nowView
@@ -634,6 +634,7 @@ ShellRoot {
                     CaughtRoom { id: caughtRoom; panel: root }
                     GoalsRoom { id: goalsRoom; panel: root; conversation: talkView }
                     TalkView { id: talkView; panel: root }
+                    AtticRoom { id: atticRoom; panel: root }
                     PastView { id: pastView; panel: root; onTalk: talkView.open("") }
                 }
                 RowLayout {

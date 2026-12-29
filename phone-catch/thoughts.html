@@ -126,7 +126,7 @@ function answer() {
   if (open.state === 'added') m.append(el('div', 'group', 'IN YOUR PLAN'), el('div', 'crt lead', longWhen(open.scheduled)));
   else if (open.state === 'adding') m.append(el('div', 'group', 'YOUR PLAN'), el('div', 'why', 'Will be added when your laptop is on.'));
   else if (open.answer) m.append(el('div', 'group', 'THE COUNCIL'), el('div', 'crt lead', open.answer.lead), el('div', 'why', open.answer.why));
-  else m.append(el('div', 'why', open.state === 'private' ? 'Private. No model has seen this. It is on your phone and your laptop.' : open.state === 'link' ? 'Kept as you wrote it. Nothing was sent, and nobody opened the page.' : 'Not answered yet. It will come when your laptop is on.'));
+  else m.append(el('div', 'why', open.state === 'private' ? 'Private. No model has seen this. It is on your phone and your laptop.' : open.state === 'link' ? 'Kept as you wrote it. No model has seen it.' : 'Not answered yet. It will come when your laptop is on.'));
   if (problem) m.append(el('div', 'why', problem));
   if (open.plan && open.state === 'read') m.append(key('ADD TO PLAN', function () { pick = firstPick(open, Date.now()); draw(); }));
   if (open.state === 'link') m.append(key('ASK CHATGPT ABOUT IT', function () { decide('ask', 'waiting'); }));

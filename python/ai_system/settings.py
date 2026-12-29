@@ -23,6 +23,8 @@ DEFAULTS = {
     "pause_sites": {"YouTube": "(^|[-)] )YouTube$", "AsuraScans": "(^|[-|–—] )Asura ?Scans( [-|–—]|$)"},
     # What a planned task can open on the phone: an application's name, as START or the task has it, and its package.
     "phone_apps": {"Anki": "com.ichi2.anki", "ChatGPT": "com.openai.chatgpt", "Obsidian": "md.obsidian"},
+    # Where notes lie in the vault: the Desk, and the Library with a folder for each subject.
+    "rooms": {"desk": "Desk", "library": "Library"},
     # What "in the morning" means, in a thought and on the plan cards.
     "parts": {"morning": "09:00", "afternoon": "14:00", "evening": "19:00"},
 }
@@ -41,6 +43,7 @@ PARTS = _chosen["parts"]
 THINGS = _chosen["things"]
 PAUSE_SITES = _chosen["pause_sites"]
 PHONE_APPS = _chosen["phone_apps"]
+ROOMS = _chosen["rooms"]
 STEP = 15  # minutes by which things are moved in a day
 UNKNOWN_LENGTH = 30  # what something without a length takes up when looking for free time
 # For the panel, in minutes since midnight, so that it never has hours of its own.

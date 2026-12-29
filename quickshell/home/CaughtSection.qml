@@ -154,9 +154,9 @@ ColumnLayout {
                     Glow { visible: thought.modelData.lead !== "" && !thought.choosing && !thought.planned; width: parent.width; wrapMode: Text.Wrap; text: thought.modelData.lead; size: 26; color: Theme.p.hi }
                     Text {
                         width: Math.min(parent.width, 640); wrapMode: Text.Wrap; textFormat: Text.PlainText; font.family: Theme.mono; font.pixelSize: 13; lineHeight: 1.35; color: Theme.p.read; visible: text !== "" && !thought.choosing
-                        text: ({waiting: "Not answered yet.", failed: "The Council couldn't answer this one. Your thought is safe.", private: "Private. No model has seen this. It is on your laptop and your phone.", link: "Kept as you wrote it. Nothing was sent, and nobody opened the page.", adding: "Being added to your plan.", added: thought.modelData.task ? "Task: " + thought.modelData.task.title : ""})[thought.modelData.state] || thought.modelData.why
+                        text: ({waiting: "Not answered yet.", failed: "The Council couldn't answer this one. Your thought is safe.", private: "Private. No model has seen this. It is on your laptop and your phone.", link: "Kept as you wrote it. No model has seen it.", adding: "Being added to your plan.", added: thought.modelData.task ? "Task: " + thought.modelData.task.title : ""})[thought.modelData.state] || thought.modelData.why
                     }
-                    Small { visible: thought.address !== "" && thought.modelData.lead !== ""; text: "A guess from the address. Nobody opened the page." }
+                    Small { visible: thought.address !== "" && thought.modelData.lead !== ""; text: "A guess from the address: ChatGPT did not open the page." }
                     Row {
                         spacing: 8; topPadding: 4
                         Key { visible: thought.address !== ""; label: "OPEN THE PAGE"; onPressed: { Qt.openUrlExternally(thought.address); panel.hidePanel() } }

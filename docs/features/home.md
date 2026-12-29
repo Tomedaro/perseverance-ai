@@ -8,12 +8,13 @@ What the panel shows on Super+I. Reading only, except LET GO, which archives a t
 |CAUGHT `c`|left, behind you|[Thoughts](catch.md) and loose ends|
 |DAY `p`, `e`|right, ahead|[Plan the day, close the day](day.md)|
 |GOALS `g`|above|Goals, and [the conversation](talk.md) behind them|
+|ATTIC `a`|above CAUGHT, beside GOALS|[Everything caught, found again; the evening round](attic.md)|
 |LOOK BACK `b`|below, a step away|[What was, and the trend](past.md)|
 
-He chose this on 28 December 2026 from three versions, over tabs and one long page. The names stand in the frame on the side where the room lies; the arrow keys, the letters and 1 to 5 lead there, Esc leads to NOW and from NOW closes the panel.
+He chose this on 28 December 2026 from three versions, over tabs and one long page. The names stand in the frame on the side where the room lies; the arrow keys, the letters and 1 to 6 lead there, Esc leads to NOW and from NOW closes the panel.
 
 - **A room says where it lies** (`Room.qml`: name, door, letter, place). The frame, the arrows, the numbers and the way a room slides in follow from that. A new one is a file and an entry in `rooms` of `shell.qml`. Two views may share a place, such as planning and closing; the one without a door is entered from inside.
-- **One subject, one filled button and at most one text field for each room.** Home had grown to nine subjects on 1,500 pixels, and he called it a mess. What does not fit goes into another room, not onto NOW.
+- **One subject, one filled button and at most one text field for each room.** Home had grown to nine subjects on 1,500 pixels, and he called it a mess. What does not fit goes into another room, not onto NOW. The attic has a button for each thing in it; there the things themselves are the subject.
 - **LISTEN stays on NOW:** his choice, against the proposal to move it.
 
 ## NOW

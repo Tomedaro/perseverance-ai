@@ -40,12 +40,12 @@ function parse(out) {
   });
   return thoughts.filter(function (t) { return !marks.deleted[t.id]; }).map(function (t) {
     var secret = t['private'] !== false, answer = secret ? null : answers[t.id] || null;
-    var plan = answer && answer.plan || null, record = plan && records[t.id] || null;
+    var plan = answer && answer.plan || null, record = !secret && records[t.id] || null;
     var asked = plan && (asks[t.id] || []).some(function (name) { return !record || record.tried.indexOf(name) < 0; });
     return { id: t.id, text: t.text, at: Date.parse(t.created_at) || 0, answer: answer, plan: plan,
       scheduled: record && record.state === 'added' ? record.scheduled : null,
       clash: record && record.state === 'exists' ? record.title : '',
-      state: secret ? 'private' : !answer ? LINK.test(t.text.trim()) && !marks.ask[t.id] ? 'link' : 'waiting' : record && record.state === 'added' ? 'added' :
+      state: secret ? 'private' : record && record.state === 'added' ? 'added' : !answer ? LINK.test(t.text.trim()) && !marks.ask[t.id] ? 'link' : 'waiting' :
         asked || record && record.state === 'adding' ? 'adding' : plan && plan.sure && !marks.thought[t.id] ? 'plan' :
         marks.read[t.id] || marks.thought[t.id] ? 'read' : 'ready' };
   }).sort(function (a, b) { return b.at - a.at; });

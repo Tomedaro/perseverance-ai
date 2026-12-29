@@ -2,7 +2,7 @@ pragma Singleton
 import Quickshell
 import QtQuick
 
-// Pictures of nine colours, drawn as small images and enlarged without smoothing.
+// Pictures of nine colours, drawn as small images and enlarged without smoothing. A cell is 0 to 8, or "." for nothing.
 Singleton {
     readonly property var colors: ["#0c0a04", "#181005", "#291806", "#432609", "#6b3c0c", "#a05a10", "#d9821a", "#ffb000", "#ffdc8a"]
     readonly property var bayer: [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
@@ -18,7 +18,7 @@ Singleton {
     function peak(hills, x, base) { let m = base; for (let h of hills) m = Math.max(m, h[1] - Math.abs(x - h[0]) * h[2]); return m }
     function star(x, y) { let h = Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) % 420 === 0 }
     function picture(lines) {
-        const xpm = ["/* XPM */\nstatic char *l[] = {\n\"" + lines[0].length + " " + lines.length + " 9 1\""].concat(colors.map((c, i) => "\"" + i + " c " + c + "\""), lines.map(l => "\"" + l.join("") + "\"")).join(",\n") + "};\n";
+        const xpm = ["/* XPM */\nstatic char *l[] = {\n\"" + lines[0].length + " " + lines.length + " 10 1\"", "\". c None\""].concat(colors.map((c, i) => "\"" + i + " c " + c + "\""), lines.map(l => "\"" + l.join("") + "\"")).join(",\n") + "};\n";
         return "data:image/x-xpixmap;base64," + Qt.btoa(Array.from(xpm, c => c.charCodeAt(0)));
     }
 }

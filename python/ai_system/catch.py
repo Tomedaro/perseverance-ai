@@ -5,7 +5,8 @@ Everything lives in `Perseverance/Catch/` in the synced vault, and every file ha
     thoughts/<id>.json                            the device that caught it
     answers/<id>.json                             the laptop
     plans/<id>.json                               the laptop: the task made from a thought
-    marks/<id>.<device>.<read|thought|ask|deleted>  that device; an empty file, its name says it all
+    titles/<id>.json                              the laptop: what a caught page calls itself
+    marks/<id>.<device>.<read|thought|ask|settled|deleted>  that device; an empty file, its name says it all
     marks/<id>.<device>.plan.<when>[.new]         that device asks for a task: `someday`, a day, or a day and time
 
 Only the text of a thought that is not private reaches the model, and a bare link only when he asks. No text is logged, and none is kept elsewhere
@@ -23,9 +24,10 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
-from . import settings
+from . import settings, titles
+from .attic import Attic, address
 from .files import Refused, Told, locked, one_line, read_json, write_json, write_state
 from .model import COUNCIL, DAILY_CALLS, Question, problem
 from .notes import Target, resolve_note, target_uri
@@ -41,7 +43,7 @@ PAGE = 30  # what one search gives at a time
 
 _ID = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 _FILE = re.compile(rf"({_ID})\.json")
-_MARK = re.compile(rf"({_ID})\.(phone|laptop)\.(read|thought|ask|deleted)")
+_MARK = re.compile(rf"({_ID})\.(phone|laptop)\.(read|thought|ask|settled|deleted)")
 _ASK = re.compile(rf"({_ID})\.(phone|laptop)\.plan\.(someday|[0-9T-]+)(\.new)?")
 _LINK = re.compile(r"https?://\S+(\s+https?://\S+)*", re.IGNORECASE)
 _WHEN = re.compile(r"(\d{4}-\d\d-\d\d)(?:T(\d\d)(\d\d))?")
@@ -150,7 +152,7 @@ class Store:
         self.root = self.vault / FOLDER
 
     def marks(self) -> dict[str, set[str]]:
-        found: dict[str, set[str]] = {"read": set(), "thought": set(), "ask": set(), "deleted": set()}
+        found: dict[str, set[str]] = {"read": set(), "thought": set(), "ask": set(), "settled": set(), "deleted": set()}
         with contextlib.suppress(FileNotFoundError):
             for path in (self.root / "marks").iterdir():
                 if match := _MARK.fullmatch(path.name):
@@ -171,6 +173,17 @@ class Store:
         folder = self.root / "marks"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"{id}.{DEVICE}.{kind}").touch()
+
+    def unmark(self, id: str, kind: str) -> None:
+        (self.root / "marks" / f"{id}.{DEVICE}.{kind}").unlink(missing_ok=True)
+
+    def title(self, id: str) -> str:
+        """What the page calls itself, when it was asked and had a name."""
+        value = read_json(self.root / "titles" / f"{id}.json").get("title")
+        return value if isinstance(value, str) else ""
+
+    def rows(self, state: State, thoughts: list[Thought]) -> Iterator[dict[str, Any]]:
+        return _rows(self, state, thoughts)
 
     def thoughts(self) -> list[Thought]:
         """Newest first, without deleted ones."""
@@ -224,7 +237,7 @@ class Store:
     def purge(self) -> None:
         """Remove what was deleted on any device, also when a late sync brought it back."""
         for id in self.marks()["deleted"]:
-            for folder in ("thoughts", "answers", "plans"):
+            for folder in ("thoughts", "answers", "plans", "titles"):
                 (self.root / folder / f"{id}.json").unlink(missing_ok=True)
 
 
@@ -293,11 +306,13 @@ def _unanswered(record: dict[str, Any] | None, asks: list[Ask]) -> list[Ask]:
 def add_plans(store: Store, state: State) -> None:
     """Create the tasks that were asked for: at most one per thought, also after a crash."""
     with state.lock("catch-plan.lock"):
-        known = {t.id for t in store.thoughts()}
+        # Never a private one: the titles of tasks go to a model when a day is drafted.
+        known = {t.id: t.text for t in store.thoughts() if not t.private}
         for id, asks in store.asks().items():
             record, path = store.record(id), store.root / "plans" / f"{id}.json"
-            plan = (store.answer(id) or {}).get("plan")
-            if id not in known or not plan or (record and record["state"] == "added"):
+            # Without a plan in the answer the task is called what he wrote: he pressed PLAN IT in the attic.
+            plan = (store.answer(id) or {}).get("plan") or {"title": clean_title(one_line(known.get(id, ""), 80))}
+            if id not in known or not plan["title"] or (record and record["state"] == "added"):
                 continue
             if not record or record["state"] != "adding":
                 fresh = _unanswered(record, asks)
@@ -332,7 +347,31 @@ def _add_plans_if_possible(store: Store, state: State) -> None:
         print(f"perseverance-catch: plan: {getattr(error, 'code', type(error).__name__)}", file=sys.stderr)
 
 
-def answer_waiting(store: Store, state: State, model: Any) -> int:
+def ask_titles(store: Store, state: State, fetch: Callable[[str], str] = titles.fetch) -> None:
+    """Each caught page is asked for its title once (ADR 0023). Never for a private thought."""
+    for thought in store.thoughts():
+        path = store.root / "titles" / f"{thought.id}.json"
+        page = address(thought.text)
+        if thought.private or not page or path.exists():
+            continue
+        failed = f"title {thought.id}"
+        with state.change() as value:  # counted before the visit, so a crash cannot lead to endless ones
+            tries = value["failures"].get(failed, 0) + 1
+            value["failures"][failed] = tries
+        try:
+            found = fetch(page)
+        except Refused as error:
+            print(f"perseverance-catch: {error.code}", file=sys.stderr)
+            if error.code == "page_unreachable" and tries < MAX_FAILURES:
+                continue
+            found = ""
+        if any(t.id == thought.id for t in store.thoughts()):  # not deleted meanwhile
+            write_json(path, {"schema_version": "catch_title.v1", "id": thought.id, "title": found})
+        with state.change() as value:
+            value["failures"].pop(failed, None)
+
+
+def answer_waiting(store: Store, state: State, model: Any, fetch: Callable[[str], str] = titles.fetch) -> int:
     """Answer what is waiting, oldest first, one call at a time. A second run leaves it to the first."""
     done = 0
     _add_plans_if_possible(store, state)  # before the lock: a request need not wait for another run's answers
@@ -340,6 +379,7 @@ def answer_waiting(store: Store, state: State, model: Any) -> int:
         if not mine:
             return 0
         store.purge()
+        ask_titles(store, state, fetch)
         tried: set[str] = set()
         while True:
             now, asked = state.read(), store.marks()["ask"]
@@ -382,7 +422,7 @@ def answer_waiting(store: Store, state: State, model: Any) -> int:
                 value["problem"] = None
         known = {t.id for t in store.thoughts()}
         with state.change() as value:
-            value["failures"] = {id: n for id, n in value["failures"].items() if id in known}
+            value["failures"] = {id: n for id, n in value["failures"].items() if id.removeprefix("title ") in known}
             value["problem"] = None
     return done
 
@@ -405,15 +445,15 @@ def _rows(store: Store, state: State, thoughts: list[Thought]) -> Iterator[dict[
     for thought in thoughts:
         answer = None if thought.private else store.answer(thought.id)
         plan = answer["plan"] if answer else None
-        record = store.record(thought.id) if plan else None
+        record = store.record(thought.id)
         if thought.private:
             status = "private"
+        elif record.get("state") == "added":
+            status = "added"
         elif not answer and thought.link and thought.id not in marks["ask"]:
             status = "link"  # kept as it is until he asks
         elif not answer:
             status = "failed" if private_state["failures"].get(thought.id, 0) >= MAX_FAILURES else "waiting"
-        elif record and record["state"] == "added":
-            status = "added"
         elif plan and ((record and record["state"] == "adding") or _unanswered(record, asks.get(thought.id, []))):
             status = "adding"
         elif plan and plan["sure"] and thought.id not in marks["thought"]:
@@ -428,8 +468,9 @@ def _rows(store: Store, state: State, thoughts: list[Thought]) -> Iterator[dict[
 
 def view(store: Store, state: State) -> dict[str, Any]:
     current, earlier, thoughts = [], [], store.thoughts()
+    settled = store.marks()["settled"]
     for thought, row in zip(thoughts, _rows(store, state, thoughts), strict=True):
-        over = row["state"] in ("private", "read", "added") or (row["state"] == "link" and thought.day != date.today())
+        over = row["state"] in ("private", "read", "added") or row["id"] in settled or (row["state"] == "link" and thought.day != date.today())
         (earlier if over else current).append(row)
     waiting = any(row["state"] == "waiting" for row in current)
     return {"version": 1, "rows": current, "earlier": earlier[:EARLIER_SHOWN], "earlier_total": len(earlier),
@@ -471,6 +512,9 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("view", help="thoughts and answers as JSON")
     commands.add_parser("find", help="search everything caught; {words, private, before} as JSON on standard input, so that no "
                                      "word shows in the list of processes")
+    commands.add_parser("attic", help="everything by its corner, and the round; {box} as JSON on standard input: also what is private")
+    commands.add_parser("decide", help="what he decided about one of them; {what, id, shelf} as JSON on standard input")
+    commands.add_parser("undecide", help="take the last decision back")
     commands.add_parser("answer", help="answer the thoughts that are waiting")
     commands.add_parser("add", help="catch the text on standard input").add_argument("--private", action="store_true")
     for name in ("read", "thought", "ask", "delete", "retry", "plan"):
@@ -492,9 +536,16 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(find(store, state, str(asked.get("words", "")), private=asked.get("private") is True,
                                   before=str(asked.get("before", ""))), ensure_ascii=False))
             return 0
+        if args.command in ("attic", "decide", "undecide"):
+            attic = Attic(store, state, add_plans)
+            asked = {} if args.command == "undecide" else json.loads(sys.stdin.read(64 * 1024))
+            answer = attic.view(box=asked.get("box") is True) if args.command == "attic" else \
+                {"ok": True, "said": attic.undo() if args.command == "undecide" else attic.decide(asked)}
+            print(json.dumps(answer, ensure_ascii=False))
+            return 0
         if args.command == "answer":
             # The watched folders must exist for the service to notice the first thought.
-            for folder in ("thoughts", "answers", "marks", "plans"):
+            for folder in ("thoughts", "answers", "marks", "plans", "titles"):
                 (store.root / folder).mkdir(parents=True, exist_ok=True)
             answer_waiting(store, state, QUESTION.model())
             return 0

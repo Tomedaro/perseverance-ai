@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 from datetime import timedelta
 from pathlib import Path
 
-from ai_system import catch, kits, pause, settings
+from ai_system import attic, catch, kits, pause, settings
 from pause_smoke import KIT, snapshot
 from tasknotes_reader_smoke import NOW
 
@@ -151,7 +151,7 @@ class PhoneCatch(unittest.TestCase):
         self.assertEqual(result["said"], ["OK\n", "OK\n"])
         self.assertEqual(sorted(r["state"] for r in result["rows"]), ["read", "ready"])
         self.assertEqual(count(), "1")
-        self.assertEqual(laptop.marks(), {"read": {ids["later"]}, "thought": set(), "ask": set(), "deleted": {ids["mine"]}})
+        self.assertEqual(laptop.marks(), {"read": {ids["later"]}, "thought": set(), "ask": set(), "settled": set(), "deleted": {ids["mine"]}})
         self.assertEqual(sorted(t.text for t in laptop.thoughts()), ["a « b »\nc 'd'", "later"])
         self.assertFalse((self.root / f"thoughts/{ids['mine']}.json").exists())
 
@@ -162,7 +162,7 @@ class PhoneCatch(unittest.TestCase):
         ids = {t.text: t.id for t in laptop.thoughts()}
         plan = lambda text: {"sure": text != "d", "title": f"Task {text}", "day": "+1", "time": ""}
         model = type("Model", (), {"propose": lambda self, text: {"lead": "x", "why": "y", "plan": plan(text)}})()
-        catch.answer_waiting(laptop, state, model)
+        catch.answer_waiting(laptop, state, model, lambda url: "")
         states = lambda rows: {r["text"]: (r["state"], r["clash"]) for r in rows}
 
         def both(*commands):
@@ -187,6 +187,19 @@ class PhoneCatch(unittest.TestCase):
         self.assertEqual(both([ids["b"], "plan.2030-01-02.new"])["b"][0], "adding")
         catch.add_plans(laptop, state)
         self.assertEqual(both()["b"][0], "added")
+
+    def test_what_was_decided_in_the_attic_shows_on_the_phone(self):
+        for text in ("remark", "known?"):
+            self.save(catch_text=text)
+        laptop, state = catch.Store(self.vault), catch.State(self.sdcard / "state")
+        model = type("Model", (), {"propose": lambda self, text: {"lead": "x", "why": "y"}})()
+        catch.answer_waiting(laptop, state, model, lambda url: "")
+        ids, room = {t.text: t.id for t in laptop.thoughts()}, attic.Attic(laptop, state, catch.add_plans)
+        room.decide({"what": "plan", "id": ids["remark"]})
+        room.decide({"what": "settle", "id": ids["known?"]})
+        self.assertEqual({r["text"]: r["state"] for r in self.list()["rows"]}, {"remark": "added", "known?": "read"})
+        room.undo()
+        self.assertEqual({r["text"]: r["state"] for r in self.list()["rows"]}, {"remark": "added", "known?": "ready"})
 
     def test_the_phone_means_the_same_hours_by_morning(self):
         page = (PHONE / "thoughts.html").read_text(encoding="utf-8")  # it works without the laptop, so it has its own

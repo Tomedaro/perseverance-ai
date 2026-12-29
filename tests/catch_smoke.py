@@ -67,7 +67,7 @@ class Catch(unittest.TestCase):
         (self.store.root / "marks" / f"{id}.phone.{kind}").touch()
 
     def answer(self, model):
-        return catch.answer_waiting(self.store, self.state, model)
+        return catch.answer_waiting(self.store, self.state, model, lambda url: "")
 
     def view(self):
         return catch.view(self.store, self.state)
@@ -467,7 +467,10 @@ class Catch(unittest.TestCase):
         self.assertEqual(self.cli("thought", sure)[0], 0)
         self.assertEqual((self.row(sure)["state"], self.row(sure)["lead"]), ("read", GOOD["lead"]))
         self.assertEqual(self.cli("plan", sure, "someday")[0], 0)  # a change of mind
-        self.assertEqual(self.cli("plan", self.plan(GOOD), "someday")[1]["error"], "There is no plan in that thought.")
+        remark = self.plan(GOOD)  # he may plan any thought: the task is called what he wrote
+        self.assertEqual((self.cli("plan", remark, "someday")[0], self.row(remark)["state"]), (0, "added"))
+        secret = self.phone("a secret errand", private=True)
+        self.assertEqual(self.cli("plan", secret, "someday")[1]["error"], "There is no plan in that thought.")
 
     def test_an_unusable_plan_leaves_the_remark(self):
         for raw in ("x", {}, {"title": " ./: "}, {"title": 3}):
