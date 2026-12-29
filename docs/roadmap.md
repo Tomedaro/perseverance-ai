@@ -4,6 +4,8 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 
 **One thing at a time.** A new part starts after he has used the one before for a few days. When a trial fails, that part is changed or removed first.
 
+**Until 12 January 2027 only repairs.** He agreed to this on 29 December: too much was on trial at once to learn from any of it. What was not used by 19 January goes.
+
 ## Now: the pause, and the rooms
 
 |Where|State|
@@ -13,6 +15,7 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 |[AsuraScans in Fennec on the phone](features/pause.md#on-the-phone)|works on his phone; on trial with the others|
 |[The rooms of the panel](features/home.md)|in place of one long page; asked for by him on 28 December. Since 29 December every room can finish and change a task, and there is [one list](features/tasks.md) of them|
 |[Looking back](features/past.md)|on trial until 18 January|
+|[Speaking French, and being heard](features/start.md#something-to-say)|moved up on 29 December, because it serves the first goal; on trial until 12 January|
 |[The house in Obsidian](features/house.md)|asked for by him on 29 December; on trial until 19 January|
 |[The attic](features/attic.md)|asked for by him on 29 December; on trial until 19 January|
 
@@ -25,10 +28,9 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 |3|**Today on the phone.** The plan, START and done|The pause has brought the plan to the phone already|
 |4|**What it believes about you.** Facts, preferences and guesses on one page, each to correct or delete|Has to exist before the Council may speak first|
 |5|**It starts a conversation,** on a morning without a plan or when a goal and the days contradict each other|Needs 4, and what 1 shows about interruptions|
-|6|**French aloud, with an ear.** Speech is turned into text on this computer, and one thing comes back to say better|Large, and independent of the others: it can move up when French needs it|
-|7|**A map of the goals, and a landscape that grows** with milestones he reached|Both draw the same thing, and need milestones to draw|
-|8|**A sign in the bar,** and a small window that grows|A matter of polish, once it is clear what deserves a sign|
-|9|**Opportunities:** a short list of courses, jobs or events that fit the goals|Needs clear goals, and a new permission to search the web|
+|6|**A map of the goals, and a landscape that grows** with milestones he reached|Both draw the same thing, and need milestones to draw|
+|7|**A sign in the bar,** and a small window that grows|A matter of polish, once it is clear what deserves a sign|
+|8|**Opportunities:** a short list of courses, jobs or events that fit the goals|Needs clear goals, and a new permission to search the web|
 
 Later: working without internet through a small local model; other apps and sites for the pause.
 
@@ -39,6 +41,7 @@ Later: working without internet through a small local model; other apps and site
 |2 January|Catching thoughts|[see there](features/catch.md)|
 |8 January|Recordings|[see there](features/listen.md)|
 |10 January|START, coming back, the Coach card, something to say|[see there](features/start.md)|
+|12 January|Speaking, and one correction|[see there](features/start.md)|
 |12 January|One list of tasks, one small thing, rest|[see there](features/tasks.md)|
 |18 January|The pause|[see there](features/pause.md)|
 |18 January|Looking back|[see there](features/past.md)|

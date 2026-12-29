@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Mapping
 from zoneinfo import ZoneInfo
 
-from . import catch, change, goals, kits, model, past, pause, prepare, resume, settings, tasks, today
+from . import aloud, catch, change, goals, kits, model, past, pause, prepare, resume, settings, tasks, today
 from .files import Told, read_json, write_state
 from .notes import Target, note_headings, resolve_note, target_uri
 from .reminders import mark_planned, planned_days
@@ -203,6 +203,7 @@ def read_home(vault: Path, now: datetime, *, kit_dir: Path, state_dir: Path) -> 
     for row in rows:
         row["ask"] = {"why": ask[1], "milestone": ask[2]} if ask and ask[0] == row["name"] else None
     home.view["talk_with"] = talk_with(state_dir)
+    home.view["aloud"] = aloud.view(state_dir.parent / "aloud")
     home.view["resting"] = resume.resting(state_dir, now)
     home.view["paused"] = pause.question(state_dir, resume.closing_day(now), vault)
     return home

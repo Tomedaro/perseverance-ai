@@ -32,7 +32,7 @@ installed=(perseverance-catch.path perseverance-catch.timer) paused=
 if systemctl --user -q is-active "${installed[@]}"; then paused=1; systemctl --user stop "${installed[@]}"; fi
 trap 'kill "$panel" 2>/dev/null || true; [[ -z $paused ]] || systemctl --user start "${installed[@]}"' EXIT
 echo "Preview of $config
-Enter shows or hides it, Ctrl+C ends it. Super+I is still the installed panel."
+Enter shows or hides it, c and Enter opens the line for a thought, Ctrl+C ends it. Super+I is still the installed panel."
 # Quickshell reloads on save and starts with the panel hidden, so open it after every load.
 while read -r line; do
   [[ $line == *portal* ]] || echo "  $line"
@@ -43,7 +43,7 @@ done <&"$log" &
 while kill -0 "$panel" 2>/dev/null; do "$PERSEVERANCE_CATCH_CMD" answer || true; sleep 5; done &
 
 while kill -0 "$panel" 2>/dev/null; do
-  if read -r -t 1; then call toggle || true
+  if read -r -t 1 typed; then if [[ $typed == c ]]; then call catchHere || true; else call toggle || true; fi
   elif (( $? <= 128 )); then break  # end of input, not the timeout
   fi
 done

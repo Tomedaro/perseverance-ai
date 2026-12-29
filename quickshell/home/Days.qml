@@ -16,5 +16,6 @@ Singleton {
     function shortWhen(s) { return s ? fromIso(s).toLocaleDateString(Qt.locale("en_GB"), "ddd d MMM").toUpperCase() + (s.length > 10 ? " " + s.slice(11) : "") : "no day" }
     function minutesOf(s) { return s ? Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5)) : -1 }
     function clockOf(m) { return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0") }
+    function lengthClock(s) { return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") }
     function lengthOf(m) { return m < 60 ? m + "m" : Math.floor(m / 60) + "h" + (m % 60 ? " " + String(m % 60).padStart(2, "0") + "m" : "") }
 }

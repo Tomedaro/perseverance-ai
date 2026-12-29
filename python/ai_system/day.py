@@ -5,6 +5,8 @@
     prepare  something to say from ChatGPT for a speaking task; saved in private state, not in the vault
     talk     one answer from ChatGPT or Claude in the conversation about goals, with changes to choose from (talk.py, ADR 0020)
     accept   writes the changes the user accepted there; `take-back` undoes one of them
+    speak    records what he says for a prepared exercise, writes it down here, and asks ChatGPT for one correction if he allowed
+             that (aloud.py, ADR 0026); it ends with standard input. `ear`, `play` and `drop` are about that too
     link     remembers which projects a goal has, or that a heading is not a goal
 
 Only `accept` and `take-back` change notes; a suggestion he takes is a change like any other (change.py). All but `prepare`
@@ -22,7 +24,7 @@ from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-from . import goals, home, prepare, settings, stuck, talk, tasks
+from . import aloud, goals, home, prepare, settings, stuck, talk, tasks
 from .daybook import State, ask, read_whole, without_labels
 from .files import Refused, Told, one_line
 from .model import COUNCIL, Question, problem
@@ -251,6 +253,13 @@ def prepare_task(vault: Path, row_id: str, model: Any, state: State, *, now: dat
         prepare.end(home_dir, row_id, key)
 
 
+def speak(row_id: str, key: str, state: State, *, now: datetime, home_dir: Path) -> dict[str, Any]:
+    exercise = prepare.load(home_dir)["ready"].get(row_id)
+    if not exercise or exercise["key"] != key:
+        raise Told(home.STALE)
+    return aloud.speak(settings.state_dir("aloud"), exercise, now, aloud.tell, lambda prompt, check: ask(aloud.QUESTION, prompt, check, aloud.QUESTION.model(), state))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="perseverance-day", description="Ask for suggestions, a smaller step or a conversation")
     parser.add_argument("--vault", type=Path, default=settings.VAULT)
@@ -262,6 +271,12 @@ def main(argv: list[str] | None = None) -> int:
     ahead.add_argument("row_id")
     ahead.add_argument("--once", action="store_true", help="the user asked to see one before deciding")
     ahead.add_argument("--another", action="store_true", help="replace what is ready")
+    exercise = commands.add_parser("speak")
+    exercise.add_argument("row_id")
+    exercise.add_argument("key")
+    commands.add_parser("ear").add_argument("answer", choices=("yes", "no"), help="may the text of what he says be corrected by ChatGPT?")
+    for name in ("play", "drop"):
+        commands.add_parser(name).add_argument("recording")
     link = commands.add_parser("link")
     link.add_argument("goal")
     link.add_argument("projects", nargs="*", help="left out: this goal has no project")
@@ -282,6 +297,10 @@ def main(argv: list[str] | None = None) -> int:
         "draft": lambda: draft(vault, said(), QUESTION.model(), state, **here),
         "smaller": lambda: smaller(said(), stuck.QUESTION.model(), state),
         "prepare": lambda: prepare_task(vault, args.row_id, prepare.QUESTION.model(), state, once=args.once, another=args.another, **here),
+        "speak": lambda: speak(args.row_id, args.key, state, **here),
+        "ear": lambda: aloud.allow(settings.state_dir("aloud"), args.answer == "yes"),
+        "play": lambda: aloud.play(settings.state_dir("aloud"), args.recording),
+        "drop": lambda: aloud.recording(settings.state_dir("aloud"), args.recording).unlink(),
         "talk": talked,
         "accept": lambda: talk.accept(vault, said(), state, **here),
         "take-back": lambda: talk.take_back(vault, said(), state, home_dir=home_dir),

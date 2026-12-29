@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from datetime import timedelta
 
-from ai_system import day, goals, home, talk, tasks
+from ai_system import goals, home, talk, tasks
 from ai_system.files import Refused, Told
 from day_smoke import Model, Scratch
 from home_smoke import t

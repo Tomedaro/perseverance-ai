@@ -9,7 +9,8 @@ Rectangle {
     property alias text: cardInput.text
     property alias maximumLength: cardInput.maximumLength
     readonly property bool typing: cardInput.activeFocus
-    signal entered()
+    signal entered(bool aside)  // aside: with ⇧
+    signal tabbed()
     signal leave()
     signal edited()
     function resume() { cardInput.forceActiveFocus() }  // what was typed stays as it is
@@ -22,8 +23,9 @@ Rectangle {
         Component.onCompleted: if (cardField.eager) cardField.start()
         onTextEdited: cardField.edited()
         Keys.onPressed: event => {
-            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) cardField.entered();
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) cardField.entered(!!(event.modifiers & Qt.ShiftModifier));
             else if (event.key === Qt.Key_Escape || (cardField.downLeaves && event.key === Qt.Key_Down)) cardField.leave();
+            else if (event.key === Qt.Key_Tab) cardField.tabbed();
             else return;
             event.accepted = true;
         }

@@ -10,6 +10,7 @@ Accepted, 2026-12-28, by the user, who chose the card from three versions on a b
 - **It happens at three presses:** a task put on today or tomorrow (until 2026-12-29: KEEP THIS DAY), START when nothing is ready, and ANOTHER QUESTION. Never on a timer, and nothing announces it.
 - **Sent to ChatGPT:** the task's name, the part of the goals note under the goals of that project, words he said he was missing, and the last six questions. Not his lines, other goals, other tasks or applications.
 - **Kept on the laptop,** in one private file. Nothing is written to the vault or to Anki.
+- Since [ADR 0026](0026-what-he-says-aloud.md) he can let the computer hear him.
 - **The example comes after he has spoken.** It is one way to say it, not a correction: nothing listens, and nothing is judged.
 - **Put away twice in a row, it offers to stop.**
 

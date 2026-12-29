@@ -1,7 +1,8 @@
 # Catch
 
-A thought saved on the phone or with `c`, and one short answer that waits until he looks. No notification.
+A thought saved on the phone, with `c`, or on any workspace with Super+D, and one short answer that waits until he looks. No notification.
 
+- **Super+D is one line over what he is doing:** Enter catches, ⇧ Enter makes it a task without asking a model, Tab keeps it private. Then it is gone and the keyboard is where it was. With the panel open it is the line in CAUGHT.
 - **Answered automatically** unless marked private or nothing but a link: saving it is the request. A private thought is never sent. [ADR 0014](../adr/0014-requested-answers.md)
 - **Sent to ChatGPT:** the thought's text and fixed instructions. No date, notes, goals or tasks. 40 a day, one at a time, one pinned model.
 - **A plan becomes a card** with a day, a time and at most one question. ADD TO PLAN creates one TaskNotes task; it never changes an existing note. MAKE IT A TASK does it for any other thought that is not private, here and in the attic: the task is then called what he wrote. The model returns "tomorrow", and the laptop works out the date from when the thought was caught.

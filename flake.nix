@@ -29,7 +29,7 @@
           mkHome = engine { name = "home"; tools = [ mtn pkgs.bubblewrap ]; };
           mkListen = engine { name = "listen"; tools = [ pkgs.ffmpeg-headless pkgs.pipewire ]; };  # plays one approved clip
           mkCatch = engine { name = "catch"; tools = [ pkgs.codex pkgs.bubblewrap ]; };
-          mkDay = engine { name = "day"; tools = [ mtn pkgs.codex pkgs.claude-code pkgs.bubblewrap ]; };
+          mkDay = engine { name = "day"; tools = [ mtn pkgs.codex pkgs.claude-code pkgs.bubblewrap pkgs.pipewire ]; };  # PipeWire records and plays
           remind = engine { name = "remind"; module = "reminders"; tools = [ pkgs.libnotify ]; } ./python;
           # Signs in with the Claude subscription, where the conversation looks for it. The default, so that
           # `nix run ~/perseverance-ai` is all there is to type.
@@ -45,10 +45,11 @@
           listen = mkListen ./python;
           catch = mkCatch ./python;
           day = mkDay ./python;
-          # Resident Quickshell home panel (change 0014, Amber Cathode). `perseverance-panel-toggle [MONITOR WORKSPACE [plan|close|resume]]`
+          # Resident Quickshell home panel (change 0014, Amber Cathode). `perseverance-panel-toggle [MONITOR WORKSPACE [plan|resume]]`
           # shows or hides it; with a workspace it opens on that monitor and hides when that workspace is left;
-          # the third argument always opens it: at the Plan view, at closing the day, or at the task the user was on.
-          # `perseverance-panel-toggle card` shows the started task's card on the present workspace, and fails without one.
+          # the third argument always opens it: at TASKS, or at the task the user was on.
+          # `perseverance-panel-toggle card` shows the started task's card on the present workspace, and fails without one;
+          # `… catch` opens one line for a thought there.
           panel = pkgs.stdenvNoCC.mkDerivation {
             pname = "perseverance-panel";
             version = "0";
@@ -72,7 +73,10 @@
                 [ "\$(${pkgs.quickshell}/bin/quickshell ipc -p $config call perseverance card 2>/dev/null)" = true ]
                 exit
               fi
-              if [ "\$#" -eq 3 ] && { [ "\$3" = plan ] || [ "\$3" = close ] || [ "\$3" = resume ]; }; then
+              if [ "\$1" = catch ]; then
+                exec ${pkgs.quickshell}/bin/quickshell ipc -p $config call perseverance catchHere
+              fi
+              if [ "\$#" -eq 3 ] && { [ "\$3" = plan ] || [ "\$3" = resume ]; }; then
                 exec ${pkgs.quickshell}/bin/quickshell ipc -p $config call perseverance "\$3On" "\$1" "\$2"
               fi
               if [ \$# -eq 2 ]; then

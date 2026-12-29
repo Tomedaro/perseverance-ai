@@ -14,6 +14,7 @@ Room {
     function go(index) { selection = Math.max(0, Math.min(entries.length - 1, index)) }
     function isSelected(id) { return !!selected && selected.row.id === id }
     function enter() { panel.showing = name; selection = 0 }
+    function write() { enter(); line.start() }
     function reset() { thoughts.reset(); selection = 0 }
     function fold() { thoughts.opened = "" }
     function read() { thoughts.read() }

@@ -6,6 +6,7 @@ A panel that helps one person begin what he meant to do, and find the way back a
 |---|---|
 |**Super+I**|Opens the panel at NOW: one task and one button. The other rooms lie around it: the arrow keys lead there|
 |**Super+N**|Shows the card of the started task, on any workspace. Again: where to stop|
+|**Super+D**|One line for a thought, over whatever you are doing. ⇧ Enter makes it a task|
 |`p`|Your tasks in one list; space puts one on the day|
 |`e`, `r`|Tired: one small thing; or resting, until the morning|
 |`g`|Your goals; again: talks about them. Nothing changes before ACCEPT|

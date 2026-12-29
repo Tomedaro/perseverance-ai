@@ -1,3 +1,4 @@
+import Quickshell.Io
 import QtQuick
 import QtQuick.Layouts
 
@@ -153,6 +154,25 @@ Room {
         Small { visible: view.shown.done.length + view.shown.caught.length === 0; font.pixelSize: 13; text: "Nothing was marked finished on this day." }
     }
     Item { Layout.fillHeight: true }
+    RowLayout {  // his voice, a recording for each month (ADR 0026)
+        id: voice
+        readonly property var kept: view.panel.viewData && view.panel.viewData.aloud ? view.panel.viewData.aloud.kept : []
+        property string heard: ""     // what is being played, or was last
+        property bool sure: false     // DELETE was pressed once
+        visible: kept.length > 0; Layout.fillWidth: true; spacing: 8
+        Small { text: "HEAR YOURSELF" }
+        Repeater {
+            model: voice.kept.slice(-6)
+            Key { required property var modelData; label: modelData.language.toUpperCase() + " · " + modelData.label; picked: voice.heard === modelData.id; filled: picked && player.running
+                onPressed: { let again = picked && player.running; player.running = false; voice.heard = modelData.id; voice.sure = false; if (!again) Qt.callLater(() => { player.command = [view.panel.dayer, "play", voice.heard]; player.running = true }) } }
+        }
+        Quiet { visible: voice.kept.some(r => r.id === voice.heard); label: voice.sure ? "really delete it?" : "delete"
+            onPressed: { if (!voice.sure) { voice.sure = true; return } player.running = false; view.panel.callDay(["drop", voice.heard], null, "Couldn't delete it.", r => { voice.heard = ""; voice.sure = false; if (!r.ok) view.panel.say(r.error); view.panel.refresh() }) } }
+        Item { Layout.fillWidth: true }
+        Process { id: player }
+        Connections { target: view; function onHereChanged() { if (!view.here) player.running = false } }
+        Connections { target: view.panel; function onShownChanged() { if (!view.panel.shown) player.running = false } }
+    }
     RowLayout {  // at most once in seven days (ADR 0021)
         id: helped
         readonly property int times: view.panel.viewData ? view.panel.viewData.paused : 0

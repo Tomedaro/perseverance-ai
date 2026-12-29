@@ -83,6 +83,12 @@ ShellRoot {
     property var steps: []            // offered since "I'm stuck" was pressed
     // Something to say, prepared in advance (change 0027). The engine keeps it; `speaking` is what the card shows of it.
     property var speaking: null       // {id, key, question, words, begin, example, shown, begun}
+    // What he says aloud (ADR 0026). null = nothing; stage: "asking" (the first time), "opening", "recording", "hearing", "reading"
+    // (ChatGPT has the text), "done" or "failed"; with text, said, better, why, good, kept, note or error.
+    property var ear: null
+    property int earSeconds: 0
+    readonly property bool canHear: !!onTask && !!onTask.prepare && !!viewData.aloud && viewData.aloud.languages.includes(onTask.prepare.language)
+    onCoachChanged: if (coach !== "speak") stopEar(false)
     property string preparing: ""     // the task something is being prepared for
     property var toPrepare: []
     property string prepareSay: ""
@@ -115,7 +121,7 @@ ShellRoot {
         screenTarget = screenForFocus(monitor); homeWorkspace = workspace || ""; shown = true; problems = null;
         showing = "now"; placeSay = ""; prepareSay = ""; asking = ""; askOnRead = false; time = Date.now();
         if (coach !== "learn") learning = null;
-        showCoach(onTask ? "small" : "");
+        stopEar(false); showCoach(onTask ? "small" : "");
         if (!momentsProcess.running) momentsProcess.running = true;
         nowView.reset(); tasksRoom.reset(); caughtRoom.reset(); goalsRoom.reset(); readCaught();
         refresh(); Qt.callLater(() => root.focusKeys());
@@ -301,7 +307,7 @@ ShellRoot {
     function showCoach(state) {
         // Anything but the small fire stays where it was opened, until it is done.
         if (state === "full" && speakable() && coachNote === "") {
-            state = "speak";
+            state = "speak"; ear = null;
             if (!speaking || speaking.id !== onTask.id || speaking.key !== onTask.prepare.set.key)
                 speaking = Object.assign({id:onTask.id, shown:[], begun:false}, onTask.prepare.set);
         }
@@ -332,7 +338,7 @@ ShellRoot {
     readonly property alias restTime: restTimer.interval
     function fiveMore() { fiveTimer.restart(); showCoach("full") }
     Timer { id: restTimer; interval: root.coachNote !== "" || (root.onTask && root.preparing === root.onTask.id) ? 20000 : 9000; running: root.coachOn && root.coach === "full" && !root.coachHovered; onTriggered: root.showCoach("small") }
-    Timer { interval: 6000; running: root.coachOn && root.coach === "done" && !root.coachHovered; onTriggered: root.showCoach(root.onTask ? "small" : "") }
+    Timer { interval: root.checked ? 600000 : 6000; running: root.coachOn && root.coach === "done" && !root.coachHovered; onTriggered: root.showCoach(root.onTask ? "small" : "") }
     Timer { id: fiveTimer; interval: 300000; onTriggered: if (["small", "full"].includes(root.coach)) { root.coachNote = "That was five minutes. Stop here, or go on."; root.showCoach("full") } }
     // A start from an earlier day, or a task finished in Obsidian, should not keep its fire.
     Timer { interval: 1800000; repeat: true; running: root.onTask !== null && !root.shown; onTriggered: root.refresh() }
@@ -383,6 +389,45 @@ ShellRoot {
     }
     function toggleWord(index) { speaking = Object.assign({}, speaking, {shown:speaking.shown.includes(index) ? speaking.shown.filter(i => i !== index) : speaking.shown.concat([index])}) }
     function showBeginning() { speaking = Object.assign({}, speaking, {begun:true}) }
+    function speakUp() { if (viewData.aloud.correct === null) ear = {stage:"asking"}; else startEar() }
+    function allowEar(yes, then) {
+        callDay(["ear", yes ? "yes" : "no"], null, "Couldn't save that. Try again.", r => {
+            if (r.ok) viewData = Object.assign({}, viewData, {aloud:Object.assign({}, viewData.aloud, {correct:yes})});
+            if (then) then(r);
+        });
+    }
+    function answerEar(yes) { allowEar(yes, r => { if (coach !== "speak") return; if (r.ok) startEar(); else ear = {stage:"failed", error:r.error} }) }
+    function startEar() {
+        if (!onTask || !speaking) return;
+        ear = {stage:"opening"}; earSeconds = 0;
+        if (earProcess.running) return;  // the one he did not want is still closing; its end begins this one
+        earProcess.ended = false; earProcess.stdinEnabled = true; earProcess.command = [dayer, "speak", onTask.id, speaking.key]; earProcess.running = true;
+    }
+    // Ends the recording; its engine then writes it down, or, if he does not want it, throws it away.
+    function stopEar(keep) {
+        if (!ear || !["opening", "recording"].includes(ear.stage)) return;
+        ear = keep ? {stage:"hearing"} : null;
+        if (keep) earProcess.write("yes");  // without it nothing is used
+        earProcess.ended = true; earProcess.stdinEnabled = false;
+    }
+    Timer { interval: 1000; repeat: true; running: !!root.ear && root.ear.stage === "recording"; onTriggered: root.earSeconds++ }
+    Process {
+        id: earProcess
+        stdout: SplitParser { onRead: data => {
+            let r = null; try { r = JSON.parse(data) } catch (e) { return }
+            if (earProcess.ended && root.ear && root.ear.stage === "opening") return;  // from the one before
+            if (!root.ear || root.coach !== (root.ear.text ? "said" : "speak")) return;  // he has left it
+            if (r.stage === "recording") root.ear = {stage:"recording"};
+            else if (r.stage === "hearing") root.ear = {stage:"hearing"};  // also when the five minutes are over
+            else if (r.ok === false) root.ear = {stage:"failed", error:r.error};
+            else { root.ear = Object.assign({}, r, {stage:r.stage || "done"}); root.showCoach("said"); if (r.kept) root.refresh() }
+        } }
+        property bool ended: false    // the present one was told to end
+        onExited: (code, status) => {
+            if (ended && root.ear && root.ear.stage === "opening") { Qt.callLater(root.startEar); return }
+            if (root.ear && !["done", "failed", "asking"].includes(root.ear.stage) && root.coach === "speak") root.ear = {stage:"failed", error:"The recording broke off."};
+        }
+    }
     function anotherQuestion() {
         if (!onTask || preparing !== "") return;
         let id = onTask.id;
@@ -485,6 +530,8 @@ ShellRoot {
         function resumeOn(monitor: string, workspace: string): void { root.showPanel(monitor, workspace); root.askOnRead = true }
         // The same shortcut from any workspace, while a task is started: its card, then where to stop. False: show home.
         function card(): bool { return root.cardKey() }
+        // One line over whatever is there; with the panel open, its own line.
+        function catchHere(): void { if (root.shown) caughtRoom.write(); else quickCatch.show() }
         function hide(): void { root.hidePanel() }
     }
     // For dev/panel-check.sh only (change 0025): whether anything is still under way, and where something is on the screen.
@@ -492,11 +539,11 @@ ShellRoot {
         target: "perseverance-check"
         enabled: root.checked
         function idle(): bool {
-            return !root.reading && !root.refreshPending && root.working === 0 && Object.keys(root.inflight).length === 0 && caughtRoom.idle && !momentsProcess.running;
+            return !root.reading && !root.refreshPending && root.working === 0 && Object.keys(root.inflight).length === 0 && caughtRoom.idle && !momentsProcess.running && !(earProcess.running && root.ear && !["recording", "asking"].includes(root.ear.stage));
         }
         // The centre of the NTH (from 1) button with this label, else of the NTH text that starts with it; "" = not there.
         function find(label: string, nth: int): string {
-            let keys = [], texts = [], screen = window.screen || quietWindow.screen || askingWindow.screen, full = [window, pauseView.window];
+            let keys = [], texts = [], screen = window.screen || quietWindow.screen || askingWindow.screen, full = [window, pauseView.window, quickCatch.window];
             for (let w of full.concat([quietWindow, askingWindow])) {
                 if (!w.visible) continue;
                 let left = full.includes(w) ? 0 : screen.width - w.margins.right - w.width, top = full.includes(w) ? 0 : screen.height - w.margins.bottom - w.height;
@@ -578,6 +625,7 @@ ShellRoot {
         }
     }
     Pause { id: pauseView; panel: root }
+    QuickCatch { id: quickCatch; panel: root }
     // The phone gets the times of the plan as a file (ADR 0021): after every read here, and for what changed in Obsidian.
     function tellPhone() { callHome(["tell-phone"], null, "", () => {}) }
     Timer { id: phoneSoon; interval: 3000; onTriggered: root.tellPhone() }

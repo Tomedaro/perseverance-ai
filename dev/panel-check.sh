@@ -6,7 +6,7 @@
 # way, and `click` finds a button by its label. Fixed waits are only for what the panel cannot know about.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-sections=(states walk between tasks tired listen catch attic goals talk direction past resume coach prepare pause)
+sections=(states walk between tasks tired listen catch field attic goals talk direction past resume coach prepare aloud pause)
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
   # From this repository's pinned nixpkgs, so that the panel runs in the Quickshell and Qt it is installed with.
@@ -48,7 +48,7 @@ export PERSEVERANCE_LISTEN_CMD="$root/tests/panel/fake-listen" LISTEN_LOG="$out/
 export PERSEVERANCE_CATCH_CMD="$root/tests/panel/fake-catch" CATCH_LOG="$out/$PANEL_SECTION-catch.log" CATCH_VAULT="$tmp/vault"
 export PERSEVERANCE_DAY_CMD="$root/tests/panel/fake-day" DAY_LOG="$out/$PANEL_SECTION-day.log" DAY_VAULT="$tmp/day-vault"
 unset HYPRLAND_INSTANCE_SIGNATURE
-mkdir "$CATCH_VAULT"; : >"$LISTEN_LOG"; : >"$CATCH_LOG"; : >"$DAY_LOG"
+mkdir "$CATCH_VAULT"; : >"$LISTEN_LOG"; : >"$CATCH_LOG"; : >"$DAY_LOG"; : >"$DAY_LOG.prompts"
 : >"$FAKE_LOG"
 printf 'output HEADLESS-1 resolution 1920x1080 scale 1\nseat * hide_cursor 0\n' >"$tmp/sway.conf"
 sway -c "$tmp/sway.conf" >"$tmp/sway.log" 2>&1 & sway_pid=$!
@@ -83,7 +83,7 @@ point() { echo "$*" >&"${pointer[1]}"; read -r _ <&"${pointer[0]}"; }
 where() {  # LABEL [NTH]
   local i spot
   for ((i=0;i<60;i++)); do spot=$(ask find "$1" "${2:-1}"); [[ -n $spot ]] && { echo "$spot"; return; }; sleep .05; done
-  echo "nothing on the screen is called “$1”" >&2; return 1
+  echo "nothing on the screen is called “$1”" >&2; grim "$out/$PANEL_SECTION-missing.png" || true; return 1
 }
 click() { local spot; spot=$(where "$@"); point "$spot"; sleep .05; settled; }
 keys() { wtype -k F13 -s 40 "$@" -s 40; sleep .05; settled; }  # Qt needs the first key to learn the layout
@@ -343,6 +343,21 @@ section_goals() {  # choose a project, take a heading out of the goals and bring
   click 'FIND ONE'; where '“Speak French at work” has no next step' >/dev/null; shot goals-lacking; unchanged
 }
 
+section_field() {  # one line over a window: catch, a task, private, nothing; and the keyboard goes back
+  day_vault; real_home '# Goals\n## French\n'; python3 "$root/tests/panel/catch-vault.py" "$CATCH_VAULT"
+  local thoughts="$CATCH_VAULT/Perseverance/Catch/thoughts"
+  foot --app-id typing sh -c "cat >'$tmp/typed'" >/dev/null 2>&1 & page=$!; sleep 1
+  line() { call catchHere; settled; where 'keep it private' >/dev/null; }
+  start_panel field; line; shot field; keys 'Is pcum a word' -k Return; where 'Caught.' >/dev/null; grep -rqF '"text": "Is pcum a word"' "$thoughts" || fail "it was not caught"
+  call catchHere; settled; keys 'typed underneath' -k Return; sleep .3; grep -q 'typed underneath' "$tmp/typed" || fail "the keyboard did not go back"
+  line; keys 'Only for me' -k Tab -s 100; where 'private: no model' >/dev/null; keys -M shift -k Return -m shift; where "A private thought can't" >/dev/null; keys -k Return
+  where 'Caught. Only you know.' >/dev/null; [[ $(grep -l 'Only for me' "$thoughts"/* | xargs grep -c '"private": true') == 1 ]] || fail "it is not private"; call catchHere; settled
+  line; keys 'Buy a towel' -M shift -k Return -m shift; where '“Buy a towel” is in your list.' >/dev/null; shot field-task; [[ -n $(find "$DAY_VAULT" -name "Buy a towel.md") ]] || fail "no task was made"
+  call catchHere; settled; held=$(ls "$thoughts" | wc -l); line; keys -k Return; [[ -z $(ask find 'keep it private' 1) ]] || fail "an empty line stays"
+  line; keys 'Never mind' -k Escape; [[ $(ls "$thoughts" | wc -l) == "$held" ]] || fail "Esc caught it"
+  kill "$page"; toggle; call catchHere; settled; keys 'From the panel' -k Return; grep -rqF 'From the panel' "$thoughts" || fail "with the panel open its own line is not used"
+}
+
 section_attic() {  # the things and the curtain; the detective and the case; the sky; the box; the evening round with undo
   local caught="$CATCH_VAULT/Perseverance/Catch"
   python3 "$root/tests/panel/attic-vault.py" "$CATCH_VAULT"
@@ -536,6 +551,33 @@ sys.exit(found != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/hom
   one="[\"prepare\", \"$weekend\"]"
   printf '%s\n' "$one" "$one" "[\"prepare\", \"$weekend\", \"--another\"]" "$one" >"$tmp/expected"
   same "$tmp/expected" "$DAY_LOG" "calls"; unchanged
+}
+
+section_aloud() {  # SPEAK: asked once, recorded, written down here, one correction; not wanted, broken; the month's recording
+  day_vault; real_home '# Goals\n## French\nAround B1.\n'
+  export FAKE_NOW=2026-12-15T10:32
+  state="$XDG_STATE_HOME/perseverance-ai"; mkdir -p "$tmp/bin" "$state/home"
+  python3 -c '
+import sys, wave
+with wave.open(sys.argv[1], "wb") as f: f.setnchannels(1), f.setsampwidth(2), f.setframerate(16000), f.writeframes(b"\x00\x40\x00\xc0" * 160000)' "$tmp/sample.wav"
+  printf '#!%s\nimport shutil, signal, sys\nprint("on", file=open("%s", "a"))\nsignal.signal(signal.SIGINT, lambda *_: None)\nsignal.pause()\nshutil.copy("%s", sys.argv[-1])\n' "$(command -v python3)" "$tmp/recorded" "$tmp/sample.wav" >"$tmp/bin/pw-record"  # like the real one it takes an interrupt that its parent ignores
+  printf '#!%s\necho "$2" >>"%s"; exec sleep 30\n' "$(command -v bash)" "$tmp/played" >"$tmp/bin/pw-play"; sed -i 's/\$2/$1/' "$tmp/bin/pw-play"
+  printf '#!%s\necho "Dimanche je suis mangé dehors parce qu’il faisait beau."\n' "$(command -v bash)" >"$tmp/bin/ear"; chmod +x "$tmp"/bin/*
+  echo "{\"ear\": [\"$tmp/bin/ear\"]}" >"$tmp/settings.json"; export PERSEVERANCE_SETTINGS="$tmp/settings.json" PATH="$tmp/bin:$PATH"
+  echo '{"allowed": {"French": true}}' >"$state/home/prepared.json"
+  open_at aloud; keys x -k Return; where '● SPEAK' >/dev/null; shot aloud
+  click '● SPEAK'; where 'Your voice becomes text' >/dev/null; shot aloud-asked; [[ ! -e $tmp/recorded ]] || fail "it recorded before he answered"
+  click 'YES, ONE CORRECTION'; where 'Speak. 0:' >/dev/null; shot aloud-recording
+  click 'NOT THIS ONE'; where '● SPEAK' >/dev/null; sleep .3; [[ -z $(find "$state/aloud" -name '*.wav') ]] || fail "what he did not want is still there"
+  click '● SPEAK'; where 'Speak. 0:' >/dev/null; sleep .4; click "THAT'S IT"; where 'Dimanche je suis mangé dehors' >/dev/null; where '« j’ai mangé dehors »' >/dev/null; shot aloud-heard
+  where 'This is your recording of December' >/dev/null; [[ $(find "$state/aloud" -name '*.wav') == "$state/aloud/2026-12-French.wav" ]] || fail "not exactly the recording of the month is kept"
+  click 'PRACTISE THE BETTER ONE'; click 'SAVE THE WORD'; grep -q 'mangé dehors' "$state/home/prepared.json" || fail "it does not come back"
+  click 'ONE MORE'; click '● SPEAK'; where 'Speak. 0:' >/dev/null; toggle; sleep .5; [[ -z $(pgrep -f "$tmp/bin/pw-record" || true) ]] || fail "it goes on recording behind the panel"
+  toggle; [[ $(find "$state/aloud" -name '*.wav' | wc -l) == 1 ]] || fail "a recording he left is kept"
+  toggle; keys b; click 'FRENCH · DEC 2026'; sleep .3; grep -q 2026-12-French "$tmp/played" || fail "it is not played"; shot aloud-back
+  click delete; click 'really delete it?'; [[ -z $(find "$state/aloud" -name '*.wav') ]] || fail "it is not deleted"; [[ -z $(ask find 'HEAR YOURSELF' 1) ]] || fail "it is still offered"
+  [[ $(grep -c '^The spoken language' "$DAY_LOG.prompts") == 1 ]] || fail "more than one text was sent"; ! grep -A3 '^The spoken language' "$DAY_LOG.prompts" | grep -q 'weekend aloud' || fail "the name of the task was sent"
+  unchanged
 }
 
 "section_$PANEL_SECTION"
