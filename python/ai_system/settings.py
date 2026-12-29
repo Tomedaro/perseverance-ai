@@ -13,10 +13,10 @@ DEFAULTS = {
     "vault": "~/Sync/Perseverance.Gu",
     # Claude answers only in the conversation about goals, and only while the user has chosen it there.
     "model": "gpt-6.1-terra", "claude_model": "sonnet",
-    # The landscape and the Plan view go from `first` to `last`; the evening close is offered from `evening`, and an
-    # evening ends at `night`. From `late` on, PLAN means tomorrow.
+    # The landscape goes from `first` to `last`. An evening begins at `evening` and ends at `night`; from `late` on, TASKS
+    # and suggestions are about tomorrow.
     "first": "07:00", "last": "22:45", "evening": "18:00", "late": "21:00", "night": "04:00",
-    # What a day should hold at most, besides what repeats. The Plan view refuses more; TaskNotes does not.
+    # What a day should hold at most, besides what repeats. Suggestions stop there; he may put more on it.
     "things": 3,
     # The panel pauses before these sites while something is planned: a name, also found in the site's address, and what
     # its page titles match (a JavaScript pattern, without the browser's own name at the end).
@@ -38,7 +38,7 @@ def minutes(clock: str) -> int:
 
 VAULT = Path(_chosen["vault"]).expanduser()
 MODELS = {"chatgpt": _chosen["model"], "claude": _chosen["claude_model"]}
-FIRST, LAST, EVENING, NIGHT = (minutes(_chosen[key]) for key in ("first", "last", "evening", "night"))
+FIRST, LAST, EVENING, NIGHT, LATE = (minutes(_chosen[key]) for key in ("first", "last", "evening", "night", "late"))
 PARTS = _chosen["parts"]
 THINGS = _chosen["things"]
 PAUSE_SITES = _chosen["pause_sites"]
@@ -47,7 +47,7 @@ ROOMS = _chosen["rooms"]
 STEP = 15  # minutes by which things are moved in a day
 UNKNOWN_LENGTH = 30  # what something without a length takes up when looking for free time
 # For the panel, in minutes since midnight, so that it never has hours of its own.
-HOURS = {"first": FIRST, "last": LAST, "evening": EVENING, "late": minutes(_chosen["late"]), "night": NIGHT, "step": STEP,
+HOURS = {"first": FIRST, "last": LAST, "evening": EVENING, "late": LATE, "night": NIGHT, "step": STEP,
          "unknown": UNKNOWN_LENGTH, "parts": PARTS}
 
 

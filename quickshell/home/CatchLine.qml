@@ -28,5 +28,5 @@ RowLayout {
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: line.hidden = !line.hidden }
     }
     Key { implicitHeight: 32; label: "CATCH"; onPressed: line.caught(field.text) }
-    Key { visible: !line.hidden; implicitHeight: 32; label: "+ TASK"; onPressed: line.task(field.text) }  // a task's name goes to ChatGPT when a day is drafted
+    Key { visible: !line.hidden; implicitHeight: 32; label: "+ TASK"; onPressed: line.task(field.text) }  // a task's name goes to ChatGPT when he asks for suggestions
 }

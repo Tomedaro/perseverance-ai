@@ -81,7 +81,7 @@ def is_open(task: Mapping[str, Any]) -> bool:
 
 
 def today_rows(snapshot: Mapping[str, Any], zone: ZoneInfo, day: date, current: Collection[str] = ()) -> list[dict[str, Any]]:
-    """Tasks, repeating tasks and time blocks of one day, by time. `current`: rows that are planned for now."""
+    """Tasks, repeating tasks and time blocks of one day, by time, and what else was finished on it. `current`: rows that are planned for now."""
     rows: dict[tuple[str, str], dict[str, Any]] = {}
 
     def add(id: str, time: str, title: str, project: str | None, minutes: int | None, done: bool) -> None:
@@ -95,6 +95,8 @@ def today_rows(snapshot: Mapping[str, Any], zone: ZoneInfo, day: date, current: 
         if when and when[0] == day and not task.get("recurrence") and (is_open(task) or task.get("completed") is True) \
                 and task.get("archived") is not True:
             add(row_id(task), when[1], task["title"], first_project(task), estimate(task), task.get("completed") is True)
+        elif task.get("completed") is True and task.get("completedDate") == day.isoformat() and task.get("archived") is not True:
+            add(row_id(task), "", task["title"], first_project(task), estimate(task), True)  # finished on it, though not planned for it
     by_id = {str(task.get("id") or task["path"]): task for task in snapshot["tasks"]}
     for entry in snapshot["entries"]:
         task = by_id.get(str(entry.get("taskId")))
@@ -134,7 +136,7 @@ def ahead_rows(snapshot: Mapping[str, Any], zone: ZoneInfo, day: date) -> list[d
         when = local_time(task.get("scheduled"), zone)
         if is_open(task) and not task.get("recurrence") and when and when[0] > day:
             found.append((when, task["title"].casefold(), {"id": row_id(task), "title": task["title"], "project": first_project(task), "estimate": estimate(task),
-                          "when": " ".join(filter(None, (short_day(when[0]), when[1]))), "day": when[0].isoformat(), "action": "start"}))
+                          "when": " ".join(filter(None, (short_day(when[0]), when[1]))), "day": when[0].isoformat(), "time": when[1] or "—", "action": "start"}))
     return [row for *_, row in sorted(found, key=lambda item: item[:2])]
 
 
@@ -280,13 +282,6 @@ def add_to_list(text: str, key: str, item: str) -> str:
 def archive(text: str, names: Mapping[str, str], tag: str, stamp: str) -> str:
     """What LET GO does to a task: the same as TaskNotes' own Archive, so that it leaves the lists there too."""
     return edit_note(add_to_list(text, "tags", tag), {names["dateModified"]: f'"{stamp}"'})
-
-
-def same_time(text: str, key: str, scheduled: str | None, zone: ZoneInfo) -> bool:
-    """Whether the note already says this, in whatever form."""
-    match = re.search(rf"(?m)^{re.escape(key)}[ \t]*:[ \t]*['\"]?([^'\"\r\n]*)", text.partition("\n---")[0])
-    current = local_time(match[1].strip(), zone) if match else None
-    return current == (local_time(scheduled, zone) if scheduled else None)
 
 
 def has(text: str, key: str) -> bool:

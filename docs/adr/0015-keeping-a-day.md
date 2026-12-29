@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-26, by the user, with change 0020.
+Accepted, 2026-12-26, by the user, with change 0020. KEEP THIS DAY and the draft on opening were replaced on 2026-12-29 by [ADR 0025](0025-one-list.md); the limits on what may change hold.
 
 ## Context
 

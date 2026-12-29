@@ -12,7 +12,7 @@ What could be done with a task depended on the room it was met in. A finished th
 
 - **A press on DONE is the permission, for that one task, in every room.** The same for LET GO, another day, NO DAY and a length. It is written at once, told, and UNDO stands beside it. FINISHED on the Coach card became DONE and writes too.
 - **The limits of ADR 0015 and 0016 hold:** only the named fields, every other byte stays, repeating tasks are left to TaskNotes, a note written in an unusual way is refused, and undo refuses when the note changed since. One step can be undone, not a history.
-- **What several notes at once need stays a view with one button:** KEEP THIS DAY and CLOSE THE DAY write nothing before it. The evening shows as done what was marked during the day.
+- **What several notes at once need stays a view with one button.** Both such views were removed the same day: [ADR 0025](0025-one-list.md).
 - **The Council never marks anything.** Told in DAY that something is done, it names the task, and that row gets a lit DONE to press.
 - **+ TASK makes a loose end from his own words,** without a model. A name too long for a file is shortened, and the whole text stands in the note.
 

@@ -54,10 +54,10 @@ ColumnLayout {
         panel.call([panel.catcher, "decide"], {what:"plan", id:row.id}, "That couldn't become a task.", r => {
             panel.say(r.ok ? r.said : r.error, r.ok ? notTask : null);
             if (r.ok) opened = "";
-            read(); panel.dropDraft(); panel.refresh();
+            read(); panel.refresh();
         });
     }
-    function notTask() { panel.call([panel.catcher, "undecide"], null, "Couldn't take that back.", r => { panel.say(r.ok ? r.said : r.error); read(); panel.dropDraft(); panel.refresh() }) }
+    function notTask() { panel.call([panel.catcher, "undecide"], null, "Couldn't take that back.", r => { panel.say(r.ok ? r.said : r.error); read(); panel.refresh() }) }
     // Keys on an open card: ← → day, t time, a add.
     function key(event) {
         let s = list.selected;

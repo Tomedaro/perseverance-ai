@@ -35,9 +35,9 @@ def change(kind, **more):
             "there_when": "", "step": "", "points": [], "milestones": [], "tasks": [], "minutes": 0, "why": "They said so.", **more}
 
 
-def evening_done(test) -> list[str]:
-    found = day.evening(test.vault, now=test.now, state=test.state, home_dir=test.home)
-    return [i["title"] for i in found["items"] if i["done"]]
+def done_today(test):
+    found = home.read_home(test.vault, test.now, kit_dir=test.tmp / "kits", state_dir=test.home).view["today"]
+    return [r["title"] for r in found if r["status"] == "done"]
 
 
 class Talk(Scratch):
@@ -228,7 +228,7 @@ class Talk(Scratch):
         view = home.read_home(self.vault, self.now, kit_dir=self.tmp, state_dir=self.home).view
         self.assertEqual({r["title"] for r in view["loose"]} & {"letter", "photos"}, set())
         self.assertEqual(view["goals"]["rows"][0]["days"], 0)
-        self.assertEqual(evening_done(self), ["letter"])
+        self.assertEqual(done_today(self), ["letter"])
         for one in found:
             self.back(one)
         self.assertEqual(digest(self.vault), before)

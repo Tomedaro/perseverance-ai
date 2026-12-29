@@ -58,7 +58,7 @@ def planned(snapshot: Mapping[str, Any], now: datetime, known: Mapping[str, Kit]
     """`now`: what is planned for now, to be offered instead of the site; nothing when a planned task opens the site
     itself. `next`: seconds until something else begins, 0 when nothing does. `session`: of the desktop, where a started
     task can be gone back to."""
-    if not snapshot["complete"] or _read(state_dir)["off"] == resume.closing_day(now).isoformat():
+    if not snapshot["complete"] or _read(state_dir)["off"] == resume.closing_day(now).isoformat() or resume.resting(state_dir, now):
         return {"now": [], "next": 0}
     left, rows, own = resume.load(state_dir, now), {}, False
     things = _things(snapshot, now, left)
@@ -98,7 +98,7 @@ def tell_phone(vault: Path, snapshot: Mapping[str, Any], now: datetime, known: M
     if not snapshot["complete"]:
         return False
     things = []
-    for id, thing in _things(snapshot, now, resume.load(state_dir, now)):
+    for id, thing in [] if resume.resting(state_dir, now) else _things(snapshot, now, resume.load(state_dir, now)):
         if thing.end <= now:
             continue
         kit = kit_for(thing.task, known)

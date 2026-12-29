@@ -11,7 +11,7 @@ Rectangle {
     ColumnLayout {
         id: body; anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14; leftMargin: 23 } spacing: 10
         Loud { text: "Shall I have something ready for " + ask.language + "?" }
-        Told { text: "For your " + ask.language + " tasks: a question to answer aloud, a few words, a way to begin. It is prepared when you keep a day or press START, and waits on the card." }
+        Told { text: "For your " + ask.language + " tasks: a question to answer aloud, a few words, a way to begin. It is prepared when you put the task on a day or press START, and waits on the card." }
         RowLayout {
             Layout.fillWidth: true; spacing: 22
             ColumnLayout { Layout.fillWidth: true; Layout.fillHeight: false; Layout.preferredWidth: 1; Layout.alignment: Qt.AlignTop; spacing: 4

@@ -15,13 +15,13 @@
 
 ## The Coach card
 
-- In the corner of the task's workspace after START; it shrinks after nine seconds and never takes the keyboard by itself.
+- In the corner of the task's workspace after START; it shrinks after nine seconds and never takes the keyboard by itself. After five minutes were offered in [NOW](home.md#now), it says when they are over.
 - **I'M STUCK sends ChatGPT** the task's name, what the user says is in the way, and steps already offered. Nothing else.
 
 ## Something to say
 
 - For tasks of a project whose name begins with a language ("French", "French speaking"), once he said yes: a question to answer aloud, words to guess (five are asked for, three to six are accepted), a way to begin, and an example that appears after he has spoken. [ADR 0019](../adr/0019-preparing-something-to-say.md)
-- Prepared when a day is kept, or at START when nothing is ready; it takes about nine seconds and the card shows it when it arrives. A task that is not done by speaking gets nothing, and is not asked about again.
+- Prepared when the task is put on today or tomorrow, or at START when nothing is ready; it takes about nine seconds and the card shows it when it arrives. A task that is not done by speaking gets nothing, and is not asked about again.
 - **Sent to ChatGPT:** the task's name, the text under the goals of that project in the goals note, words he said he was missing, and the last six questions. The goal is found through its projects, so an unlinked goal is not sent.
 - **A set belongs to one task as it was when he asked:** its language, name and creation date. When one of them changes, or the task is over, the set is not shown. Another day or length changes nothing. A new text under the goal does not either: ANOTHER QUESTION uses it.
 - **A NO also counts for what is on its way:** each request has a key, and an answer without a wanted key is dropped. The same for a newer request. What was sent cannot be called back.

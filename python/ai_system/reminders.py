@@ -1,38 +1,36 @@
-"""The two reminders at fixed times: `perseverance-remind morning|evening --open COMMAND`. No model, nothing written.
+"""The reminder at a fixed time: `perseverance-remind morning --open COMMAND`. No model, nothing written.
 
-One is shown only while it is useful: the morning one before noon if today was not kept in the Plan view, the evening one
-from the evening on if today is not closed and tomorrow not kept. A click runs the command.
+It is shown only while it is useful: before noon, if nothing was put on today yet. A click runs the command.
 """
 from __future__ import annotations
 
 import argparse
 import shlex
 import subprocess
-from datetime import datetime, time, timedelta
+from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import settings
-from .files import read_json
+from .files import read_json, write_state
 
-KINDS = {
-    "morning": ("Plan your day", "A few minutes now: what matters today?", "Plan now"),
-    "evening": ("Close the day", "How did today go? One tap for each thing.", "Close the day"),
-}
+KINDS = {"morning": ("Plan your day", "A few minutes now: what matters today?", "Plan now")}
 ACTION = "open"
 
 
-def marked_days(base: Path, what: str) -> list[str]:
-    """Days that were "kept" (change 0020) or "closed" (change 0021) in the panel. `base`: its private state."""
-    days = read_json(base / "day/days.json").get(what)
+def planned_days(base: Path) -> list[str]:
+    """Days he put something on in the panel. `base`: its private state."""
+    days = read_json(base / "day/days.json").get("kept")
     return [day for day in days if isinstance(day, str)] if isinstance(days, list) else []
 
 
+def mark_planned(base: Path, day: str) -> None:
+    path = base / "day/days.json"
+    write_state(path, {**read_json(path), "kept": [*(d for d in planned_days(base) if d != day), day][-400:]})
+
+
 def is_due(kind: str, now: datetime, base: Path) -> bool:
-    today, tomorrow, kept = f"{now:%Y-%m-%d}", f"{now + timedelta(days=1):%Y-%m-%d}", marked_days(base, "kept")
-    if kind == "morning":
-        return now.hour < 12 and today not in kept
-    return now.time() >= time(*divmod(settings.EVENING, 60)) and tomorrow not in kept and today not in marked_days(base, "closed")
+    return kind == "morning" and now.hour < 12 and f"{now:%Y-%m-%d}" not in planned_days(base)
 
 
 def remind(kind: str, *, now: datetime, base: Path, open_command: str,

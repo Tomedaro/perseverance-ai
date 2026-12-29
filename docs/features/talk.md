@@ -11,7 +11,7 @@ TALK ABOUT YOUR GOALS in the room GOALS (or `g` twice), or the line under a quie
 - Only the nearest milestone gets a task. Plans for later ones would be guesses.
 - The conversation lives in the panel until START OVER or a restart of the panel. What was not accepted is then gone.
 - **The switch** (or `m`) chooses who answers, ChatGPT or Claude; the line beside it says who gets what. The choice is in `~/.local/state/perseverance-ai/home/talk-with.json`. Claude needs one login, `nix run ~/perseverance-ai`, which leaves it in `~/.claude`; the models are in `settings.py`.
-- **Sent** with each message, never before the first: see the decision. It counts towards the 40 calls a day of [planning](day.md), whoever answers.
+- **Sent** with each message, never before the first: see the decision. It counts towards the 40 calls a day of [suggestions](tasks.md#suggestions), whoever answers.
 
 ## The goals note
 

@@ -129,28 +129,22 @@ def undo(state_dir: Path) -> bool:
     return True
 
 
-# --- Closing the day ----------------------------------------------------------------
+# --- A change to the task ------------------------------------------------------------
 
 def snapshot(state_dir: Path, row_ids: list[str], now: datetime) -> dict[str, Any]:
-    """What closing the day is about to change, for its undo."""
+    """What a change to these tasks is about to end or move, for its undo."""
     state = load(state_dir, now)
     return {"on": state["on"] if state["on"] and state["on"]["id"] in row_ids else None,
             "places": {i: state["places"].get(i) for i in row_ids}}
 
 
-def close_day(state_dir: Path, choices: Mapping[str, str], lines: Mapping[str, Any], now: datetime) -> None:
-    """Done and let go end a place. A task moved to tomorrow keeps its line, or gets the one written for it."""
-    if not choices:
-        return
+def settle(state_dir: Path, row_id: str, now: datetime, *, over: bool) -> None:
+    """A task that is `over` has no place to come back to. One that waits for another day is left, and keeps its line."""
     state = load(state_dir, now)
-    for row_id, choice in choices.items():
-        if state["on"] and state["on"]["id"] == row_id:
-            _leave(state, now.timestamp(), started=False)
-        old = state["places"].get(row_id)
-        if choice != "tomorrow":
-            state["places"].pop(row_id, None)
-        elif row_id in lines and (old or clean(lines[row_id])):
-            state["places"][row_id] = {**(old or {"at": now.timestamp(), "started": False}), "line": clean(lines[row_id])}
+    if state["on"] and state["on"]["id"] == row_id:
+        _leave(state, now.timestamp(), started=False)
+    if over:
+        state["places"].pop(row_id, None)
     _save(state_dir, state)
 
 
@@ -192,3 +186,14 @@ def view(state: dict[str, Any], tasks: Mapping[str, dict[str, Any]], now: dateti
     return {"on": None, "place": {**tasks[row_id], "id": row_id, "line": place["line"], "started": place["started"],
                                   "when": when(place["at"], now), "old": (now.date() - moment.date()).days >= STALE_DAYS,
                                   "at": moment.strftime("%H:%M") if moment.date() == now.date() else ""}}
+
+
+# --- Rest ------------------------------------------------------------------------------
+
+def rest(state_dir: Path, on: bool, now: datetime) -> None:
+    """He rests on purpose, until the night is over. Nothing is offered meanwhile, and no pause comes up."""
+    write_state(state_dir / "rest.json", {"day": closing_day(now).isoformat() if on else ""})
+
+
+def resting(state_dir: Path, now: datetime) -> bool:
+    return read_json(state_dir / "rest.json").get("day") == closing_day(now).isoformat()

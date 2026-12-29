@@ -6,6 +6,7 @@ A sunset of six seconds over the whole screen when a named site comes to the fro
 - **Once for each planned thing and visit.** It also comes up when a planned time begins while the site is already in front. Away for less than five minutes is still the same visit.
 - **The buttons:** the planned task (START, or back to it), I'M INTENTIONAL (silent until the planned time ends), NOT TODAY ANY MORE. Doing nothing opens the site.
 - **The sites** are `pause_sites` in `settings.py`: YouTube and AsuraScans, each with a pattern for its page titles.
+- **While he [rests](home.md#now)** nothing counts as planned, here and on the phone.
 - **Kept** in `~/.local/state/perseverance-ai/home/pause.json`: counts for each day and site, the answers to "Did it help you?", and a day it is off. Nothing is sent.
 
 ## On the phone
@@ -17,7 +18,7 @@ The same sunset over PipePipe, and over AsuraScans in Fennec, a [Tasker project]
 - **AsuraScans** is told to Tasker by the add-on in `phone-catch/fennec`, which runs on that site only and sends no address.
 - **The first button** opens the task's application (`phone_apps` in `settings.py`): one that START opens, else one the task or its project is named after. Without one it goes to the home screen and locks the phone.
 - **The plan** is `Perseverance/Phone/day.json` in the vault, for today and the next day. The panel writes it three seconds after each read and every ten minutes, only when it changed. While the laptop sleeps, the phone goes by the last one.
-- **Kept:** counts in `Perseverance/Phone/pause.json`, which the evening question adds to its own; the rest in Tasker's variables.
+- **Kept:** counts in `Perseverance/Phone/pause.json`, which the question in looking back adds to its own; the rest in Tasker's variables.
 - I'M INTENTIONAL counts for the place it is pressed on, NOT TODAY for the whole device.
 
 ## On trial until 18 January 2027

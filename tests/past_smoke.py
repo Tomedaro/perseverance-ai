@@ -20,7 +20,7 @@ NOTE = "# Goals\n## French\n- [x] Pass B2\n- [ ] A first interview\n## Rest\n# A
 
 
 def back(tasks_: list[dict], **more) -> dict:
-    given = {"note": NOTE, "links": {}, "marked": {"kept": [], "closed": []}, "caught": [], "today": TODAY, "direction": "Where I am going", **more}
+    given = {"note": NOTE, "links": {}, "planned": [], "caught": [], "today": TODAY, "direction": "Where I am going", **more}
     return past.look_back({"tasks": tasks_}, **given)
 
 
@@ -37,15 +37,15 @@ def test_a_goal_glows_on_the_day_something_was_finished_and_fades_after():
     assert found["direction"] == ["I want to work in French."] and found["spans"][-1]["days"] == len(lanes["French"]["glow"])
 
 
-def test_days_hold_what_was_finished_caught_kept_and_closed_but_nothing_from_outside():
+def test_days_hold_what_was_finished_caught_and_planned_but_nothing_from_outside():
     found = back([task("spoke", "2026-11-27", projects=("French",)), task("old", "2025-01-01"), task("claim", "2026-12-30"),
                   task("drill", complete_instances=["2026-11-26", "2026-11-27", "soon"]), task("open")],
-                 marked={"kept": ["2026-11-27", "2026-11-29", "nonsense"], "closed": ["2026-11-26"]},
+                 planned=["2026-11-27", "2026-11-29", "nonsense"],
                  caught=[(TODAY, "Why is\nglass clear? " + "x" * 300), (TODAY + timedelta(days=1), "tomorrow")])
     assert set(found["days"]) == {"2026-11-26", "2026-11-27", "2026-11-28"}, found["days"]
     assert found["days"]["2026-11-27"] == {"done": [{"title": "spoke", "goals": ["French"]}, {"title": "drill", "goals": []}],
-                                           "caught": [], "kept": True, "closed": False}
-    assert found["days"]["2026-11-26"]["closed"] and len(found["days"]["2026-11-28"]["caught"][0]) <= past.MAX_TEXT
+                                           "caught": [], "planned": True}
+    assert not found["days"]["2026-11-26"]["planned"] and len(found["days"]["2026-11-28"]["caught"][0]) <= past.MAX_TEXT
     assert back([])["lanes"][-1]["name"] == "Rest"  # nothing else was finished: no lane for it
 
 

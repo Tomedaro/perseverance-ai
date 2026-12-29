@@ -26,9 +26,9 @@ def _glow(finished: set[date], days: Sequence[date]) -> list[int]:
     return levels
 
 
-def look_back(snapshot: Mapping[str, Any], note: str, links: Mapping[str, list[str] | None], marked: Mapping[str, Iterable[str]],
+def look_back(snapshot: Mapping[str, Any], note: str, links: Mapping[str, list[str] | None], planned: Iterable[str],
               caught: Iterable[tuple[date, str]], today: date, direction: str) -> dict[str, Any]:
-    """`marked`: the days that were "kept" and "closed". `caught`: thoughts, by day. `direction`: the heading below which
+    """`planned`: the days something was put on. `caught`: thoughts, by day. `direction`: the heading below which
     the user has written where he is going."""
     days = [today - timedelta(days=back) for back in range(SPANS[-1][1] - 1, -1, -1)]
     found = goals.own_goals(note, links)
@@ -38,7 +38,7 @@ def look_back(snapshot: Mapping[str, Any], note: str, links: Mapping[str, list[s
     held: dict[str, dict[str, Any]] = {}
 
     def on(day: date) -> dict[str, Any]:
-        return held.setdefault(day.isoformat(), {"done": [], "caught": [], "kept": False, "closed": False})
+        return held.setdefault(day.isoformat(), {"done": [], "caught": [], "planned": False})
 
     for task in snapshot["tasks"]:
         mine = [name for name, projects in wanted.items() if projects & tasks.names_of(task)]
@@ -54,10 +54,9 @@ def look_back(snapshot: Mapping[str, Any], note: str, links: Mapping[str, list[s
     for day, text in caught:
         if days[0] <= day <= today:
             on(day)["caught"].append(tasks.one_line(text, MAX_TEXT))
-    for what in ("kept", "closed"):
-        for day in map(tasks.parse_day, marked[what]):
-            if day and days[0] <= day <= today:
-                on(day)[what] = True
+    for day in map(tasks.parse_day, planned):
+        if day and days[0] <= day <= today:
+            on(day)["planned"] = True
     lanes = [{"name": goal.name, "goal": True, "glow": _glow(finished[goal.name], days),
               "ahead": next((words for words, done in goal.milestones if not done), "")} for goal in found]
     if others:

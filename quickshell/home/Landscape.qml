@@ -15,6 +15,7 @@ Item {
     readonly property int to: Math.ceil(hours.last / 60) * 60
     signal pick(int index)
     signal move(int minutes)
+    signal dropped()
     implicitHeight: picture.height + 34
     function place(m) { return Math.max(0, Math.min(1, (m - from) / (to - from))) * width }
 
@@ -85,6 +86,6 @@ Item {
         cursorShape: held ? Qt.ClosedHandCursor : at(mouseX) >= 0 ? Qt.OpenHandCursor : Qt.ArrowCursor
         onPressed: mouse => { let i = at(mouse.x); held = i >= 0; if (held) { grip = mouse.x - scape.place(scape.flags[i].at); scape.pick(i) } }
         onPositionChanged: mouse => { if (held) scape.move(Math.round(((mouse.x - grip) / width * (scape.to - scape.from) + scape.from) / scape.hours.step) * scape.hours.step) }
-        onReleased: held = false
+        onReleased: { if (held) scape.dropped(); held = false }
     }
 }

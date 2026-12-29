@@ -35,7 +35,7 @@ ShellRoot {
     property string listenNext: ""   // pressed while another clip was still stopping
     property var listenLast: ({})    // last clip ID per moment, for rotation
     // The rooms (docs/features/home.md). Where they lie, what their doors say and which key leads there is written in each of them.
-    readonly property var rooms: [nowView, planView, eveningView, caughtRoom, goalsRoom, talkView, pastView, atticRoom]
+    readonly property var rooms: [nowView, tasksRoom, caughtRoom, goalsRoom, talkView, pastView, atticRoom]
     readonly property var doors: rooms.filter(r => r.door !== "")
     property string showing: "now"
     readonly property var page: rooms.find(r => r.name === showing) || nowView
@@ -43,7 +43,7 @@ ShellRoot {
     readonly property var arrows: ({[Qt.Key_Left]:[-1, 0], [Qt.Key_Right]:[1, 0], [Qt.Key_Up]:[0, -1], [Qt.Key_Down]:[0, 1]})
     property point cameFrom           // the place of the room shown before, for the way the next one slides in
     onPageChanged: {
-        if (page !== nowView) { kept = ""; caughtRoom.fold(); stopListening() }
+        if (page !== nowView) { caughtRoom.fold(); stopListening() }
         scroller.contentY = 0;
         let x = page.place.x - cameFrom.x, y = page.place.y - cameFrom.y;
         cameFrom = page.place;
@@ -56,11 +56,7 @@ ShellRoot {
     }
     readonly property real most: window.height - 106    // the height a room may ask for
     readonly property alias space: scroller.height      // and the one it has
-    property string kept: ""          // after keeping: what happened, with UNDO
-    property bool keptUndo: false
     property double viewReadAt: 0
-    property string keptNext: ""      // offer to plan the next day: what the key says
-    property string keptLine: ""      // where the first task moved to tomorrow starts
     // Where the user left off (change 0023).
     property string asking: ""        // the card's field is open: "stop" or "line"
     property bool askOnRead: false    // opened with its own shortcut: ask as soon as home is read
@@ -79,6 +75,7 @@ ShellRoot {
     property bool coachHovered: false
     property string coachNote: ""
     property string startedId: ""     // just started: its card opens once
+    property string fiveId: ""        // five minutes of this one were offered: at START they begin to run
     property int coachTurn: 0         // an answer to an older question is ignored
     property string stuckSaid: ""
     property string step: ""          // the smaller step ChatGPT offered
@@ -97,11 +94,12 @@ ShellRoot {
     Timer { interval: 60000; repeat: true; running: root.shown; onTriggered: root.time = Date.now() }
     function clockAfter(start, since) { return Math.min(1439, start + Math.max(0, Math.floor((time - since) / 60000))) }
     readonly property int homeNow: viewData ? clockAfter(Days.minutesOf(viewData.clock), viewReadAt) : hours.first
-    readonly property bool isEvening: !!viewData && viewData.state !== "incomplete" && !viewData.closed && (homeNow >= hours.evening || homeNow < hours.night)
+    readonly property bool isEvening: !!viewData && viewData.state !== "incomplete" && (homeNow >= hours.evening || homeNow < hours.night)
     readonly property bool resumable: !!viewData && viewData.state !== "incomplete" && !crashed && problems === null
     readonly property var onTask: resumable ? viewData.resume.on : null
-    // After the day is closed nothing invites back to work; the place is there the next day.
-    readonly property var placeTask: resumable && !viewData.closed ? viewData.resume.place : null
+    // While he rests nothing invites back to work; the place is there the next day.
+    readonly property bool atRest: !!viewData && viewData.resting && !onTask
+    readonly property var placeTask: resumable && !atRest ? viewData.resume.place : null
     // What is planned for now comes before a place, unless it is the same task.
     readonly property bool placeTop: onTask !== null || (placeTask !== null && (!["now", "choose"].includes(viewData.state) || (viewData.state === "now" && viewData.now[0].id === placeTask.id)))
     readonly property bool onHyprland: !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
@@ -115,11 +113,11 @@ ShellRoot {
     }
     function showPanel(monitor, workspace) {
         screenTarget = screenForFocus(monitor); homeWorkspace = workspace || ""; shown = true; problems = null;
-        showing = "now"; kept = ""; keptLine = ""; placeSay = ""; prepareSay = ""; asking = ""; askOnRead = false; time = Date.now();
+        showing = "now"; placeSay = ""; prepareSay = ""; asking = ""; askOnRead = false; time = Date.now();
         if (coach !== "learn") learning = null;
         showCoach(onTask ? "small" : "");
         if (!momentsProcess.running) momentsProcess.running = true;
-        nowView.reset(); caughtRoom.reset(); goalsRoom.reset(); readCaught();
+        nowView.reset(); tasksRoom.reset(); caughtRoom.reset(); goalsRoom.reset(); readCaught();
         refresh(); Qt.callLater(() => root.focusKeys());
     }
     function hidePanel() {
@@ -158,6 +156,8 @@ ShellRoot {
         if (!result || !result.ok) { say(result && result.error ? result.error : "Perseverance couldn't complete that action."); return }
         if (proc.verb === "start" || proc.verb === "retry") {
             startedId = proc.rowId;
+            if (fiveId === proc.rowId) fiveTimer.restart();
+            fiveId = "";
             if ((result.failed && result.failed.length) || result.workspace_failed) { problems = result; problemId = proc.rowId; showing = "now" }  // NOW tells what did not open
             else hidePanel();
             refresh();
@@ -169,7 +169,7 @@ ShellRoot {
         if (canChange(row)) tell(["change", row.id, what], null, then);
         else say(row && row.repeats ? "It repeats. Only TaskNotes moves it on to its next day." : "That is a time block of your daily note. Change it in Obsidian.");
     }
-    // `then`: for a room that knows what to do with the answer; a plan being drafted elsewhere is read anew.
+    // `then`: for a room that knows what to do with the answer.
     function tell(args, input, then) {
         toChange = toChange.concat([{args:args, input:input, then:then}]); changeNext();
     }
@@ -180,27 +180,26 @@ ShellRoot {
         callHome(next.args, next.input, "Couldn't change that. Try again.", r => {
             changing = false; say(r.ok ? r.said : r.error, r.ok && !undoing ? undoChange : null);
             if (next.then) next.then(r);
-            if (r.ok && !undoing && page !== planView) dropDraft();
+            if (r.ok && r.prepare && r.prepare.length) prepareRows(r.prepare);
             if (toChange.length) changeNext(); else refresh();
         });
     }
-    function undoChange() {
-        tell(["undo-change"], null, r => { if (r.ok) planView.takenBack(); if (page === eveningView) eveningView.open() });
-    }
+    function undoChange() { tell(["undo-change"], null) }
     // The letters that mean the same wherever a task is picked.
     function taskKey(typed, row) {
         if (typed === "d") change(row, "done");
-        else if (typed === "t") change(row, "day:" + Days.iso(Days.dayAt(1)));
+        else if (typed === "t") change(row, "day:" + dayIn(1));
         else if (typed === "l") change(row, "let-go");
         else if (typed === "o") action("open", row);
         else return false;
         return true;
     }
     function goalAnswered(goal) { callHome(["goal-answered", "--", goal], null, "", () => refresh()) }
+    // The day as the engine has it: what is shown and what is written are about the same one. `n` days after it.
+    function dayIn(n) { return Days.before(viewData ? viewData.day : Days.iso(Days.dayAt(0)), -n) }
     function lateNow() { return (viewData ? homeNow : new Date().getHours() * 60) >= hours.late }
-    function plan() { planDay(lateNow()) }  // late in the evening, tomorrow
-    function planDay(tomorrow) { planView.open(tomorrow) }
-    function closeDay() { eveningView.open() }
+    // Rest on purpose: nothing is offered, and no pause comes up, until the night is over or he starts something.
+    function rest(on) { callHome([on ? "rest" : "wake"], null, "Couldn't save that. Try again.", r => { if (!r.ok) say(r.error); nowView.reset(); refresh() }) }
     // Resume (change 0023): the engine owns the places; the panel shows them and passes on what was pressed.
     function carryOn() { if (onTask && onTask.back) action("back", null); else action("start", onTask || placeTask) }
     function stopHere() { if (onTask) { nowView.reset(); placeSay = ""; asking = "stop" } }
@@ -214,7 +213,6 @@ ShellRoot {
             // A finished task is a change like any other: in the panel it is told where they all are, with the same UNDO.
             if (shown && r.ok && undo === "undo-change") { say(r.said, undoChange); placeSay = ""; placeUndo = "" }
             else { toast = ""; takeBack = null; placeSay = r.ok ? told || r.said : r.error; placeUndo = r.ok ? undo : "" }
-            if (args[0].startsWith("undo") || undo === "undo-change") dropDraft();
             learning = r.ok && task && r.apps && r.apps.length ? learnFrom(task, r.apps) : null; learnSay = "";
             // In the card a line that wasn't saved stays in its field.
             if (!shown && (r.ok || coach !== "stop")) showCoach(learning ? "learn" : "done");
@@ -429,13 +427,7 @@ ShellRoot {
     }
     Component.onCompleted: refresh()  // the small fire is back after a restart
 
-    function undoDay() {
-        keptUndo = false; keptNext = ""; keptLine = "";
-        callDay(["undo"], null, "Couldn't undo that.", r => { kept = r.ok ? ["Everything is back as it was."].concat(r.failed).join(" ") : r.error; dropDraft(); refresh(); readCaught() });
-    }
     function readCaught() { caughtRoom.read() }
-    function dropDraft() { planView.day = null }
-    function planNext() { planView.open(eveningView.day.next !== Days.iso(Days.dayAt(0))) }
     // projects: the whole new list; null = this heading is not a goal.
     function linkGoal(name, projects) {
         if (linking) return;
@@ -487,9 +479,8 @@ ShellRoot {
         // The launcher has already switched to `workspace`, which lives on `monitor`.
         function toggleOn(monitor: string, workspace: string): void { if (root.shown) root.hidePanel(); else root.showPanel(monitor, workspace) }
         function show(): void { root.showPanel() }
-        // The reminders open the Plan view and the closing view directly.
-        function planOn(monitor: string, workspace: string): void { root.showPanel(monitor, workspace); root.plan() }
-        function closeOn(monitor: string, workspace: string): void { root.showPanel(monitor, workspace); root.closeDay() }
+        // The morning reminder opens TASKS directly.
+        function planOn(monitor: string, workspace: string): void { root.showPanel(monitor, workspace); tasksRoom.enter() }
         // Its own shortcut: stop the task that was started, else show home with the last place first.
         function resumeOn(monitor: string, workspace: string): void { root.showPanel(monitor, workspace); root.askOnRead = true }
         // The same shortcut from any workspace, while a task is started: its card, then where to stop. False: show home.
@@ -538,7 +529,7 @@ ShellRoot {
             try {
                 if (code !== 0 || status !== 0) throw new Error("engine failed");
                 let v = JSON.parse(line);
-                if (v.version !== 1 || !Array.isArray(v.now) || !v.today || !Array.isArray(v.loose) || !Array.isArray(v.ahead) || !v.goals || !v.resume) throw new Error("invalid view");
+                if (v.version !== 1 || !Array.isArray(v.now) || !Array.isArray(v.today) || !Array.isArray(v.small) || !Array.isArray(v.loose) || !Array.isArray(v.ahead) || !v.goals || !v.resume) throw new Error("invalid view");
                 root.viewData = v; root.viewReadAt = Date.now(); root.crashed = false; phoneSoon.restart();
                 if (root.askOnRead) { root.askOnRead = false; if (root.onTask) root.stopHere() }
             } catch (e) { root.crashed = true }
@@ -669,8 +660,7 @@ ShellRoot {
                     transform: Translate { id: slide }
                     contentHeight: root.page.height; clip: true; boundsBehavior: Flickable.StopAtBounds
                     NowView { id: nowView; panel: root }
-                    PlanView { id: planView; panel: root }
-                    EveningView { id: eveningView; panel: root }
+                    TasksRoom { id: tasksRoom; panel: root }
                     CaughtRoom { id: caughtRoom; panel: root }
                     GoalsRoom { id: goalsRoom; panel: root; conversation: talkView }
                     TalkView { id: talkView; panel: root }

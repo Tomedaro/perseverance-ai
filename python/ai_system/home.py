@@ -19,11 +19,11 @@ from zoneinfo import ZoneInfo
 from . import catch, change, goals, kits, model, past, pause, prepare, resume, settings, tasks, today
 from .files import Told, read_json, write_state
 from .notes import Target, note_headings, resolve_note, target_uri
-from .reminders import marked_days
+from .reminders import mark_planned, planned_days
 from .start import Desktop, Session
 from .tasknotes_reader import MAX_TASKS, read_snapshot
 
-MAX_TODAY_ROWS = 8
+SMALL = 15  # minutes: what a tired evening still holds
 MAX_ROWS = 500  # of one list: the panel shows all of them, in parts
 SETTLE_PASSES = 12  # one per second after Start; see start.Session.settle
 START_GUARD_SECONDS = 10  # a second press on START within these does nothing
@@ -140,6 +140,18 @@ def _goal_rows(text: str, links: Mapping[str, list[str] | None], snapshot: Mappi
     return rows
 
 
+def _small(today_rows: list[dict[str, Any]], loose_rows: list[dict[str, Any]], open_tasks: Mapping[str, dict[str, Any]],
+           goal_projects: list[set[str]]) -> list[dict[str, Any]]:
+    """What to offer someone tired, best first: what is known to be short, then what serves a goal, in the order of the
+    goals. `whole` is False for a task that is not known to be short: five minutes of it are offered."""
+    def order(row: dict[str, Any]) -> tuple[bool, int, int]:
+        mine, length = tasks.names_of(open_tasks[row["id"]]), row["estimate"] or 0
+        return not 0 < length <= SMALL, next((n for n, wanted in enumerate(goal_projects) if wanted & mine), len(goal_projects)), length
+
+    rows = [row for row in today_rows + loose_rows if row["id"] in open_tasks and row.get("status") != "done"]
+    return [{"id": row["id"], "whole": not order(row)[0]} for row in sorted(rows, key=order)][:MAX_ROWS]
+
+
 def build_home(vault: Path, snapshot: Mapping[str, Any], now: datetime, local: Local, goals_text: str | None) -> Home:
     """Pure: the home view from one snapshot, the goals note and local state."""
     found = today.choose_view(snapshot, now, local.kits)
@@ -159,14 +171,15 @@ def build_home(vault: Path, snapshot: Mapping[str, Any], now: datetime, local: L
     goal_rows = _goal_rows(text, local.links, snapshot, now,
                            lambda wanted: _next_step(wanted, now_rows, today_rows, snapshot["tasks"], loose_rows, now))
     view = {
-        "version": 1, "date": tasks.short_day(now.date()), "clock": f"{now:%H:%M}", "state": found.state,
-        "hours": settings.HOURS, "pause_sites": settings.PAUSE_SITES,
+        "version": 1, "day": now.date().isoformat(), "date": tasks.short_day(now.date()), "clock": f"{now:%H:%M}", "state": found.state,
+        "hours": settings.HOURS, "most": settings.THINGS, "pause_sites": settings.PAUSE_SITES,
         "now": now_rows,
-        "today": {"rows": today_rows[:MAX_TODAY_ROWS], "more": max(0, len(today_rows) - MAX_TODAY_ROWS)},
+        "today": today_rows[:MAX_ROWS],
         "loose": loose_rows[:MAX_ROWS], "ahead": ahead_rows[:MAX_ROWS],
         "goals": {"note": goals_text is not None, "rows": goal_rows,
                   "projects": sorted({*tasks.projects_in_use(snapshot["tasks"]), *(p for g in goal_rows for p in g["projects"])}, key=str.casefold),
                   "not_goals": [g.name for g in goals.parse_goals(text) if local.links.get(g.name, []) is None]},
+        "small": _small(today_rows, loose_rows, open_tasks, [goals.goal_projects(g["name"], local.links) for g in goal_rows]),
         "resume": resume.view(local.left, cards, now, _session()),
         "warnings": ["goals_note_too_large"] if too_large else [],
         "odd": f"Not shown: an entry in {named(list(found.odd))} has a time I can't use." if found.odd else "",
@@ -190,7 +203,8 @@ def read_home(vault: Path, now: datetime, *, kit_dir: Path, state_dir: Path) -> 
     for row in rows:
         row["ask"] = {"why": ask[1], "milestone": ask[2]} if ask and ask[0] == row["name"] else None
     home.view["talk_with"] = talk_with(state_dir)
-    home.view["closed"] = resume.closing_day(now).isoformat() in marked_days(state_dir.parent, "closed")
+    home.view["resting"] = resume.resting(state_dir, now)
+    home.view["paused"] = pause.question(state_dir, resume.closing_day(now), vault)
     return home
 
 
@@ -222,6 +236,7 @@ def start(home: Home, row_id: str, *, desktop: Desktop, state_dir: Path, now: da
         emit({"ok": True, "failed": [], "workspace_failed": False})
         return
     resume.begin(state_dir, row_id, now)
+    resume.rest(state_dir, False, now)
     entered = session.enter()
     resume.set_workspace(state_dir, row_id, session.workspace, _session())
     _run_steps(session, session.kit.steps, entered, emit, sleep)
@@ -321,6 +336,15 @@ def talk_with(state_dir: Path) -> str:
     return chosen if chosen in model.NAMES else model.CHATGPT
 
 
+def _planned(state_dir: Path, row_id: str, projects: list[str], days: list[str], now: datetime) -> list[str]:
+    """Something was put on these days. Gives the task when something to say should be ready for it."""
+    days = [day for day in days if day]
+    for day in days:
+        mark_planned(state_dir.parent, day)
+    soon = any((datetime.fromisoformat(day).date() - now.date()).days <= 1 for day in days)
+    return [row_id] if soon and prepare.load(state_dir)["allowed"].get(prepare.language(projects)) is True else []
+
+
 # --- Command line ----------------------------------------------------------------
 
 def _emit(data: dict[str, Any]) -> None:
@@ -338,14 +362,14 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--vault", type=Path, default=settings.VAULT)
     parser.add_argument("--timezone", default=settings.local_zone_name(), help="IANA zone (default: system)")
     sub = parser.add_subparsers(dest="command", required=True)
-    # On standard input: `add` reads {"text": …}, `stop` and `line` {"line": …}, `remember` {"keep": […], "all": …}, `said` {"missing": …}.
-    for name in ("view", "back", "stop", "finish", "undo-place", "undo-change", "add", "apps", "tell-phone", "look-back"):
+    # On standard input: `add` reads {"text": …} and maybe a day, length and project, `stop` and `line` {"line": …}, `remember` {"keep": […], "all": …}, `said` {"missing": …}.
+    for name in ("view", "back", "rest", "wake", "stop", "finish", "undo-place", "undo-change", "add", "apps", "tell-phone", "look-back"):
         sub.add_parser(name)
     for name in ("start", "retry", "open", "line", "forget", "remember", "said", "put-away"):
         sub.add_parser(name).add_argument("row_id")
     for name in ("stop", "finish"):
         sub.choices[name].add_argument("--look", action="store_true", help="also name the open applications")
-    one = sub.add_parser("change", help="one change to one task: done, let-go, day:2026-12-27, no-day or length:15")
+    one = sub.add_parser("change", help="one change to one task: what change.py lists")
     one.add_argument("row_id")
     one.add_argument("what")
     sub.choices["retry"].add_argument("indexes", type=int, nargs="+")
@@ -414,7 +438,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
             raise Told(why_incomplete(snapshot))
         return {"ok": True, **past.look_back(
             snapshot, goals.read_goals_note(vault)[0] or "", goals.load_links(state_dir),
-            {what: marked_days(state_dir.parent, what) for what in ("kept", "closed")},
+            planned_days(state_dir.parent),
             ((thought.at.astimezone(now.tzinfo).date(), thought.text) for thought in catch.Store(vault).thoughts()), now.date(), goals.DIRECTION)}
     if command == "tell-phone":
         return {"ok": True, "written": pause.tell_phone(vault, read_snapshot(vault, now, state_dir=state_dir), now, kits.load_kits(kit_dir), state_dir)}
@@ -426,18 +450,23 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
         on = current.view["resume"]["on"]
         _done(on)
         if on["repeats"]:
-            resume.close_day(state_dir, {on["id"]: "done"}, {}, now)
+            resume.settle(state_dir, on["id"], now, over=True)
             return {"ok": True, "undo": False, "said": "Good. " + change.REPEATS + " Tick it there.", **look}
         return {"ok": True, "undo": True, "said": change.change(vault, current.tasks[on["id"]], "done", state_dir, now), **look}
     if command == "change":
         task = home().tasks.get(row)
         _done(task)
-        return {"ok": True, "said": change.change(vault, task, args.what, state_dir, now)}
+        return {"ok": True, "said": change.change(vault, task, args.what, state_dir, now),
+                "prepare": _planned(state_dir, row, tasks.projects_of(task), change.days_of(args.what), now)}
     if command == "add":
-        return {"ok": True, "said": change.add(vault, str(said()["text"]), state_dir, now)}
+        asked = said()
+        told, row = change.add(vault, asked, state_dir, now)
+        return {"ok": True, "said": told, "prepare": _planned(state_dir, row, [asked.get("project") or ""], [(asked.get("day") or "")[:10]], now)}
     if command == "undo-change":
         return {"ok": True, "said": change.undo(vault, state_dir, now)}
     {"back": lambda: back(state_dir, now=now, desktop=desktop()),
+     "rest": lambda: resume.rest(state_dir, True, now),
+     "wake": lambda: resume.rest(state_dir, False, now),
      "open": lambda: open_row(home(), row, launch),
      "open-goals": lambda: open_goals(vault, args.name, launch),
      "goal-answered": lambda: goal_answered(vault, args.goal, state_dir, now),

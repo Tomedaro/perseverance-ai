@@ -11,7 +11,7 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 |[YouTube and AsuraScans on the laptop](features/pause.md)|built, on trial until 18 January|
 |[PipePipe on the phone](features/pause.md#on-the-phone)|on trial with the laptop|
 |[AsuraScans in Fennec on the phone](features/pause.md#on-the-phone)|works on his phone; on trial with the others|
-|[The rooms of the panel](features/home.md)|in place of one long page; asked for by him on 28 December. Since 29 December every room can finish and change a task|
+|[The rooms of the panel](features/home.md)|in place of one long page; asked for by him on 28 December. Since 29 December every room can finish and change a task, and there is [one list](features/tasks.md) of them|
 |[Looking back](features/past.md)|on trial until 18 January|
 |[The house in Obsidian](features/house.md)|asked for by him on 29 December; on trial until 19 January|
 |[The attic](features/attic.md)|asked for by him on 29 December; on trial until 19 January|
@@ -38,8 +38,8 @@ Later: working without internet through a small local model; other apps and site
 |---|---|---|
 |2 January|Catching thoughts|[see there](features/catch.md)|
 |8 January|Recordings|[see there](features/listen.md)|
-|10 January|Planning and closing a day|[see there](features/day.md)|
 |10 January|START, coming back, the Coach card, something to say|[see there](features/start.md)|
+|12 January|One list of tasks, one small thing, rest|[see there](features/tasks.md)|
 |18 January|The pause|[see there](features/pause.md)|
 |18 January|Looking back|[see there](features/past.md)|
 |19 January|The house|[see there](features/house.md)|
@@ -49,5 +49,6 @@ Later: working without internet through a small local model; other apps and site
 
 - The earlier system with its session coach, recovery manager and phone telemetry (Git tag `full-system-2026-12`): nothing used it.
 - The terminal planner: [the conversation](features/talk.md) replaced it.
+- Planning and closing a day as views with one button: two days planned, none closed. [One list](adr/0025-one-list.md) replaced them.
 - Storing conversations: only what he accepts is kept, as lines in his own note.
 - Streaks, scores, and anything that gets worse while he is away.

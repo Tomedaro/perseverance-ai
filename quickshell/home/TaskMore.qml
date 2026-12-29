@@ -25,12 +25,21 @@ ColumnLayout {
             model: 7
             Key {
                 required property int index
-                readonly property string day: Days.iso(Days.dayAt(index))
+                readonly property string day: more.panel.dayIn(index)
                 label: index === 0 ? "TODAY" : index === 1 ? "TOMORROW" : Days.shortWhen(day).slice(0, 3)
                 picked: more.day === day; onPressed: more.panel.change(more.row, "day:" + day)
             }
         }
         Key { visible: more.day !== "" || !!more.row.carried_from; label: "NO DAY"; onPressed: more.panel.change(more.row, "no-day") }
+    }
+    Choices {
+        visible: more.changes && more.day !== ""; about: "AT"
+        Repeater {
+            model: [["MORNING", more.panel.hours.parts.morning], ["AFTERNOON", more.panel.hours.parts.afternoon], ["EVENING", more.panel.hours.parts.evening]]
+            Key { required property var modelData; label: modelData[0]; picked: more.row.time === modelData[1]; onPressed: more.panel.change(more.row, "time:" + modelData[1]) }
+        }
+        Key { visible: more.day === more.panel.dayIn(0); label: "RIGHT NOW"; onPressed: more.panel.change(more.row, "time:" + Days.clockOf(more.panel.homeNow)) }
+        Key { label: "NO TIME"; picked: more.row.time === "—"; onPressed: more.panel.change(more.row, "no-time") }
     }
     Choices {
         visible: more.changes; about: "TAKES"

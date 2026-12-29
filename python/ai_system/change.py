@@ -1,13 +1,14 @@
 """One change to one task, written when it is pressed: the same in every room of the panel (ADR 0024).
 
-    done       finished, on the day the evening belongs to
-    let-go     archived, as TaskNotes does it
-    day:DATE   on that day, at the time it had
-    no-day     among the loose ends
-    length:N   how many minutes it takes
+    done            finished, on the day the evening belongs to
+    let-go          archived, as TaskNotes does it
+    day:DATE[THH:MM]  on that day, at that time or the one it had
+    time:HH:MM      at that time of its day; `no-time` at none
+    no-day          among the loose ends
+    length:N        how many minutes it takes
 
-The last one can be taken back, until its note changes. A plan (KEEP THIS DAY) and an evening (CLOSE THE DAY) have an undo
-of their own in day.py: they change several notes at once.
+Several at once stand beside each other: "day:2026-12-27T18:30 length:15". The last change can be taken back, until its
+note changes.
 """
 from __future__ import annotations
 
@@ -24,32 +25,52 @@ UNSAFE = "That note is written in a way I can\u2019t change safely. Change it in
 REPEATS = "It repeats. Only TaskNotes moves it on to its next day."
 
 
-def _fields(vault: Path, text: str, task: Mapping[str, Any], what: str, names: Mapping[str, str], now: datetime) -> dict[str, str | None]:
+def _clock(value: str) -> str:
+    return datetime.strptime(value, "%H:%M").strftime("%H:%M")
+
+
+def _one(vault: Path, text: str, task: Mapping[str, Any], what: str, names: Mapping[str, str], now: datetime) -> dict[str, str | None]:
     kind, _, value = what.partition(":")
     if kind == "done":
         return tasks.done_fields(names, tasks.done_status(vault), resume.closing_day(now), text)
     if kind == "length" and value.isdecimal() and 1 <= int(value) <= LONGEST:
         return {names["timeEstimate"]: value}
-    if what != "no-day" and kind != "day":
+    if kind not in ("day", "time") and what not in ("no-day", "no-time"):
         raise Told("I don\u2019t know that change. Nothing was changed.")
     if task.get("scheduled") and not tasks.has(text, names["scheduled"]):
         raise ValueError("the day is kept under another name")
     if what == "no-day":
         return {names["scheduled"]: None}
-    day, had = date.fromisoformat(value), tasks.local_time(task.get("scheduled"), now.tzinfo)
-    if day < now.date():
-        raise Told("That day is over. Pick another one.")
-    clock = had[1] if had and not (day == now.date() and had[1] <= f"{now:%H:%M}") else ""  # not at an hour that has passed
+    had = tasks.local_time(task.get("scheduled"), now.tzinfo)
+    if kind != "day" and not had:
+        raise Told("It has no day yet.")
+    if kind == "day":
+        day, clock = date.fromisoformat(value[:10]), _clock(value[11:]) if len(value) > 10 else ""
+        if day < now.date():
+            raise Told("That day is over. Pick another one.")
+        if not clock and had and not (day == now.date() and had[1] <= f"{now:%H:%M}"):
+            clock = had[1]  # the hour it had, unless that has passed
+    else:
+        day, clock = had[0], _clock(value) if kind == "time" else ""
     return {names["scheduled"]: f'"{day}{"T" + clock if clock else ""}"'}
 
 
 def _told(vault: Path, task: Mapping[str, Any], what: str, state_dir: Path, now: datetime) -> str:
     kind, _, value = what.partition(":")
+    title = f"\u201c{task['title']}\u201d"
     if kind == "done":
         moved = goals.moved_by(vault, state_dir, tasks.names_of(task))
         return f"Done: {task['title']}." + (f" {' and '.join(moved)} moved forward." if moved else "")
-    return {"let-go": f"Let go: {task['title']}. The note stays, archived.", "no-day": f"\u201c{task['title']}\u201d is among the loose ends.",
-            "length": f"\u201c{task['title']}\u201d takes {value} minutes."}.get(kind) or f"\u201c{task['title']}\u201d is on {tasks.short_day(date.fromisoformat(value))}."
+    if kind == "day":
+        day = date.fromisoformat(value[:10])
+        return f"{title} is on {'today' if day == now.date() else tasks.short_day(day)}{', ' + value[11:] if len(value) > 10 else ''}."
+    return {"let-go": f"Let go: {task['title']}. The note stays, archived.", "no-day": f"{title} has no day.", "no-time": f"{title} has no time.",
+            "time": f"{title} is at {value}.", "length": f"{title} takes {value} minutes."}[kind]
+
+
+def days_of(what: str) -> list[str]:
+    """The days something is put on by a change."""
+    return [part[4:14] for part in what.split() if part.startswith("day:")]
 
 
 def change(vault: Path, task: Mapping[str, Any], what: str, state_dir: Path, now: datetime) -> str:
@@ -60,32 +81,46 @@ def change(vault: Path, task: Mapping[str, Any], what: str, state_dir: Path, now
     if path is None:
         raise Told("That note is gone.")
     stamp = now.isoformat(timespec="milliseconds")
+    parts = what.split() or [""]
     try:
         before = tasks.read_note(path)
-        after = tasks.archive(before, names, tasks.archive_tag(vault), stamp) if what == "let-go" else \
-            tasks.edit_note(before, {**_fields(vault, before, task, what, names, now), names["dateModified"]: f'"{stamp}"'})
+        if what == "let-go":
+            after = tasks.archive(before, names, tasks.archive_tag(vault), stamp)
+        else:
+            fields = {k: v for part in parts for k, v in _one(vault, before, task, part, names, now).items()}
+            after = tasks.edit_note(before, {**fields, names["dateModified"]: f'"{stamp}"'})
     except ValueError as error:
         raise Told(UNSAFE) from error
     write_state(state_dir / "change.json", {"path": task["path"], "title": task["title"], "before": before, "after": after, "resume": resume.snapshot(state_dir, [row_id], now)})
     replace_file(path, after)
-    if not what.startswith("length:"):  # a finished task has no place to come back to; a moved one keeps it
-        resume.close_day(state_dir, {row_id: what if what in ("done", "let-go") else "tomorrow"}, {}, now)
-    return _told(vault, task, what, state_dir, now)
+    if parts[0] in ("done", "let-go"):
+        resume.settle(state_dir, row_id, now, over=True)
+    elif parts[0] == "no-day" or any(day != now.date().isoformat() for day in days_of(what)):
+        resume.settle(state_dir, row_id, now, over=False)  # not for today: it is no longer the started one, and keeps its line
+    return _told(vault, task, parts[0], state_dir, now)
 
 
-def add(vault: Path, words: str, state_dir: Path, now: datetime) -> str:
-    """A new loose end, as he wrote it. Nobody is asked anything."""
+def add(vault: Path, asked: Mapping[str, Any], state_dir: Path, now: datetime) -> tuple[str, str]:
+    """A new task in the words of `text`: a loose end, or on the `day` with a `length` and a `project`, as he took it from
+    a suggestion. Nobody is asked anything. Gives what to tell him, and its row ID."""
+    words, day, length = str(asked["text"]), asked.get("day"), asked.get("length")
     text = " ".join(words.split())
     title = tasks.clean_title(text)
     if not title:
         raise Told("Write something first.")
+    if day and (datetime.fromisoformat(day).date() < now.date() or not tasks.local_time(day, now.tzinfo)):
+        raise Told("That day is over. Pick another one.")
+    if length is not None and not (type(length) is int and 1 <= length <= LONGEST):
+        raise Told("I don\u2019t know that length. Nothing was changed.")
     try:
         # What does not fit the name of a file stands in the note.
-        note = tasks.create_task(vault, tasks.TaskProposal(title, body="" if title == text.strip(" .") else words.strip()), created=now)
+        note = tasks.create_task(vault, tasks.TaskProposal(title, day or None, length, asked.get("project") or None,
+                                                           body="" if title == text.strip(" .") else words.strip()), created=now)
     except Refused as error:
         raise Told(f"You already have a task called \u201c{title}\u201d." if error.code == "task_exists" else UNSAFE) from error
-    write_state(state_dir / "change.json", {"path": note.relative_to(vault).as_posix(), "title": title, "before": None, "after": tasks.read_note(note)})
-    return f"\u201c{title}\u201d is among the loose ends."
+    path = note.relative_to(vault).as_posix()
+    write_state(state_dir / "change.json", {"path": path, "title": title, "before": None, "after": tasks.read_note(note)})
+    return (_told(vault, {"title": title}, f"day:{day}", state_dir, now) if day else f"\u201c{title}\u201d is in your list."), "task:" + path
 
 
 def undo(vault: Path, state_dir: Path, now: datetime) -> str:

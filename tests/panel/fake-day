@@ -13,8 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "python"))
 from ai_system import day, files, model  # noqa: E402
 
-HOUR = int(os.environ.get("FAKE_HOUR", 8))
-MOMENT = datetime.datetime(2026, 12, 15, HOUR, int(os.environ.get("FAKE_MINUTE", 30)), tzinfo=datetime.timezone.utc).timestamp()
+MOMENT = datetime.datetime.fromisoformat(os.environ.get("FAKE_NOW", "2026-12-15T08:30") + "+00:00").timestamp()
 
 
 class Model:
@@ -65,22 +64,19 @@ class Model:
         evening = "only the evening" in prompt
         label = "S1" if "S1 |" in prompt else "L1"
         return {"say": "After 18:30 then. The church stays: that one is yours." if evening else
-                "One small thing after the church. Move it, leave it out, or tell me what's different.",
+                "One small thing after the church. Take it or leave it.",
                 "finished": re.findall(r"- (L\d+) \| Sort the photos", prompt) if "photos are sorted" in prompt else [],
                 "suggestions": [{"ref": label, "title": "", "project": "", "at": "18:30" if evening else "17:00", "minutes": 5,
                                  "why": "French has been quiet for 12 days, and this takes five minutes."}]}
 
 
 verb, args = sys.argv[1], sys.argv[1:]
-if verb not in ("view", "evening"):
-    text = sys.stdin.read() if verb in ("draft", "keep", "close", "smaller", "talk", "accept", "take-back") else ""
-    sys.stdin = io.StringIO(text)
-    told = [f"{i['at'] or '-'} {i['title']}" for i in json.loads(text)["items"]] if verb == "keep" else \
-        [f"{i['choice']}: {i['title']}" for i in json.loads(text)["items"]] if verb == "close" else \
-        [json.loads(text)["words"]] if verb == "draft" else [json.loads(text)] if verb == "smaller" else \
-        [json.loads(text)["who"], json.loads(text)["said"][-1]["text"]] if verb == "talk" else [c["new"] for c in json.loads(text)["changes"]] if verb == "accept" else []
-    with open(os.environ["DAY_LOG"], "a", encoding="utf-8") as log:
-        log.write(json.dumps([*args, *told], ensure_ascii=False) + "\n")
+text = sys.stdin.read() if verb in ("draft", "smaller", "talk", "accept", "take-back") else ""
+sys.stdin = io.StringIO(text)
+told = [json.loads(text)["words"]] if verb == "draft" else [json.loads(text)] if verb == "smaller" else \
+    [json.loads(text)["who"], json.loads(text)["said"][-1]["text"]] if verb == "talk" else [c["new"] for c in json.loads(text)["changes"]] if verb == "accept" else []
+with open(os.environ["DAY_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps([*args, *told], ensure_ascii=False) + "\n")
 with mock.patch.object(day.time, "time", lambda: MOMENT), mock.patch.object(model.CodexModel, "from_path", lambda **_: Model("ChatGPT")), \
         mock.patch.object(model.ClaudeModel, "from_path", lambda **_: Model("Claude")):
     sys.exit(day.main(["--vault", os.environ["DAY_VAULT"], "--timezone", "UTC", *args]))

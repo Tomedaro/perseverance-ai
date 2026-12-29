@@ -20,7 +20,7 @@ Room {
     Behavior on sight { enabled: !Theme.reducedMotion; NumberAnimation { id: stepping; duration: 700; easing.type: Easing.InOutCubic } }
     readonly property real drawn: stepping.running ? Math.exp(Math.round(Math.log(sight) * 9) / 9) : sight
     readonly property var full: Object.keys(held).filter(day => Days.between(day, today) < spans[step].days).sort()  // days that held something
-    readonly property var shown: held[picked] || ({done:[], caught:[], kept:false, closed:false})
+    readonly property var shown: held[picked] || ({done:[], caught:[], planned:false})
     function enter() {
         panel.showing = name; step = 0; say = past ? "" : "Looking back…";
         let turn = ++turns;
@@ -61,8 +61,8 @@ Room {
                 if (y < behind && glow < .1 && Pixels.star(x, y)) v = 3;
                 lines[y][x] = Pixels.shade(v, x, y);
             }
-            const kept = held[Days.before(today, Math.min(Math.floor((W - 1 - x) / one), 9999))];
-            if (kept && (kept.kept || kept.closed)) lines[H - 3][x] = 6; else if (x % 4 === 0) lines[H - 3][x] = 3;  // the path, where a day was planned or closed
+            const day = held[Days.before(today, Math.min(Math.floor((W - 1 - x) / one), 9999))];
+            if (day && day.planned) lines[H - 3][x] = 6; else if (x % 4 === 0) lines[H - 3][x] = 3;  // the path, where a day was planned
         }
         for (const s of stars) { const [x, y] = s.split(",").map(Number); if (x >= 0 && x < W && y < H) lines[y][x] = 8; if (x + 1 < W && x >= 0) lines[y][x + 1] = 7 }
         return Pixels.picture(lines);
@@ -142,7 +142,7 @@ Room {
         RowLayout {
             Layout.fillWidth: true
             Glow { Layout.fillWidth: true; size: 24; color: Theme.p.hi; text: view.picked === view.today ? "Today" : Days.longWhen(view.picked) }
-            Small { text: [view.shown.kept ? "planned" : "", view.shown.closed ? "closed" : ""].filter(x => x).join(" · ") }
+            Small { text: view.shown.planned ? "planned" : "" }
         }
         Repeater {
             model: view.shown.done.slice(0, 5)
@@ -153,6 +153,16 @@ Room {
         Small { visible: view.shown.done.length + view.shown.caught.length === 0; font.pixelSize: 13; text: "Nothing was marked finished on this day." }
     }
     Item { Layout.fillHeight: true }
+    RowLayout {  // at most once in seven days (ADR 0021)
+        id: helped
+        readonly property int times: view.panel.viewData ? view.panel.viewData.paused : 0
+        function said(answer) { view.panel.callHome(["pause-helped", answer], null, "", () => view.panel.refresh()) }
+        visible: times > 0; Layout.fillWidth: true; spacing: 8
+        Told { Layout.fillWidth: true; text: "The pause came up " + (helped.times === 1 ? "once" : helped.times + " times") + " in the last seven days. Did it help you?" }
+        Key { label: "YES"; onPressed: helped.said("yes") }
+        Key { label: "NOT REALLY"; onPressed: helped.said("no") }
+        Key { label: "SKIP"; onPressed: helped.said("skipped") }
+    }
     RowLayout {
         visible: view.past !== null; spacing: 22
         Quiet { letter: "↓"; label: "further away"; visible: view.step < view.spans.length - 1; onPressed: view.away(1) }

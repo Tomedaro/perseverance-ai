@@ -2,7 +2,6 @@
 """Planning reminders: shown only while useful; a click runs the command, nothing else happens."""
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import stat
@@ -12,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from ai_system.reminders import is_due, remind
+from ai_system.reminders import is_due, mark_planned, planned_days, remind
 
 ZONE = ZoneInfo("Europe/Paris")
 
@@ -28,29 +27,14 @@ def tool(folder: Path, name: str, body: str) -> Path:
     return path
 
 
-def test_each_has_its_time_of_day():
+def test_it_comes_before_noon_until_something_was_put_on_today():
     with tempfile.TemporaryDirectory() as tmp:
-        base = Path(tmp)
+        base, days = Path(tmp), Path(tmp) / "day/days.json"
         assert is_due("morning", at(9), base) and is_due("morning", at(11, 59), base) and not is_due("morning", at(12), base)
-        assert not is_due("evening", at(17, 59), base) and is_due("evening", at(18), base)
-
-
-def test_a_closed_day_needs_no_evening_reminder():
-    with tempfile.TemporaryDirectory() as tmp:
-        base, days = Path(tmp), Path(tmp) / "day/days.json"
-        days.parent.mkdir()
-        for closed, evening in ((["2026-12-02"], False), (["2026-12-01"], True)):
-            days.write_text(json.dumps({"closed": closed}), encoding="utf-8")
-            assert is_due("morning", at(9), base) and is_due("evening", at(19), base) == evening, closed
-
-
-def test_a_kept_day_needs_no_reminder():
-    with tempfile.TemporaryDirectory() as tmp:
-        base, days = Path(tmp), Path(tmp) / "day/days.json"
-        days.parent.mkdir()
-        for kept, morning, evening in ((["2026-12-02"], False, True), (["2026-12-03"], True, False), ([], True, True)):
-            days.write_text(json.dumps({"kept": kept}), encoding="utf-8")
-            assert (is_due("morning", at(9), base), is_due("evening", at(19), base)) == (morning, evening), kept
+        mark_planned(base, "2026-12-03")
+        assert is_due("morning", at(9), base)
+        mark_planned(base, "2026-12-02"), mark_planned(base, "2026-12-02")
+        assert not is_due("morning", at(9), base) and planned_days(base) == ["2026-12-03", "2026-12-02"]
         for broken in ("{", "[]", '{"kept": 1}'):
             days.write_text(broken, encoding="utf-8")
             assert is_due("morning", at(9), base), broken

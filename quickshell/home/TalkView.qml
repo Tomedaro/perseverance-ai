@@ -28,6 +28,7 @@ Room {
         else if (said.length < 2) greet();
         Qt.callLater(() => { field.resume(); log.end() });
     }
+    function refuse(change) { mark([change.id], "no"); field.resume() }  // here, because the card is gone after the first of the two
     function startOver() { turns++; talk = ""; changes = []; busy = ""; note = ""; greet(); field.resume() }
     function greet() {
         let first = goals.length ? "“" + goals[0].name + "”" : "";
@@ -92,7 +93,7 @@ Room {
             if (r.failed.length) refused(list.filter(c => !r.done.includes(c.id)));
             // What was reached in the conversation is being talked about already.
             for (let c of list) if (c.kind === "milestone reached" && here) panel.goalAnswered(c.goal);
-            panel.dropDraft(); panel.refresh();
+            panel.refresh();
         });
     }
     // A press on home that could not be written is told there, and leaves no card.
@@ -109,7 +110,7 @@ Room {
             if (!r.ok) { note = r.error; if (!here) panel.say(r.error) }
             else if (change.id.startsWith("home-")) changes = changes.filter(c => c.id !== change.id);
             else mark([change.id], "new");
-            panel.dropDraft(); panel.refresh();
+            panel.refresh();
         });
     }
     function key(event) {
@@ -172,7 +173,7 @@ Room {
             Scroll {
                 visible: view.visibleChanges.length > 0
                 onContentHeightChanged: end()
-                Repeater { model: view.visibleChanges; ChangeCard { required property var modelData; change: modelData; busy: view.busy !== ""; onAccepted: view.accept([modelData]); onRefused: { view.mark([modelData.id], "no"); field.resume() } onTakenBack: view.takeBack(modelData) } }
+                Repeater { model: view.visibleChanges; ChangeCard { required property var modelData; change: modelData; busy: view.busy !== ""; onAccepted: view.accept([modelData]); onRefused: view.refuse(modelData); onTakenBack: view.takeBack(modelData) } }
             }
         }
     }

@@ -14,8 +14,9 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from ai_system import change, goals, home, kits, resume, tasks
+from ai_system import change, goals, home, kits, prepare, resume, tasks
 from ai_system.files import Told
+from ai_system.reminders import planned_days
 from same_vault import reuse_reads
 from tasknotes_reader_smoke import NOW, digest, empty_vault, use_contract
 from today_smoke import APPS, FRENCH, FakeDesktop, Launcher, note
@@ -102,7 +103,7 @@ def test_what_was_skipped_today_is_not_offered():
         "entries": [entry("s", "scheduled", isSkipped=True), entry("r", "recurring", isSkipped=True), entry("h", "recurring")]}
     with tempfile.TemporaryDirectory() as temp:
         view = home.build_home(Path(temp), snapshot, NOW, NOTHING, None).view
-        assert [r["title"] for r in view["today"]["rows"]] == [r["title"] for r in view["now"]] == ["habit"], view
+        assert [r["title"] for r in view["today"]] == [r["title"] for r in view["now"]] == ["habit"], view
 
 
 def test_more_task_notes_than_can_be_read_are_named_as_the_reason():
@@ -135,7 +136,9 @@ def test_one_change_is_written_at_once_and_can_be_taken_back():
                  "let-go": (["tags:\n  - task\n  - archived\n", "status: open"], ["other"]),
                  "day:2026-11-28": (["planned: '2026-11-28T19:30'"], ["other"]),   # it keeps its hour while that is still ahead
                  "day:2026-12-03": (["planned: '2026-12-03T19:30'"], ["other"]),
-                 "no-day": (["status: open"], ["pile", "other"]), "length:15": (["estimate: 15"], ["pile", "other"])}
+                 "no-day": (["status: open"], ["pile", "other"]), "length:15": (["estimate: 15"], ["pile", "other"]),
+                 "day:2026-11-28T18:30 length:15": (["planned: '2026-11-28T18:30'", "estimate: 15"], ["other"]),
+                 "time:20:15": (["planned: '2026-11-27T20:15'"], ["pile", "other"]), "no-time": (["planned: '2026-11-27'"], ["pile", "other"])}
         for what, (written, loose) in cases.items():
             press(what)
             text = (vault / "Tasks/pile.md").read_text(encoding="utf-8")
@@ -150,7 +153,7 @@ def test_one_change_is_written_at_once_and_can_be_taken_back():
         assert "planned: '2026-11-28'\n" in (vault / "Tasks/pile.md").read_text()  # 19:30 has passed
         change.undo(vault, state, early)
 
-        for what in ("nonsense", "day:2026-11-27", "day:soon", "length:0", "length:x", ""):
+        for what in ("nonsense", "day:2026-11-27", "day:soon", "length:0", "length:x", "", "day:2026-11-28T25:00", "time:7", "day:2026-11-28 nonsense"):
             try:
                 press(what)
             except Told:
@@ -199,21 +202,73 @@ def test_a_new_loose_end_needs_no_model():
     with tempfile.TemporaryDirectory() as temp:
         vault, state = vault_in(temp), Path(temp) / "home"
         before = digest(vault)
-        assert "Buy a towel" in change.add(vault, "  Buy a towel \n", state, MOMENT)
+        assert "Buy a towel" in change.add(vault, {"text": "  Buy a towel \n"}, state, MOMENT)[0]
         assert ids(read(vault, temp).view["loose"]) == ["Buy a towel"]
         try:
-            change.add(vault, "Buy a towel", state, MOMENT)
+            change.add(vault, {"text": "Buy a towel"}, state, MOMENT)
             raise AssertionError("a note was replaced")
         except Told as error:
             assert "already have" in str(error)
         change.undo(vault, state, MOMENT)
         assert [p.name for p in (vault / "TaskNotes/Tasks").iterdir()] == [] if (vault / "TaskNotes/Tasks").exists() else True
         long = "Ask Marie: " + "whether the choir still meets on Thursdays " * 3
-        change.add(vault, long, state, MOMENT)
+        change.add(vault, {"text": long}, state, MOMENT)
         [name] = ids(read(vault, temp).view["loose"])
         assert len(name) <= 80 and long.strip() in next(vault.rglob(f"{name}.md")).read_text()  # nothing he wrote is lost
         change.undo(vault, state, MOMENT)
         assert {p for p in vault.rglob("*.md")} and before == digest(vault) or (vault / "TaskNotes/Tasks").is_dir()
+
+
+def test_a_suggestion_he_takes_is_a_task_on_that_day():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, state = named_fields(vault_in(temp)), Path(temp) / "home"
+        asked = {"text": "Read a page", "day": "2026-11-29T18:00", "length": 20, "project": "French"}
+        told, row = change.add(vault, asked, state, MOMENT)
+        assert told == "“Read a page” is on SUN 29 NOV, 18:00." and row.endswith("/Read a page.md"), (told, row)
+        [found] = read(vault, temp).view["ahead"]
+        assert (found["id"], found["time"], found["estimate"], found["project"]) == (row, "18:00", 20, "French"), found
+        for bad in ({"day": "2026-11-27T10:00"}, {"length": 0}, {"length": "5"}):
+            try:
+                change.add(vault, {**asked, "text": "Another", **bad}, state, MOMENT)
+                raise AssertionError(bad)
+            except Told:
+                assert not list(vault.rglob("Another.md"))
+
+
+def test_what_is_put_on_a_near_day_is_prepared_and_counts_as_planned():
+    with tempfile.TemporaryDirectory() as temp:
+        state = Path(temp) / "home"
+        speak = ("task:Tasks/speak.md", ["French"])
+        assert home._planned(state, *speak, ["2026-11-28"], MOMENT) == []  # he did not say yes to French
+        prepare.allow(state, "French", True)
+        assert home._planned(state, *speak, ["2026-11-29"], MOMENT) == [speak[0]]
+        assert home._planned(state, *speak, ["2026-12-05"], MOMENT) == home._planned(state, speak[0], ["Thesis"], ["2026-11-28"], MOMENT) == []
+        assert home._planned(state, *speak, [""], MOMENT) == [] and planned_days(Path(temp)) == ["2026-11-29", "2026-12-05", "2026-11-28"]
+
+
+def test_someone_tired_gets_what_is_short_and_serves_a_goal_first():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = vault_in(temp)
+        t(vault, "long", estimate=90, projects=("French",)), t(vault, "unknown", projects=("French",)), t(vault, "short", estimate=10)
+        t(vault, "speak", estimate=15, projects=("french",)), t(vault, "thesis", estimate=5, projects=("Thesis",)), t(vault, "sixteen", estimate=16)
+        t(vault, "over", scheduled="2026-11-28", estimate=5, status="done"), t(vault, "later", scheduled="2026-12-05", estimate=5)
+        small = read(vault, temp, goals="## French\n## Thesis\n").view["small"]
+        assert ids(small) == ["speak", "thesis", "short", "unknown", "long", "sixteen"], small
+        assert [s["whole"] for s in small] == [True] * 3 + [False] * 3, small
+
+
+def test_rest_lasts_until_the_night_is_over_or_he_starts_something():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, state = vault_in(temp), Path(temp) / "home"
+        t(vault, "letter")
+        evening = MOMENT.replace(hour=20)
+        assert read(vault, temp, now=evening).view["resting"] is False
+        resume.rest(state, True, evening)
+        assert [read(vault, temp, now=evening + timedelta(hours=h)).view["resting"] for h in (0, 7, 9)] == [True, True, False]
+        home.start(read(vault, temp, now=evening), "task:Tasks/letter.md", desktop=FakeDesktop(), state_dir=state, now=evening, emit=lambda _: None, sleep=lambda _: None)
+        assert read(vault, temp, now=evening).view["resting"] is False
+        resume.rest(state, True, evening), resume.rest(state, False, evening)
+        assert not resume.resting(state, evening)
 
 
 def test_every_loose_end_is_there_and_what_waits_for_another_day():
@@ -408,7 +463,7 @@ def test_view_states_map_to_the_now_card():
         t(vault, "two", scheduled="2026-11-28T12:00:00Z", estimate=30)
         view = read(vault, temp).view
         assert view["state"] == "choose" and ids(view["now"]) == ["one", "two"], view["now"]
-        assert [r["status"] for r in view["today"]["rows"]] == ["current", "current"], view["today"]
+        assert [r["status"] for r in view["today"]] == ["current", "current"], view["today"]
     with tempfile.TemporaryDirectory() as temp:
         vault = vault_in(temp)
         t(vault, "allday", scheduled="2026-11-28")
@@ -416,9 +471,9 @@ def test_view_states_map_to_the_now_card():
         t(vault, "morning", scheduled="2026-11-28T08:00:00Z", status="done", completed="2026-11-28")
         view = read(vault, temp).view
         assert view["state"] == "today" and [(r["title"], r["when"]) for r in view["now"]] == [("evening", "NEXT 19:00")]
-        assert [(r["time"], r["title"], r["status"]) for r in view["today"]["rows"]] == [
+        assert [(r["time"], r["title"], r["status"]) for r in view["today"]] == [
             ("08:00", "morning", "done"), ("19:00", "evening", "current"), ("—", "allday", "todo")], view["today"]
-        assert [r["action"] for r in view["today"]["rows"]] == [None, "start", "start"], view["today"]
+        assert [r["action"] for r in view["today"]] == [None, "start", "start"], view["today"]
         (vault / "Tasks/broken.md").write_text("---\ntitle: [broken\n---\n", encoding="utf-8")
         view = read(vault, temp).view
         assert view["state"] == "incomplete" and view["now"] == [] and view["message"] == home.INCOMPLETE_MESSAGE + " Look at “broken” in Obsidian."
@@ -443,7 +498,7 @@ def test_start_runs_the_kit_once_then_settles_and_retry_runs_only_named_steps():
         t(vault, "speak", scheduled="2026-11-28T12:00:00Z", estimate=30, projects=("French",))
         kits.save_kit(Path(temp) / "kits", FRENCH, now=NOW)
         h = read(vault, temp)
-        assert h.view["now"][0]["action"] == "start" and h.view["today"]["rows"][0]["action"] == "start"
+        assert h.view["now"][0]["action"] == "start" and h.view["today"][0]["action"] == "start"
         assert h.view["now"][0]["opens"] == "Anki · chatgpt.com · LearnHarness"
         before, lines, sleeps = digest(vault), [], []
         desktop = FakeDesktop(fail={"learnharness.desktop"})
