@@ -11,14 +11,17 @@ import os
 import shutil
 import subprocess
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
-from typing import Any
+from pathlib import Path, PurePosixPath
+from typing import Any, Mapping
 
-from .files import read_json, write_state
+from .files import Told, read_json, write_state
 
 MAX_TASKS = 5000  # finished and archived tasks count too
 KEPT = "read.json"  # in the state folder of the panel
 MAX_KEPT = 32 * 1024 * 1024
+INCOMPLETE = "Couldn't read the full plan."
+TOO_MANY = f"You have more than {MAX_TASKS} task notes. Move some old ones out of the vault."
+UNSUPPORTED = "TaskNotes changed its format. Perseverance needs an update to read it."
 
 
 def _unavailable(warning: str) -> dict[str, Any]:
@@ -95,3 +98,25 @@ def read_snapshot(vault: Path, now: datetime, *, max_tasks: int = MAX_TASKS, sec
         return _unavailable("tasknotes_reader_timeout")
     except subprocess.CalledProcessError:
         return _unavailable("tasknotes_reader_failed")
+
+
+def named(paths: list[str]) -> str:
+    """The notes the user should look at."""
+    titles = [f"“{PurePosixPath(path).stem}”" for path in paths]
+    return ", ".join(titles[:2]) + (f" and {len(titles) - 2} more" if len(titles) > 2 else "")
+
+
+def why_incomplete(snapshot: Mapping[str, Any]) -> str:
+    if "unsupported_task_type" in snapshot["warnings"]:
+        return UNSUPPORTED
+    if "task_limit" in snapshot["warnings"]:
+        return TOO_MANY
+    return INCOMPLETE + (f" Look at {named(snapshot['odd'])} in Obsidian." if snapshot.get("odd") else "")
+
+
+def read_whole(vault: Path, now: datetime, state_dir: Path) -> dict[str, Any]:
+    """For what makes no sense with half of the tasks."""
+    snapshot = read_snapshot(vault, now, state_dir=state_dir)
+    if not snapshot["complete"]:
+        raise Told(why_incomplete(snapshot))
+    return snapshot

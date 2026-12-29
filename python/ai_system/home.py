@@ -12,44 +12,25 @@ import sys
 import time
 from dataclasses import dataclass, replace
 from datetime import datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, Callable, Mapping
-from zoneinfo import ZoneInfo
 
-from . import aloud, catch, change, goals, kits, model, past, pause, phone, prepare, resume, settings, tasks, today
+from . import aloud, catch, change, cli, goals, kits, model, past, pause, phone, prepare, resume, settings, tasks, today
 from .files import Told, read_json, write_state
 from .notes import Target, note_headings, resolve_note, target_uri
 from .reminders import planned_days
 from .start import Desktop, Session
-from .tasknotes_reader import MAX_TASKS, read_snapshot
+from .tasknotes_reader import named, read_snapshot, read_whole, why_incomplete
 
 SMALL = 15  # minutes: what a tired evening still holds
 MAX_ROWS = 500  # of one list: the panel shows all of them, in parts
 SETTLE_PASSES = 12  # one per second after Start; see start.Session.settle
 START_GUARD_SECONDS = 10  # a second press on START within these does nothing
-INCOMPLETE_MESSAGE = "Couldn't read the full plan."
-TOO_MANY_MESSAGE = f"You have more than {MAX_TASKS} task notes. Move some old ones out of the vault."
-UNSUPPORTED_MESSAGE = "TaskNotes changed its format. Perseverance needs an update to read it."
-STALE = "That item changed; the panel will refresh."
 
 
 def _session() -> str | None:
     """Workspace numbers mean something only within one Hyprland session."""
     return os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or None
-
-
-def named(paths: list[str]) -> str:
-    """The notes the user should look at."""
-    titles = [f"“{PurePosixPath(path).stem}”" for path in paths]
-    return ", ".join(titles[:2]) + (f" and {len(titles) - 2} more" if len(titles) > 2 else "")
-
-
-def why_incomplete(snapshot: Mapping[str, Any]) -> str:
-    if "unsupported_task_type" in snapshot["warnings"]:
-        return UNSUPPORTED_MESSAGE
-    if "task_limit" in snapshot["warnings"]:
-        return TOO_MANY_MESSAGE
-    return INCOMPLETE_MESSAGE + (f" Look at {named(snapshot['odd'])} in Obsidian." if snapshot.get("odd") else "")
 
 
 # --- The view --------------------------------------------------------------------
@@ -214,7 +195,7 @@ def read_home(vault: Path, now: datetime, *, kit_dir: Path, state_dir: Path) -> 
 def _kit(home: Home, row_id: str) -> kits.Kit:
     """What START opens for any open task. A task without a kit still gets a fresh workspace."""
     if row_id not in home.tasks:
-        raise Told(STALE)
+        raise Told(tasks.STALE)
     return kits.kit_for(home.tasks[row_id], home.kits) or kits.Kit((), ())
 
 
@@ -262,7 +243,7 @@ def _task_workspace(state_dir: Path, now: datetime) -> str | None:
 def back(state_dir: Path, *, now: datetime, desktop: Desktop) -> None:
     workspace = _task_workspace(state_dir, now)
     if not workspace:
-        raise Told(STALE)
+        raise Told(tasks.STALE)
     desktop.go_to(workspace)
 
 
@@ -295,7 +276,7 @@ def remember(home: Home, row_id: str, keep: list[Any], for_all: bool, *, workspa
         elif kind == "page" and kits.https(value):
             step = kits.Step("link", value, kits.urlsplit(value).hostname.removeprefix("www.")[:kits.MAX_KIT_NAME])
         else:
-            raise Told("That page needs an https address." if kind == "page" else STALE)
+            raise Told("That page needs an https address." if kind == "page" else tasks.STALE)
         steps.setdefault((step.kind, step.target), step)
     if len(steps) > kits.MAX_KIT_STEPS:
         raise Told(f"START opens up to {kits.MAX_KIT_STEPS} things. Leave one out.")
@@ -303,7 +284,7 @@ def remember(home: Home, row_id: str, keep: list[Any], for_all: bool, *, workspa
     if for_all and (not projects or None in map(kits.safe_name, projects)):
         raise Told("This task has no project I can use. Choose only this one.")
     if type(workspace) is not int or not 0 <= workspace <= kits.MAX_WORKSPACE:
-        raise Told(STALE)
+        raise Told(tasks.STALE)
     kit = kits.Kit(projects, tuple(steps.values()), "" if for_all else task["path"], workspace)
     kits.save_kit(kit_dir, kit, now=now, forget_note=task["path"])
     return [step.label for step in kit.steps]
@@ -311,7 +292,7 @@ def remember(home: Home, row_id: str, keep: list[Any], for_all: bool, *, workspa
 
 def open_row(home: Home, row_id: str, launch: Callable[[str], None]) -> None:
     if row_id not in home.notes:
-        raise Told(STALE)
+        raise Told(tasks.STALE)
     launch(target_uri(home.vault, Target(home.notes[row_id])))
 
 
@@ -327,7 +308,7 @@ def open_goals(vault: Path, name: str | None, launch: Callable[[str], None]) -> 
 def goal_answered(vault: Path, name: str, state_dir: Path, now: datetime) -> None:
     goal = next((g for g in goals.parse_goals(goals.read_goals_note(vault)[0] or "") if g.name == name), None)
     if goal is None:
-        raise Told(STALE)
+        raise Told(tasks.STALE)
     goals.answered(state_dir, goal, now.date())
 
 
@@ -337,22 +318,154 @@ def talk_with(state_dir: Path) -> str:
     return chosen if chosen in model.NAMES else model.CHATGPT
 
 
-# --- Command line ----------------------------------------------------------------
+# --- Commands ----------------------------------------------------------------------
 
-def _emit(data: dict[str, Any]) -> None:
-    print(json.dumps(data, ensure_ascii=False, separators=(",", ":")), flush=True)
+class Command:
+    """One command, and what it may ask for. Each is read only when it is needed: the notes take a moment, and so does GLib."""
+
+    def __init__(self, args: argparse.Namespace) -> None:
+        self.args, self.row, self.now = args, getattr(args, "row_id", ""), cli.clock(args)
+        self.vault, self.state_dir, self.kit_dir = args.vault.expanduser(), settings.state_dir("home"), settings.state_dir("today")
+
+    def desktop(self) -> Any:
+        from .desktop import HyprDesktop
+        return HyprDesktop()
+
+    def apps(self) -> dict[str, kits.DesktopApp]:
+        from .desktop import installed_apps
+        return installed_apps()
+
+    def launch(self, uri: str) -> None:
+        from .desktop import launch_uri
+        launch_uri(uri)
+
+    def said(self) -> dict[str, Any]:
+        return json.loads(sys.stdin.read(64 * 1024))
+
+    def home(self) -> Home:
+        return read_home(self.vault, self.now, kit_dir=self.kit_dir, state_dir=self.state_dir)
+
+    def snapshot(self) -> dict[str, Any]:
+        return read_snapshot(self.vault, self.now, state_dir=self.state_dir)
+
+    def look(self) -> dict[str, Any]:
+        """The open applications, when they are asked for. Before anything else: a task that is over has no workspace."""
+        return {"apps": open_apps(self.state_dir, now=self.now, desktop=self.desktop(), apps=self.apps())} if self.args.look else {}
+
+    def take_from_phone(self) -> None:
+        """What he did there comes first, so that nothing here shows the time before. It never gets in the way of the view."""
+        try:
+            phone.take(self.vault, self.now, self.state_dir, self.snapshot)
+        except (Told, OSError, ValueError, KeyError, TypeError) as error:
+            print(f"perseverance-home: phone: {type(error).__name__}", file=sys.stderr)  # its text could name a file
 
 
-def _done(worked: Any) -> None:
+def _held(worked: Any) -> Any:
     """For the small stores, which answer whether there was anything to change."""
     if not worked:
-        raise Told(STALE)
+        raise Told(tasks.STALE)
+    return worked
+
+
+def _view(c: Command) -> dict[str, Any]:
+    c.take_from_phone()
+    return c.home().view
+
+
+def _tell_phone(c: Command) -> dict[str, Any]:
+    c.take_from_phone()
+    current = c.home()
+    written = [phone.tell(c.vault, current.view, current.tasks, current.kits, c.now, c.state_dir),
+               pause.tell_phone(c.vault, c.snapshot(), c.now, current.kits, c.state_dir)]
+    wants = current.view["state"] != "incomplete" and prepare.phone_wants(prepare.load(c.state_dir), current.tasks) is not None
+    return {"ok": True, "written": any(written), "prepare": wants}
+
+
+def _stop(c: Command) -> dict[str, Any]:
+    look = c.look()
+    _held(resume.stop(c.state_dir, c.said()["line"], c.now))
+    return {"ok": True, **look}
+
+
+def _finish(c: Command) -> dict[str, Any]:
+    look, current = c.look(), c.home()
+    on = _held(current.view["resume"]["on"])
+    if on["repeats"]:
+        resume.settle(c.state_dir, on["id"], c.now, over=True)
+        return {"ok": True, "undo": False, "said": "Good. " + change.REPEATS + " Tick it there.", **look}
+    return {"ok": True, "undo": True, "said": change.change(c.vault, current.tasks[on["id"]], "done", c.state_dir, c.now), **look}
+
+
+def _change(c: Command) -> dict[str, Any]:
+    task, what = _held(c.home().tasks.get(c.row)), c.args.what
+    return {"ok": True, "said": change.change(c.vault, task, what, c.state_dir, c.now),
+            "prepare": change.to_prepare(c.state_dir, c.row, tasks.projects_of(task), change.day_of(what), c.now)}
+
+
+def _add(c: Command) -> dict[str, Any]:
+    asked = c.said()
+    told, row = change.add(c.vault, asked, c.state_dir, c.now)
+    return {"ok": True, "said": told, "prepare": change.to_prepare(c.state_dir, row, [asked.get("project") or ""], (asked.get("day") or "")[:10], c.now)}
+
+
+def _apps(c: Command) -> dict[str, Any]:
+    return {"ok": True, "apps": [{"id": app.app_id, "name": app.name} for app in sorted(c.apps().values(), key=lambda app: app.name.casefold())]}
+
+
+def _remember(c: Command) -> dict[str, Any]:
+    chosen, current = c.said(), c.home()
+    opens = remember(replace(current, tasks=current.known), c.row, chosen["keep"], chosen["all"] is True, now=c.now, workspace=chosen["workspace"],
+                     kit_dir=c.kit_dir, apps=c.apps())
+    return {"ok": True, "opens": opens}
+
+
+def _look_back(c: Command) -> dict[str, Any]:
+    snapshot = read_whole(c.vault, c.now, c.state_dir)
+    caught = ((thought.at.astimezone(c.now.tzinfo).date(), thought.text) for thought in catch.Store(c.vault).thoughts())
+    return {"ok": True, **past.look_back(snapshot, goals.read_goals_note(c.vault)[0] or "", goals.load_links(c.state_dir),
+                                         planned_days(c.state_dir.parent), caught, c.now.date(), goals.DIRECTION)}
+
+
+def _pause(c: Command) -> dict[str, Any]:
+    return {"ok": True, **pause.planned(c.snapshot(), c.now, kits.load_kits(c.kit_dir), c.state_dir, c.args.site, _session())}
+
+
+def _talk_with(c: Command) -> dict[str, Any]:
+    write_state(c.state_dir / "talk-with.json", {"who": c.args.who})
+    return {"ok": True, "problem": model.missing_login(c.args.who)}
+
+
+# Each gives its answer. START and RETRY give theirs as soon as everything was asked to open, and go on.
+GOES_ON: dict[str, Callable[[Command], None]] = {
+    "start": lambda c: start(c.home(), c.row, desktop=c.desktop(), state_dir=c.state_dir, now=c.now, emit=cli.emit),
+    "retry": lambda c: retry(c.home(), c.row, c.args.indexes, desktop=c.desktop(), emit=cli.emit),
+}
+ANSWERS: dict[str, Callable[[Command], dict[str, Any]]] = {
+    "view": _view, "tell-phone": _tell_phone, "stop": _stop, "finish": _finish, "change": _change, "add": _add, "apps": _apps,
+    "remember": _remember, "look-back": _look_back, "pause": _pause, "talk-with": _talk_with,
+    "undo-change": lambda c: {"ok": True, "said": change.undo(c.vault, c.state_dir, c.now)},
+    "put-away": lambda c: {"ok": True, "times": _held(prepare.put_away(c.state_dir, c.row, c.args.key))},
+}
+# These only do something.
+DOES: dict[str, Callable[[Command], Any]] = {
+    "back": lambda c: back(c.state_dir, now=c.now, desktop=c.desktop()),
+    "rest": lambda c: resume.rest(c.state_dir, True, c.now),
+    "wake": lambda c: resume.rest(c.state_dir, False, c.now),
+    "open": lambda c: open_row(c.home(), c.row, c.launch),
+    "open-goals": lambda c: open_goals(c.vault, c.args.name, c.launch),
+    "goal-answered": lambda c: goal_answered(c.vault, c.args.goal, c.state_dir, c.now),
+    "paused": lambda c: pause.count(c.state_dir, c.args.site, c.args.choice, c.now),
+    "pause-helped": lambda c: pause.answer(c.state_dir, resume.closing_day(c.now), c.args.said),
+    "line": lambda c: _held(resume.change_line(c.state_dir, c.row, c.said()["line"], c.now)),
+    "forget": lambda c: _held(resume.forget(c.state_dir, c.row, c.now)),
+    "undo-place": lambda c: _held(resume.undo(c.state_dir)),
+    "said": lambda c: _held(prepare.said(c.state_dir, c.row, c.args.key, c.said()["missing"])),
+    "allow": lambda c: _held(prepare.allow(c.state_dir, c.args.language, c.args.answer == "yes")),
+}
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="perseverance-home", description="Home panel engine")
-    parser.add_argument("--vault", type=Path, default=settings.VAULT)
-    parser.add_argument("--timezone", default=settings.local_zone_name(), help="IANA zone (default: system)")
+    parser = cli.parser("perseverance-home", "Home panel engine")
     sub = parser.add_subparsers(dest="command", required=True)
     # On standard input: `add` reads {"text": …} and maybe a day, length and project, `stop` and `line` {"line": …}, `remember` {"keep": […], "all": …}, `said` {"missing": …}.
     for name in ("view", "back", "rest", "wake", "stop", "finish", "undo-place", "undo-change", "add", "apps", "tell-phone", "look-back"):
@@ -382,114 +495,21 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _run(args: argparse.Namespace) -> dict[str, Any] | None:
-    """One command. The answer, or None when the command has given it already."""
-    vault, state_dir, kit_dir = args.vault.expanduser(), settings.state_dir("home"), settings.state_dir("today")
-    now, command, row = datetime.fromtimestamp(time.time(), ZoneInfo(args.timezone)), args.command, getattr(args, "row_id", "")
-
-    def desktop() -> Any:  # only when needed: loading GLib takes a moment
-        from .desktop import HyprDesktop
-        return HyprDesktop()
-
-    def apps() -> dict[str, kits.DesktopApp]:
-        from .desktop import installed_apps
-        return installed_apps()
-
-    def launch(uri: str) -> None:
-        from .desktop import launch_uri
-        launch_uri(uri)
-
-    def said() -> dict[str, Any]:
-        return json.loads(sys.stdin.read(64 * 1024))
-
-    def home() -> Home:
-        return read_home(vault, now, kit_dir=kit_dir, state_dir=state_dir)
-
-    if command in ("view", "tell-phone"):  # what he did on the phone comes first, so that nothing here shows the time before
-        try:
-            phone.take(vault, now, state_dir, lambda: read_snapshot(vault, now, state_dir=state_dir))
-        except (Told, OSError, ValueError, KeyError, TypeError) as error:
-            print(f"perseverance-home: phone: {type(error).__name__}", file=sys.stderr)  # its text could name a file
-    look = {"apps": open_apps(state_dir, now=now, desktop=desktop(), apps=apps())} if getattr(args, "look", False) else {}
-    if command == "view":
-        return home().view
-    if command == "start":
-        return start(home(), row, desktop=desktop(), state_dir=state_dir, now=now, emit=_emit)
-    if command == "retry":
-        return retry(home(), row, args.indexes, desktop=desktop(), emit=_emit)
-    if command == "apps":
-        found = sorted(apps().values(), key=lambda app: app.name.casefold())
-        return {"ok": True, "apps": [{"id": app.app_id, "name": app.name} for app in found]}
-    if command == "remember":
-        chosen, current = said(), home()
-        return {"ok": True, "opens": remember(replace(current, tasks=current.known), row, chosen["keep"], chosen["all"] is True, now=now, workspace=chosen["workspace"],
-                                              kit_dir=kit_dir, apps=apps())}
-    if command == "put-away":
-        times = prepare.put_away(state_dir, row, args.key)
-        _done(times)
-        return {"ok": True, "times": times}
-    if command == "pause":
-        return {"ok": True, **pause.planned(read_snapshot(vault, now, state_dir=state_dir), now, kits.load_kits(kit_dir), state_dir, args.site, _session())}
-    if command == "look-back":
-        snapshot = read_snapshot(vault, now, state_dir=state_dir)
-        if not snapshot["complete"]:
-            raise Told(why_incomplete(snapshot))
-        return {"ok": True, **past.look_back(
-            snapshot, goals.read_goals_note(vault)[0] or "", goals.load_links(state_dir),
-            planned_days(state_dir.parent),
-            ((thought.at.astimezone(now.tzinfo).date(), thought.text) for thought in catch.Store(vault).thoughts()), now.date(), goals.DIRECTION)}
-    if command == "tell-phone":
-        current = home()
-        written = [phone.tell(vault, current.view, current.tasks, current.kits, now, state_dir),
-                   pause.tell_phone(vault, read_snapshot(vault, now, state_dir=state_dir), now, current.kits, state_dir)]
-        return {"ok": True, "written": any(written), "prepare": current.view["state"] != "incomplete" and prepare.phone_wants(prepare.load(state_dir), current.tasks) is not None}
-    if command == "talk-with":
-        write_state(state_dir / "talk-with.json", {"who": args.who})
-        return {"ok": True, "problem": model.missing_login(args.who)}
-    if command == "finish":
-        current = home()
-        on = current.view["resume"]["on"]
-        _done(on)
-        if on["repeats"]:
-            resume.settle(state_dir, on["id"], now, over=True)
-            return {"ok": True, "undo": False, "said": "Good. " + change.REPEATS + " Tick it there.", **look}
-        return {"ok": True, "undo": True, "said": change.change(vault, current.tasks[on["id"]], "done", state_dir, now), **look}
-    if command == "change":
-        task = home().tasks.get(row)
-        _done(task)
-        return {"ok": True, "said": change.change(vault, task, args.what, state_dir, now),
-                "prepare": change.to_prepare(state_dir, row, tasks.projects_of(task), change.day_of(args.what), now)}
-    if command == "add":
-        asked = said()
-        told, row = change.add(vault, asked, state_dir, now)
-        return {"ok": True, "said": told, "prepare": change.to_prepare(state_dir, row, [asked.get("project") or ""], (asked.get("day") or "")[:10], now)}
-    if command == "undo-change":
-        return {"ok": True, "said": change.undo(vault, state_dir, now)}
-    {"back": lambda: back(state_dir, now=now, desktop=desktop()),
-     "rest": lambda: resume.rest(state_dir, True, now),
-     "wake": lambda: resume.rest(state_dir, False, now),
-     "open": lambda: open_row(home(), row, launch),
-     "open-goals": lambda: open_goals(vault, args.name, launch),
-     "goal-answered": lambda: goal_answered(vault, args.goal, state_dir, now),
-     "paused": lambda: pause.count(state_dir, args.site, args.choice, now),
-     "pause-helped": lambda: pause.answer(state_dir, resume.closing_day(now), args.said),
-     "stop": lambda: _done(resume.stop(state_dir, said()["line"], now)),
-     "line": lambda: _done(resume.change_line(state_dir, row, said()["line"], now)),
-     "forget": lambda: _done(resume.forget(state_dir, row, now)),
-     "undo-place": lambda: _done(resume.undo(state_dir)),
-     "said": lambda: _done(prepare.said(state_dir, row, args.key, said()["missing"])),
-     "allow": lambda: _done(prepare.allow(state_dir, args.language, args.answer == "yes"))}[command]()
-    return {"ok": True, **look}
+    command = Command(args)
+    if args.command in GOES_ON:
+        GOES_ON[args.command](command)
+        return None
+    if args.command in ANSWERS:
+        return ANSWERS[args.command](command)
+    DOES[args.command](command)
+    return {"ok": True}
 
 
 def main(argv: list[str] | None = None) -> int:
-    try:
-        answer = _run(_parser().parse_args(argv))
-        if answer is not None:
-            _emit(answer)
-    except Told as error:
-        _emit({"ok": False, "error": str(error)})
-    except (RuntimeError, OSError) as error:
-        _emit({"ok": False, "error": f"Couldn't do that: {error}"})
+    args = _parser().parse_args(argv)
+    answer = cli.answered("perseverance-home", lambda: _run(args), "That didn’t work. Try again.")
+    if answer is not None:
+        cli.emit(answer)
     return 0
 
 

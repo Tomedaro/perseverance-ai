@@ -14,21 +14,19 @@ and `link` read JSON on standard input. Every command prints one JSON line.
 """
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import sys
-import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Mapping
-from zoneinfo import ZoneInfo
 
-from . import aloud, goals, home, prepare, settings, stuck, talk, tasks
-from .daybook import State, ask, read_whole, without_labels
+from . import aloud, cli, goals, prepare, settings, stuck, talk, tasks
+from .daybook import State, ask, without_labels
 from .files import Refused, Told, one_line
-from .model import COUNCIL, Question, problem
+from .model import COUNCIL, Question
 from .settings import FIRST, LAST, LATE, STEP, THINGS, UNKNOWN_LENGTH
+from .tasknotes_reader import read_whole
 
 SHORTEST, LONGEST = 5, 240  # what a model may suggest
 MAX_ASKED = 40  # loose ends a model is told of
@@ -254,13 +252,13 @@ def prepare_task(vault: Path, row_id: str, model: Any, state: State, *, now: dat
     task, known = read(), prepare.load(home_dir)
     name = prepare.language(tasks.projects_of(task))
     if name is None or not (once or known["allowed"].get(name) is True):
-        raise Told(home.STALE)
+        raise Told(tasks.STALE)
     if (ready := prepare.ready(known, task)) and not another:
         return {"ok": True, "fits": ready["fits"]}
     prompt = _exercise_prompt(vault, task, name, known, home_dir)
     key = prepare.begin(home_dir, row_id, name, once=once)
     if key is None:
-        raise Told(home.STALE)
+        raise Told(tasks.STALE)
     try:
         found = ask(prepare.QUESTION, prompt, prepare.check, model, state)
         # Meanwhile he may have said no or asked again (the key), and the task may be over or another one.
@@ -274,14 +272,12 @@ def prepare_task(vault: Path, row_id: str, model: Any, state: State, *, now: dat
 def speak(row_id: str, key: str, state: State, *, now: datetime, home_dir: Path) -> dict[str, Any]:
     exercise = prepare.load(home_dir)["ready"].get(row_id)
     if not exercise or exercise["key"] != key:
-        raise Told(home.STALE)
+        raise Told(tasks.STALE)
     return aloud.speak(settings.state_dir("aloud"), exercise, now, aloud.tell, lambda prompt, check: ask(aloud.QUESTION, prompt, check, aloud.QUESTION.model(), state))
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="perseverance-day", description="Ask for suggestions, a smaller step or a conversation")
-    parser.add_argument("--vault", type=Path, default=settings.VAULT)
-    parser.add_argument("--timezone", default=settings.local_zone_name(), help="IANA zone (default: system)")
+    parser = cli.parser("perseverance-day", "Ask for suggestions, a smaller step or a conversation")
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("draft", "smaller", "talk", "accept", "take-back", "prepare-for-phone"):
         commands.add_parser(name)
@@ -301,8 +297,7 @@ def main(argv: list[str] | None = None) -> int:
     link.add_argument("--not-a-goal", action="store_true")
     args = parser.parse_args(argv)
     vault, home_dir, state = args.vault.expanduser(), settings.state_dir("home"), State(settings.state_dir("day"))
-    now = datetime.fromtimestamp(time.time(), ZoneInfo(args.timezone))
-    here = {"now": now, "home_dir": home_dir}
+    here: dict[str, Any] = {"now": cli.clock(args), "home_dir": home_dir}
 
     def said() -> dict[str, Any]:
         return json.loads(sys.stdin.read(256 * 1024))
@@ -325,19 +320,14 @@ def main(argv: list[str] | None = None) -> int:
         "take-back": lambda: talk.take_back(vault, said(), state, **here),
         "link": lambda: goals.save_link(home_dir, args.goal, None if args.not_a_goal else args.projects),
     }
-    try:
+
+    def one() -> dict[str, Any]:
         if not vault.is_dir():
             raise Told("Couldn’t find your notes folder.")
-        result = run[args.command]() or {"ok": True}
-    except Told as error:
-        result = {"ok": False, "error": str(error)}
-    except Refused as error:  # before the question: the tool that asks is missing, or the notes folder is set up oddly
-        print(f"perseverance-day: {error.code}", file=sys.stderr)
-        result = {"ok": False, "error": problem(error.code) or BROKEN}
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        print(f"perseverance-day: {type(error).__name__}", file=sys.stderr)  # its text could name a file
-        result = {"ok": False, "error": BROKEN}
-    print(json.dumps(result, ensure_ascii=False))
+        return run[args.command]() or {"ok": True}
+
+    result = cli.answered("perseverance-day", one, BROKEN)
+    cli.emit(result)
     return 0 if result["ok"] else 1
 
 

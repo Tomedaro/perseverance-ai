@@ -15,8 +15,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from ai_system import change, day, goals, home, kits, prepare, resume, tasks
-from ai_system.files import Told
+from ai_system import change, cli, day, goals, home, kits, prepare, resume, tasknotes_reader, tasks
+from ai_system.files import Refused, Told
 from ai_system.reminders import mark_planned, planned_days
 from same_vault import reuse_reads
 from tasknotes_reader_smoke import NOW, digest, empty_vault, use_contract
@@ -248,6 +248,16 @@ def test_what_is_put_on_a_near_day_is_prepared_and_counts_as_planned():
         for day in ("2026-11-29", "", None, "2026-12-05"):
             change.follow(state, speak[0], MOMENT, day=day)
         assert planned_days(Path(temp)) == ["2026-11-29", "2026-12-05"]
+
+
+def test_a_failure_names_no_file():
+    def tell(error):
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            return cli.answered("x", mock.Mock(side_effect=error), "Broken.")["error"], log.getvalue()
+    for error in (PermissionError(13, "Permission denied", "/home/me/secret"), json.JSONDecodeError("Expecting value", "secret", 0), KeyError("secret"), TypeError("secret"), AttributeError("secret")):
+        assert tell(error) == ("Broken.", f"x: {type(error).__name__}\n")
+    assert tell(Told("Pick another one.")) == ("Pick another one.", "") and tell(Refused("unsafe_path", "secret")) == ("Broken.", "x: unsafe_path\n")
+    assert "usage limit" in tell(Refused("model_usage_limit"))[0] and tell(RuntimeError("not installed: a.desktop"))[0].endswith("not installed: a.desktop.")
 
 
 def test_undo_never_replaces_a_newer_line():
@@ -510,11 +520,11 @@ def test_view_states_map_to_the_now_card():
         assert [r["action"] for r in view["today"]] == [None, "start", "start"], view["today"]
         (vault / "Tasks/broken.md").write_text("---\ntitle: [broken\n---\n", encoding="utf-8")
         view = read(vault, temp).view
-        assert view["state"] == "incomplete" and view["now"] == [] and view["message"] == home.INCOMPLETE_MESSAGE + " Look at “broken” in Obsidian."
+        assert view["state"] == "incomplete" and view["now"] == [] and view["message"] == tasknotes_reader.INCOMPLETE + " Look at “broken” in Obsidian."
         (vault / "Tasks/broken.md").unlink()
         use_contract(vault, "0.3.0-rc.8")
         view = read(vault, temp).view
-        assert view["state"] == "incomplete" and view["message"] == home.UNSUPPORTED_MESSAGE, view
+        assert view["state"] == "incomplete" and view["message"] == tasknotes_reader.UNSUPPORTED, view
 
 
 def test_an_entry_that_cannot_be_shown_is_named():

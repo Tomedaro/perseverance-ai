@@ -11,7 +11,7 @@ import time
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "python"))
-from ai_system import day, files, model  # noqa: E402
+from ai_system import cli, day, files, model  # noqa: E402
 
 MOMENT = datetime.datetime.fromisoformat(os.environ.get("FAKE_NOW", "2026-12-15T08:30") + "+00:00").timestamp()
 
@@ -82,6 +82,6 @@ told = [json.loads(text)["words"]] if verb == "draft" else [json.loads(text)] if
     [json.loads(text)["who"], json.loads(text)["said"][-1]["text"]] if verb == "talk" else [c["new"] for c in json.loads(text)["changes"]] if verb == "accept" else []
 with open(os.environ["DAY_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps([*args, *told], ensure_ascii=False) + "\n")
-with mock.patch.object(day.time, "time", lambda: MOMENT), mock.patch.object(model.CodexModel, "from_path", lambda **_: Model("ChatGPT")), \
+with mock.patch.object(cli.time, "time", lambda: MOMENT), mock.patch.object(model.CodexModel, "from_path", lambda **_: Model("ChatGPT")), \
         mock.patch.object(model.ClaudeModel, "from_path", lambda **_: Model("Claude")):
     sys.exit(day.main(["--vault", os.environ["DAY_VAULT"], "--timezone", "UTC", *args]))

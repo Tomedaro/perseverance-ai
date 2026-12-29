@@ -7,11 +7,11 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from . import home, tasks
+from . import tasks
 from .files import Refused, Told, change_state, revision, write_state
 from .model import CHATGPT, DAILY_CALLS, Question
 from .notes import resolve_note
-from .tasknotes_reader import read_snapshot
+from .tasknotes_reader import read_whole
 
 
 class State:
@@ -32,13 +32,6 @@ class State:
                 raise Told(question.limit(DAILY_CALLS))
             return {**value, "calls_day": today, "calls": calls + 1}
         change_state(self.folder / "days.json", one_more)
-
-
-def read_whole(vault: Path, now: datetime, state_dir: Path) -> dict[str, Any]:
-    snapshot = read_snapshot(vault, now, state_dir=state_dir)
-    if not snapshot["complete"]:
-        raise Told(home.why_incomplete(snapshot))
-    return snapshot
 
 
 def read_rows(vault: Path, now: datetime, state_dir: Path) -> tuple[dict[str, Any], Any]:

@@ -40,6 +40,7 @@ Shared, and the only place for what they do; look here before writing a helper:
 |`files.py`|Writing files whole, reading JSON, the two refusals: `Told` is shown to the user, `Refused` has a code|
 |`daybook.py`|What the questions to a model share: private state, one counted question, rows with a revision, taking labels out of an answer|
 |`model.py`|`Question`: one question to ChatGPT, or to Claude where the user chose it, and what he is told without an answer|
+|`cli.py`|The command line of every engine: its options and clock, and what he is told when something fails|
 |`settings.py`|What belongs to the user: vault, models, the hours of his day (the panel gets them in the home view)|
 
 Tasks are read through `tasknotes_reader.py`, which runs `integrations/tasknotes/read.ts` without network or write access. The panel is `quickshell/home/`.

@@ -26,7 +26,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from . import settings, titles
+from . import cli, settings, titles
 from .attic import Attic, address
 from .files import Refused, Told, locked, one_line, read_json, write_json, write_state
 from .model import COUNCIL, DAILY_CALLS, Question, problem
@@ -508,6 +508,56 @@ def find(store: Store, state: State, words: str = "", *, private: bool = False, 
             "unread": unread, "next": f"{page[-1].at.isoformat()} {page[-1].id}" if rest else ""}
 
 
+def _run(args: argparse.Namespace) -> dict[str, Any]:
+    vault, state = args.vault.expanduser(), State(settings.state_dir())
+    store, command = Store(vault), args.command
+    if not vault.is_dir():
+        raise Told("Couldn’t find your notes folder.")
+
+    def asked() -> dict[str, Any]:
+        return json.loads(sys.stdin.read(64 * 1024))
+
+    if command == "view":
+        return view(store, state)
+    if command == "find":
+        wanted = asked()
+        return find(store, state, str(wanted.get("words", "")), private=wanted.get("private") is True, before=str(wanted.get("before", "")))
+    if command in ("attic", "decide", "undecide"):
+        attic = Attic(store, state, add_plans)
+        if command == "attic":
+            return attic.view(box=asked().get("box") is True)
+        return {"ok": True, "said": attic.undo() if command == "undecide" else attic.decide(asked())}
+    if command == "answer":
+        # The watched folders must exist for the service to notice the first thought.
+        for folder in ("thoughts", "answers", "marks", "plans", "titles"):
+            (store.root / folder).mkdir(parents=True, exist_ok=True)
+        answer_waiting(store, state, QUESTION.model())
+    elif command == "add":
+        store.add(sys.stdin.read(), args.private)
+    elif not any(t.id == args.id for t in store.thoughts()):
+        raise Told("That thought is already gone.")
+    elif command in ("read", "thought", "ask"):
+        store.mark(args.id, command)
+    elif command == "plan":
+        scheduled = parse_when(args.when)
+        if scheduled and date.fromisoformat(scheduled[:10]) < date.today():
+            raise Told("That day has passed. Pick another one.")
+        store.mark(args.id, f"plan.{args.when}" + (".new" if args.new else ""))
+        add_plans(store, state)
+        record = store.record(args.id)
+        if not record:
+            raise Told("There is no plan in that thought.")
+        if record["state"] == "exists":
+            raise Told(f"You already have a task called “{record['title']}”.")
+    elif command == "delete":
+        store.mark(args.id, "deleted")
+        store.purge()
+    else:
+        with state.change() as value:
+            value["failures"].pop(args.id, None)
+    return {"ok": True}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="perseverance-catch", description="Catch a thought, find an answer")
     parser.add_argument("--vault", type=Path, default=settings.VAULT)
@@ -525,66 +575,10 @@ def main(argv: list[str] | None = None) -> int:
     commands.choices["plan"].add_argument("when", help="someday, 2026-12-27 or 2026-12-27T1030")
     commands.choices["plan"].add_argument("--new", action="store_true", help="use another title: this one is taken")
     args = parser.parse_args(argv)
-    vault = args.vault.expanduser()
-    store = Store(vault)
-    state = State(settings.state_dir())
-    try:
-        if not vault.is_dir():
-            raise Told("Couldn’t find your notes folder.")
-        if args.command == "view":
-            print(json.dumps(view(store, state), ensure_ascii=False))
-            return 0
-        if args.command == "find":
-            asked = json.loads(sys.stdin.read(64 * 1024))
-            print(json.dumps(find(store, state, str(asked.get("words", "")), private=asked.get("private") is True,
-                                  before=str(asked.get("before", ""))), ensure_ascii=False))
-            return 0
-        if args.command in ("attic", "decide", "undecide"):
-            attic = Attic(store, state, add_plans)
-            asked = {} if args.command == "undecide" else json.loads(sys.stdin.read(64 * 1024))
-            answer = attic.view(box=asked.get("box") is True) if args.command == "attic" else \
-                {"ok": True, "said": attic.undo() if args.command == "undecide" else attic.decide(asked)}
-            print(json.dumps(answer, ensure_ascii=False))
-            return 0
-        if args.command == "answer":
-            # The watched folders must exist for the service to notice the first thought.
-            for folder in ("thoughts", "answers", "marks", "plans", "titles"):
-                (store.root / folder).mkdir(parents=True, exist_ok=True)
-            answer_waiting(store, state, QUESTION.model())
-            return 0
-        if args.command == "add":
-            store.add(sys.stdin.read(), args.private)
-        elif not any(t.id == args.id for t in store.thoughts()):
-            raise Told("That thought is already gone.")
-        elif args.command in ("read", "thought", "ask"):
-            store.mark(args.id, args.command)
-        elif args.command == "plan":
-            scheduled = parse_when(args.when)
-            if scheduled and date.fromisoformat(scheduled[:10]) < date.today():
-                raise Told("That day has passed. Pick another one.")
-            store.mark(args.id, f"plan.{args.when}" + (".new" if args.new else ""))
-            add_plans(store, state)
-            record = store.record(args.id)
-            if not record:
-                raise Told("There is no plan in that thought.")
-            if record["state"] == "exists":
-                raise Told(f"You already have a task called “{record['title']}”.")
-        elif args.command == "delete":
-            store.mark(args.id, "deleted")
-            store.purge()
-        else:
-            with state.change() as value:
-                value["failures"].pop(args.id, None)
-        print('{"ok": true}')
-        return 0
-    except (OSError, ValueError, Refused, Told) as error:
-        # Our own messages are safe to show; a system error could name a file.
-        told = str(error) if isinstance(error, Told) else "Couldn’t reach your notes. Nothing was changed."
-        if args.command == "answer":
-            print(f"perseverance-catch: {getattr(error, 'code', type(error).__name__)}", file=sys.stderr)
-        else:
-            print(json.dumps({"ok": False, "error": told}, ensure_ascii=False))
-        return 1
+    result = cli.answered("perseverance-catch", lambda: _run(args), "Couldn’t reach your notes. Nothing was changed.")
+    if args.command != "answer":  # nobody reads what the service says; why it stopped is in the log
+        cli.emit(result)
+    return 0 if result.get("ok", True) else 1
 
 
 if __name__ == "__main__":

@@ -22,6 +22,7 @@ FIELDS = ("title", "status", "priority", "scheduled", "timeEstimate", "projects"
 TITLE_BAD = re.compile(r"[\\/:*?\"<>|#\[\]^\x00-\x1f]")
 MAX_NOTE = 1024 * 1024
 MAX_SETTINGS = 4 * 1024 * 1024
+STALE = "That item changed; the panel will refresh."
 
 
 # --- What a row shows -----------------------------------------------------------------
