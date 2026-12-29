@@ -4,7 +4,7 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 
 **One thing at a time.** A new part starts after he has used the one before for a few days. When a trial fails, that part is changed or removed first.
 
-**Until 12 January 2027 only repairs.** He agreed to this on 29 December: too much was on trial at once to learn from any of it. What was not used by 19 January goes.
+**During his holidays building goes on:** he decided so on 29 December 2026, because there is time now. The trials keep their dates, and what was not used by 19 January goes.
 
 ## Now: the pause, and the rooms
 
