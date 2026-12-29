@@ -13,6 +13,7 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 |[AsuraScans in Fennec on the phone](features/pause.md#on-the-phone)|works on his phone; on trial with the others|
 |[The rooms of the panel](features/home.md)|in place of one long page; asked for by him on 28 December|
 |[Looking back](features/past.md)|on trial until 18 January|
+|[The house in Obsidian](features/house.md)|asked for by him on 29 December; on trial until 19 January|
 
 ## Next, in this order
 
@@ -40,6 +41,7 @@ Later: working without internet through a small local model; other apps and site
 |10 January|START, coming back, the Coach card, something to say|[see there](features/start.md)|
 |18 January|The pause|[see there](features/pause.md)|
 |18 January|Looking back|[see there](features/past.md)|
+|19 January|The house|[see there](features/house.md)|
 
 ## Decided against
 

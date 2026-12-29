@@ -1,0 +1,58 @@
+/* The house at night. --z is the size of one cell of the picture; main.js sets it. */
+.workspace-leaf-content .view-content.ph { background: #0c0a04; }
+.ph { --ph-hi: #ffb000; --ph-text: #f0b46a; --ph-dim: #b67432; --ph-line: #5a4410; --ph-bg: #0c0a04; container-type: inline-size; padding: 0 !important; background: var(--ph-bg); overflow: auto; color: var(--ph-text); font: var(--ph-size, 14px)/1.45 var(--font-interface); }
+.ph button { all: unset; box-sizing: border-box; cursor: pointer; }
+.ph button:focus-visible { outline: 2px solid #ffc844; outline-offset: 1px; }
+.ph small { color: var(--ph-dim); font-size: .8em; }
+.ph [hidden] { display: none !important; }
+.ph-home { position: relative; width: calc(var(--z) * 256); margin: 0 auto; min-height: 100%; }
+.ph-scene { position: relative; width: calc(var(--z) * 256); height: calc(var(--z) * 208); }
+.ph-scene canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+.ph-things { position: absolute; inset: 0; }
+.ph .ph-room, .ph .ph-shelf, .ph .ph-paper, .ph .ph-day, .ph .ph-cat { position: absolute; }
+.ph .ph-room:hover, .ph .ph-room.is-over { box-shadow: inset 0 0 0 1px #ffb00055; }
+.ph-label { position: absolute; display: flex; align-items: center; gap: .35em; padding: 0 .3em; pointer-events: none; background: #0c0a04c8; font-size: var(--ph-label); line-height: 1.1; }
+.ph-label b, .ph h2, .ph-shelf span, .ph-paper span, .ph-cat span { font-family: "VT323", var(--font-text), monospace; font-weight: 400; color: var(--ph-hi); }
+.ph-label svg { width: .95em; height: .95em; }
+.ph-shelf span, .ph-paper span, .ph-cat span { position: absolute; left: 50%; bottom: calc(100% + 4px); transform: translateX(-50%); white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; background: var(--ph-bg); border: 1px solid #9d7527; padding: 0 8px; font-size: 1.3em; line-height: 1.35; opacity: 0; pointer-events: none; z-index: 9; }
+.ph-shelf:hover span, .ph-shelf:focus-visible span, .ph-shelf.is-lit span, .ph-shelf.is-on span, .ph-shelf.is-over span, .ph-paper:hover span, .ph-paper:focus-visible span, .ph-cat:hover span, .ph-cat:focus-visible span { opacity: 1; }
+.ph .ph-shelf.is-over { outline: 2px solid #ffc844; }
+.ph.is-carrying .ph-shelf { outline: 1px dashed #ffb000aa; }
+.ph.is-carrying .ph-shelf.is-over { outline: 2px solid #ffc844; }
+.ph .ph-paper { touch-action: none; cursor: grab; }
+.ph-paper i { position: absolute; inset: 0; background: color-mix(in srgb, #ffdc8a, #6b3c0c calc(var(--old) * 78%)); border: 1px solid var(--ph-bg); transition: transform .15s; }
+.ph-paper:hover i, .ph-paper.is-on i { transform: translateY(-6px); background: #ffdc8a; }
+.ph-paper span { bottom: calc(100% + 11px); }
+.ph-paper.is-lit i { background: #fff2c4; box-shadow: 0 0 14px 4px var(--ph-hi); }
+.ph-day { width: 24px; height: 24px; margin: -12px 0 0 -12px; display: grid !important; place-items: center; }
+.ph-day i { width: 6px; height: 6px; background: #6b3c0c; }
+.ph-day.is-written i { width: 9px; height: 9px; background: var(--ph-hi); box-shadow: 0 0 10px 2px #ffb00077; }
+.ph-day.is-today i { outline: 2px solid #ffdc8a; outline-offset: 3px; }
+.ph-day:hover i { background: #ffdc8a; }
+.ph-cat.has-note::after { content: ""; position: absolute; left: 8%; top: 44%; width: 46%; height: 26%; background: #ffdc8a; border: 1px solid var(--ph-bg); }
+.ph-ghost { position: fixed; left: 0; top: 0; z-index: 9999; pointer-events: none; max-width: 260px; padding: 5px 12px; background: #ffdc8a; color: #1b0f02; font: 17px "VT323", monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 8px 18px #000a; }
+.ph-pop { position: absolute; right: 10px; top: 10px; width: 24em; max-width: calc(100% - 20px); max-height: calc(var(--z) * 200); overflow: auto; z-index: 20; background: #0c0a04f5; border: 1px solid var(--ph-hi); padding: 12px 16px 14px; box-shadow: 0 12px 40px #000; }
+.ph h2 { font-size: 1.95em; line-height: 1.05; margin: 0 0 8px; overflow-wrap: anywhere; }
+.ph p { margin: 0 0 10px; }
+.ph-keys { display: flex; flex-wrap: wrap; gap: 7px; margin: 10px 0; }
+.ph .ph-key { border: 1px solid #9d7527; border-radius: 2px; color: var(--ph-hi); background: var(--ph-bg); padding: 5px 11px; font: .8em/1.4 var(--font-monospace); min-height: 28px; }
+.ph .ph-key:hover, .ph .ph-key.is-main { background: #2a2208; }
+.ph .ph-row { display: flex; justify-content: space-between; gap: 10px; width: 100%; border-bottom: 1px solid #2a2208; padding: 5px 0; }
+.ph-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-row small { flex: none; }
+.ph .ph-row:hover { color: #ffc844; }
+.ph-foot { padding: 12px 24px 10px; }
+.ph-field { border: 1px solid var(--ph-line); background: #110e06; }
+.ph-field:focus-within { border-color: var(--ph-hi); }
+.ph-field input[type=text] { all: unset; box-sizing: border-box; width: 100%; padding: 9px 12px; color: var(--ph-hi); font: 1em var(--font-monospace); }
+.ph-field input::placeholder { color: var(--ph-dim); }
+.ph-say { display: flex; gap: 14px; align-items: center; min-height: 36px; padding-top: 4px; font-size: .9em; }
+/* A phone: the card comes below the picture, and everything pressed is as wide as a finger. */
+.ph.is-narrow .ph-pop { position: static; width: auto; max-height: none; margin: 0 10px; box-shadow: none; }
+.ph.is-narrow .ph-home { display: flex; flex-direction: column; }
+.ph.is-narrow .ph-foot { order: 2; padding: 10px 12px; }
+.ph.is-narrow .ph-pop { order: 3; }
+.ph.is-narrow .ph-field input[type=text] { font-size: 16px; padding: 12px; }
+.ph.is-narrow .ph-key { min-height: 44px; padding: 10px 14px; }
+.ph.is-narrow .ph-row { padding: 12px 0; }
+@media (prefers-reduced-motion: reduce) { .ph-paper i { transition: none; } }
