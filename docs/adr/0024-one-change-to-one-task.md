@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-29, asked for by the user: "I cannot mark something as done neither in Caught nor in Day", and to work out which room has which function. Extends [ADR 0016](0016-marking-tasks-done.md), which allowed DONE only when a day is closed or in the conversation.
+Accepted, 2026-12-29, asked for by the user: "I cannot mark something as done neither in Caught nor in Day", and to work out which room has which function. He asked for the install the same day, after the description and pictures. Extends [ADR 0016](0016-marking-tasks-done.md), which allowed DONE only when a day is closed or in the conversation.
 
 ## Context
 
