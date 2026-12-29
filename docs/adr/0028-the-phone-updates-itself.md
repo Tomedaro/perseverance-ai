@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-29, by the user: "making the updates to the phone app without my engagement or with minimal one", and Obsidian on the phone should accommodate the new folders. On 30 December his phone took the first release by itself and changed Obsidian's settings, but its report did not come; the second release is about that.
+Accepted, 2026-12-29, by the user: "making the updates to the phone app without my engagement or with minimal one", and Obsidian on the phone should accommodate the new folders. On 30 December his phone took the first release by itself and changed Obsidian's settings, but its report did not come; the second release brought it, without an import.
 
 ## Context
 

@@ -1,7 +1,7 @@
 {
   "id": "perseverance-house",
   "name": "Perseverance House",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "minAppVersion": "1.7.2",
   "description": "The vault as a house at night: see your rooms, put papers on their shelves, find a note by the light in its window.",
   "author": "Perseverance",

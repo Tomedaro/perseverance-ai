@@ -53,6 +53,12 @@ await check('looking around changes nothing', async () => {
   }
   assert.equal(digest(), before);
 });
+await check('a folder of the Workshop opens in the file list, also when Notebook Navigator hides it', async () => {
+  await o.run(() => { app.workspace.leftSplit.collapse(); app.plugins.plugins['notebook-navigator'] = { api: { navigation: { navigateToFolder: async () => true } } }; document.querySelector('.ph-room[data-room="Workshop"]').click(); }); await wait(100);
+  await o.click('.ph-pop .ph-row', 'Files');
+  await until(() => o.run(() => [...document.querySelectorAll('.nav-file-title')].some(e => e.getClientRects().length && e.innerText.startsWith('a'))), 'a.png in the list', 5000);
+  await o.run(() => { delete app.plugins.plugins['notebook-navigator']; app.workspace.leftSplit.collapse(); });
+});
 await check('goals are the headings before the background, with their milestones and flames', async () => {
   await o.run(() => document.querySelector('.ph-room[data-room="Perseverance"]').click()); await wait(100);
   const card = await o.card(); assert.match(card, /Baking\s+1 of 2 reached/); assert.match(card, /Garden/); assert.doesNotMatch(card, /Constraints|Not a goal/);

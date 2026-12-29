@@ -16,7 +16,7 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 |[The rooms of the panel](features/home.md)|in place of one long page; asked for by him on 28 December. Since 29 December every room can finish and change a task, and there is [one list](features/tasks.md) of them|
 |[Looking back](features/past.md)|on trial until 18 January|
 |[Today on the phone](features/phone.md)|chosen by him on 29 December; not yet seen on his phone|
-|[Updates of the phone](../phone-catch/README.md#updates)|asked for by him on 29 December; his phone took the first one on 30 December, its report is still to come. When the house has been seen there, the older way of the house to get its files goes|
+|[Updates of the phone](../phone-catch/README.md#updates)|asked for by him on 29 December; works on his phone since 30 December, with its report. When the house has been seen there, the older way of the house to get its files goes|
 |[Speaking French, and being heard](features/start.md#something-to-say)|moved up on 29 December, because it serves the first goal; on trial until 12 January|
 |[The house in Obsidian](features/house.md)|asked for by him on 29 December; on trial until 19 January|
 |[The attic](features/attic.md)|asked for by him on 29 December; on trial until 19 January|

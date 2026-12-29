@@ -376,12 +376,15 @@ class HouseView extends ItemView {
   }
   async begin(name, event) { try { const file = await this.vault.start(name); this.closeAll(); await this.show(file, event); } catch (error) { this.tell(error.message); } }
 
-  /** The house is for arriving and tidying; for a long list there is the file list. */
-  inList(path) {
+  /** The house is for arriving and tidying; for a long list there is the file list. `plain`: Obsidian's own. Notebook
+      Navigator may hide the working folders, and answers all the same that it went there. */
+  inList(path, plain = false) {
     const folder = this.app.vault.getAbstractFileByPath(normalizePath(path)); if (!folder) return;
-    const navigator = this.app.plugins.plugins['notebook-navigator']?.api?.navigation;
-    if (navigator) navigator.navigateToFolder(folder); // not awaited: it answers only once its list is on the screen
-    else this.app.internalPlugins.getEnabledPluginById?.('file-explorer')?.revealInFolder(folder);
+    const navigator = this.app.plugins.plugins['notebook-navigator']?.api?.navigation, files = this.app.internalPlugins.getEnabledPluginById?.('file-explorer');
+    if (navigator && !(plain && files)) { navigator.navigateToFolder(folder); return; } // not awaited: it answers only once its list is on the screen
+    if (!files) { this.tell('Switch on “Files” in the core plugins to see this folder.'); return; }
+    files.revealInFolder(folder);
+    this.app.workspace.getLeavesOfType('file-explorer')[0]?.view.fileItems?.[folder.path]?.setCollapsed?.(false); // revealed is not yet open
   }
 
   hits() {
@@ -583,7 +586,7 @@ class HouseView extends ItemView {
     if (open.room === 'Library') return [title('Library'), div('ph-list', house.library.map(s => make('button', { class: 'ph-row', onclick: () => this.enter({ room: 'Library', shelf: s.name }) }, make('span', {}, s.name), make('small', {}, String(s.files.length))))), house.loose.length > 0 && [make('small', {}, 'On no shelf'), this.rows(house.loose)], div('ph-keys', list(rooms.library), shut)];
     if (open.room === 'Desk') return [title('Desk'), house.desk.length ? this.rows(house.desk, undefined, f => { this.entered = null; this.held = f; this.draw(); }) : make('p', {}, 'The Desk is clear.'), div('ph-keys', list(rooms.desk), shut)];
     if (open.room === 'Me') return [title('Me'), this.rows(house.me), div('ph-keys', list(rooms.me), shut)];
-    if (open.room === 'Workshop') return [title('Workshop'), div('ph-list', house.workshop.map(f => make('button', { class: 'ph-row', onclick: () => this.inList(f.path) }, make('span', {}, f.name), make('small', {}, String(f.count))))), div('ph-keys', shut)];
+    if (open.room === 'Workshop') return [title('Workshop'), div('ph-list', house.workshop.map(f => make('button', { class: 'ph-row', onclick: () => this.inList(f.path, true) }, make('span', {}, f.name), make('small', {}, String(f.count))))), div('ph-keys', shut)];
     if (open.room === 'Days') return [title('The last two weeks'), div('ph-list', [...house.days].reverse().map(d => make('button', { class: 'ph-row', onclick: e => this.toDay(d, e) }, make('span', {}, d.when.format('dddd D MMMM')), make('small', {}, d.file ? 'written' : d.today ? 'start it' : 'empty')))), div('ph-keys', shut)];
     const goalsFile = this.app.vault.getAbstractFileByPath(this.vault.set.goals);
     return [title('The fire'), make('p', {}, 'A flame for each goal. It is high when a task of its project was finished lately.'), div('ph-list', house.goals.map(g => make('button', { class: 'ph-row', onclick: e => this.show(goalsFile, e, g.name) }, make('span', {}, g.name), make('small', {}, g.steps.length ? `${g.steps.filter(s => s.done).length} of ${g.steps.length} reached` : g.finished ? ago(g.finished) : 'no milestones')))), div('ph-keys', shut)];

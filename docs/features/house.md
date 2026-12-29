@@ -1,6 +1,6 @@
 # The house
 
-His vault as a house at night, in Obsidian on the laptop and the phone: a small plugin of our own, `obsidian/house/`. It opens when Obsidian starts. It is for arriving and tidying; for lists and reading there is Notebook Navigator, which it opens at the right folder.
+His vault as a house at night, in Obsidian on the laptop and the phone: a small plugin of our own, `obsidian/house/`. It opens when Obsidian starts. It is for arriving and tidying; for lists and reading there is Notebook Navigator, which it opens at the right folder. The folders of the Workshop open in Obsidian's own file list, because Navigator hides them and says nothing.
 
 |Room|Folder|What it shows|
 |---|---|---|
