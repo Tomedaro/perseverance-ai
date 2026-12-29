@@ -182,7 +182,7 @@ def build_home(vault: Path, snapshot: Mapping[str, Any], now: datetime, local: L
 
 def read_home(vault: Path, now: datetime, *, kit_dir: Path, state_dir: Path) -> Home:
     text, rev = goals.read_goals_note(vault)
-    home = build_home(vault, read_snapshot(vault, now), now, Local.read(kit_dir, state_dir, now), text)
+    home = build_home(vault, read_snapshot(vault, now, state_dir=state_dir), now, Local.read(kit_dir, state_dir, now), text)
     home.view["goals"]["rev"] = rev  # what a milestone marked as reached is checked against
     rows = home.view["goals"]["rows"]
     found = [goal for goal in goals.own_goals(text or "", goals.load_links(state_dir)) if rows]
@@ -407,9 +407,9 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
         _done(times)
         return {"ok": True, "times": times}
     if command == "pause":
-        return {"ok": True, **pause.planned(read_snapshot(vault, now), now, kits.load_kits(kit_dir), state_dir, args.site, _session())}
+        return {"ok": True, **pause.planned(read_snapshot(vault, now, state_dir=state_dir), now, kits.load_kits(kit_dir), state_dir, args.site, _session())}
     if command == "look-back":
-        snapshot = read_snapshot(vault, now)
+        snapshot = read_snapshot(vault, now, state_dir=state_dir)
         if not snapshot["complete"]:
             raise Told(why_incomplete(snapshot))
         return {"ok": True, **past.look_back(
@@ -417,7 +417,7 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
             {what: marked_days(state_dir.parent, what) for what in ("kept", "closed")},
             ((thought.at.astimezone(now.tzinfo).date(), thought.text) for thought in catch.Store(vault).thoughts()), now.date(), goals.DIRECTION)}
     if command == "tell-phone":
-        return {"ok": True, "written": pause.tell_phone(vault, read_snapshot(vault, now), now, kits.load_kits(kit_dir), state_dir)}
+        return {"ok": True, "written": pause.tell_phone(vault, read_snapshot(vault, now, state_dir=state_dir), now, kits.load_kits(kit_dir), state_dir)}
     if command == "talk-with":
         write_state(state_dir / "talk-with.json", {"who": args.who})
         return {"ok": True, "problem": model.missing_login(args.who)}

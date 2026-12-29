@@ -130,7 +130,7 @@ class Attic:
                 raise Told("That thought is already gone.")
             return {"settle": self._settle, "keep": self._keep, "leave": self._leave, "plan": self._plan}[what](thought)
         if what == "desk-done":
-            self._change(desk_day=date.today().isoformat(), undo=None)
+            self._change(desk_day=date.today().isoformat())  # the last decision can still be taken back
             return ""
         path = self._on_desk(id)
         if what == "paper-stays":
@@ -275,4 +275,5 @@ class Attic:
             for name in last["marks"]:
                 self.store.unmark(last["id"], name)
         self._change(undo=None)
-        return "Taken back."
+        name = Path(last["from"] if last["what"] == "moved" else last.get("note", "")).stem
+        return f"Taken back: \u201c{name}\u201d." if name else "Taken back. It lies in its corner again."

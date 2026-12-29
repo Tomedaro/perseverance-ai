@@ -160,8 +160,11 @@ class Attic(unittest.TestCase):
         self.assertEqual([p["title"] for p in self.attic.view()["papers"]], ["7", "6", "5", "4", "3"])
         self.attic.decide({"what": "paper-stays", "id": "Desk/7.md"})
         self.assertEqual(self.attic.view()["papers"][0]["title"], "6")
+        self.attic.decide({"what": "paper-go", "id": "Desk/6.md"})
         self.attic.decide({"what": "desk-done"})
         self.assertEqual(self.attic.view()["papers"], [])
+        self.assertEqual(self.attic.undo(), "Taken back: \u201c6\u201d.")  # the last one of the round too
+        self.assertTrue((self.vault / "Desk/6.md").is_file())
         with mock.patch.object(attic, "DESK_DAYS", 0):
             self.assertTrue(self.attic.view()["papers"])
         self.assertEqual(self.attic.view()["shelves"], ["Concepts", "Mind"])

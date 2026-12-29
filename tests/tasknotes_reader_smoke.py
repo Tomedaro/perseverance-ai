@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 from zoneinfo import ZoneInfo
 
+from ai_system import tasknotes_reader
 from ai_system.tasknotes_reader import read_snapshot
 from ai_system.today import choose_view
 
@@ -115,6 +118,44 @@ def test_real_source_overflow_and_malformed_record_fail_closed():
         result = read(vault)
         assert result["complete"] is False, result
         assert "possible_task_unreadable" in result["warnings"] and result["odd"] == ["Tasks/two.md"], result
+
+
+def test_an_answer_is_given_again_only_while_nothing_changed():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, state = empty_vault(Path(temp) / "vault"), Path(temp) / "state"
+        task(vault, "one")
+        path, calls, real = vault / "Tasks/one.md", [], tasknotes_reader._collect
+
+        def collect(argv, seconds):
+            calls.append(1)
+            return real(argv, seconds)
+
+        def titles(now=NOW) -> list[str]:
+            return sorted(t["title"] for t in read_snapshot(vault, now, state_dir=state)["tasks"])
+
+        with mock.patch.object(tasknotes_reader, "_collect", collect):
+            assert titles() == titles() == titles(NOW + timedelta(hours=3)) == ["one"] and len(calls) == 1
+            assert (state / "read.json").stat().st_mode & 0o777 == 0o600
+            text, info = path.read_text(encoding="utf-8"), path.stat()
+            path.write_text(text.replace("title: one", "title: two"), encoding="utf-8")
+            os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))  # as long, and as old, as before
+            assert titles() == ["two"] and len(calls) == 2
+            task(vault, "three")
+            assert titles() == ["three", "two"]
+            path.unlink()
+            assert titles() == ["three"] and len(calls) == 4
+            assert titles(NOW + timedelta(days=1)) == ["three"] and len(calls) == 5  # another day has other entries
+            (vault / "Perseverance/Catch/thoughts").mkdir(parents=True)
+            (vault / "Perseverance/Catch/thoughts/x.json").write_text("{}")
+            assert titles(NOW + timedelta(days=1)) == ["three"] and len(calls) == 5  # no reader looks there
+            settings = vault / ".obsidian/plugins/tasknotes/data.json"
+            settings.write_text(settings.read_text() + " ")
+            titles(NOW + timedelta(days=1))
+            assert len(calls) == 6
+            (vault / "Tasks/broken.md").write_text("---\ntitle: [broken\n---\n")
+            for _ in range(2):  # half an answer is never kept
+                assert read_snapshot(vault, NOW + timedelta(days=1), state_dir=state)["complete"] is False
+            assert len(calls) == 8
 
 
 def test_unrelated_malformed_notes_do_not_block_task_discovery():

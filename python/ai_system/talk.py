@@ -137,7 +137,7 @@ def _day_and_time(scheduled: str | None) -> str:
 
 def gather(vault: Path, now: datetime, home_dir: Path) -> dict[str, Any]:
     """The goals note and the open tasks, as they are now."""
-    snapshot, row = read_rows(vault, now)
+    snapshot, row = read_rows(vault, now, home_dir)
     note, links = goals.read_goals_note(vault)[0], goals.load_links(home_dir)
     if note is not None and len(note.encode()) > goals.MAX_GOALS_BYTES:
         raise Told("Your goals note is too long to talk about. Shorten it in Obsidian.")

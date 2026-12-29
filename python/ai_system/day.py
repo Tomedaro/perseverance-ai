@@ -111,7 +111,7 @@ def _loose(snapshot: dict[str, Any], row: Any, zone: ZoneInfo, day: date) -> lis
 
 
 def view(vault: Path, *, now: datetime, day: date, state: State, home_dir: Path) -> dict[str, Any]:
-    snapshot, row = read_rows(vault, now)
+    snapshot, row = read_rows(vault, now, home_dir)
     caught = [{"id": "caught:" + r["id"], "title": r["plan"]["title"], "at": r["plan"]["time"], "wanted": r["plan"]["day"]}
               for r in catch.view(catch.Store(vault), catch.State(state.folder.parent))["rows"]
               if r["state"] == "plan" and not r["clash"] and r["plan"]["day"] in ("", day.isoformat())]
@@ -374,7 +374,7 @@ def _keep_caught(vault: Path, asked: list[tuple[dict[str, Any], str]], state: St
 
 def evening(vault: Path, *, now: datetime, state: State, home_dir: Path) -> dict[str, Any]:
     day, zone = resume.closing_day(now), now.tzinfo
-    snapshot, row = read_rows(vault, now)
+    snapshot, row = read_rows(vault, now, home_dir)
     items = _items(snapshot, row, zone, day)
     shown = {i["id"] for i in items}
     # Finished on this day without having been planned for it.
@@ -474,7 +474,7 @@ def prepare_task(vault: Path, row_id: str, model: Any, state: State, *, now: dat
                  once: bool = False, another: bool = False) -> dict[str, Any]:
     """Something to say for one task. Only for a language the user said yes to, or `once`, when he asked to see one."""
     def read() -> dict[str, Any] | None:
-        return next((t for t in read_rows(vault, now)[0]["tasks"] if tasks.row_id(t) == row_id and tasks.is_open(t)), None)
+        return next((t for t in read_rows(vault, now, home_dir)[0]["tasks"] if tasks.row_id(t) == row_id and tasks.is_open(t)), None)
 
     task, known = read(), prepare.load(home_dir)
     name = prepare.language(tasks.projects_of(task))

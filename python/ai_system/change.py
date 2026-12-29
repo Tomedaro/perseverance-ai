@@ -66,7 +66,7 @@ def change(vault: Path, task: Mapping[str, Any], what: str, state_dir: Path, now
             tasks.edit_note(before, {**_fields(vault, before, task, what, names, now), names["dateModified"]: f'"{stamp}"'})
     except ValueError as error:
         raise Told(UNSAFE) from error
-    write_state(state_dir / "change.json", {"path": task["path"], "before": before, "after": after, "resume": resume.snapshot(state_dir, [row_id], now)})
+    write_state(state_dir / "change.json", {"path": task["path"], "title": task["title"], "before": before, "after": after, "resume": resume.snapshot(state_dir, [row_id], now)})
     replace_file(path, after)
     if not what.startswith("length:"):  # a finished task has no place to come back to; a moved one keeps it
         resume.close_day(state_dir, {row_id: what if what in ("done", "let-go") else "tomorrow"}, {}, now)
@@ -84,7 +84,7 @@ def add(vault: Path, words: str, state_dir: Path, now: datetime) -> str:
         note = tasks.create_task(vault, tasks.TaskProposal(title, body="" if title == text.strip(" .") else words.strip()), created=now)
     except Refused as error:
         raise Told(f"You already have a task called \u201c{title}\u201d." if error.code == "task_exists" else UNSAFE) from error
-    write_state(state_dir / "change.json", {"path": note.relative_to(vault).as_posix(), "before": None, "after": tasks.read_note(note)})
+    write_state(state_dir / "change.json", {"path": note.relative_to(vault).as_posix(), "title": title, "before": None, "after": tasks.read_note(note)})
     return f"\u201c{title}\u201d is among the loose ends."
 
 
@@ -101,4 +101,4 @@ def undo(vault: Path, state_dir: Path, now: datetime) -> str:
         replace_file(path, last["before"])
     resume.restore(state_dir, last.get("resume"), now)
     (state_dir / "change.json").unlink()
-    return "Taken back."
+    return f"Taken back: \u201c{last.get('title') or path.stem}\u201d."

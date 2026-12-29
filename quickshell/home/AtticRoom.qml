@@ -101,6 +101,7 @@ Room {
             } else read();
         });
     }
+    readonly property bool canUndo: view.undo && told !== ""  // only what was just told, never an older decision
     function undo() {
         panel.call([panel.catcher, "undecide"], null, "Couldn't take that back.", r => {
             told = r.ok ? r.said : r.error; if (!r.ok) return;
@@ -116,7 +117,7 @@ Room {
 
     function key(event) {
         let enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter, esc = event.key === Qt.Key_Escape, digit = "12345678".indexOf(event.text), row = walking ? queue[step] : opened, t = event.text;
-        if (t === "u" && view.undo) undo();
+        if (t === "u" && canUndo && !panel.takeBack) undo();
         else if (row && enter && row.kind === "private" && row.text === "") turnKey();
         else if (row && t !== "" && digit >= 0) choose(digit);
         else if (walking) { if (esc || (enter && step >= queue.length)) endRound(); else if (enter) return; else if (!["y", "n", "?", "+", "r", "/", "w"].includes(t)) return }
@@ -219,7 +220,7 @@ Room {
                 CardField { id: search; visible: !loft.walking; Layout.preferredWidth: 380; eager: false; hint: "A word you remember  /"; onLeave: loft.panel.focusKeys(); onEntered: loft.panel.focusKeys(); onEdited: { loft.opened = null; if (!loft.outside && text.trim() !== "") { loft.lock(); loft.corner = "case" } } }
                 Rectangle { visible: loft.told !== ""; Layout.fillWidth: true; Layout.fillHeight: true; color: "#e00c0a04"; Glow { anchors { left: parent.left; right: parent.right; leftMargin: 8; verticalCenter: parent.verticalCenter } elide: Text.ElideRight; size: 20; color: Theme.p.hi; text: loft.told } }
                 Item { visible: loft.told === ""; Layout.fillWidth: true }
-                Key { visible: loft.view.undo && loft.told !== ""; color: Theme.p.bg; letter: "u"; label: "UNDO"; onPressed: loft.undo() }
+                Key { visible: loft.canUndo; color: Theme.p.bg; letter: "u"; label: "UNDO"; onPressed: loft.undo() }
                 Key { visible: loft.walking && loft.step < loft.queue.length; color: Theme.p.bg; label: "LEAVE THE ROUND"; onPressed: loft.endRound() }
             }
         }

@@ -6,7 +6,7 @@
 # way, and `click` finds a button by its label. Fixed waits are only for what the panel cannot know about.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-sections=(states walk tasks listen catch attic plan close goals talk direction past resume coach prepare pause)
+sections=(states walk between tasks listen catch attic plan close goals talk direction past resume coach prepare pause)
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
   # From this repository's pinned nixpkgs, so that the panel runs in the Quickshell and Qt it is installed with.
@@ -147,6 +147,23 @@ section_walk() {  # through the rooms by their doors, the arrows, letters and nu
   printf '%s\n' '["start","task:kit"]' '["view"]' '["view"]' '["start","task:plain"]' '["view"]' '["view"]' '["open","task:kit"]' '["view"]' \
     '["change","task:loose2","let-go"]' '["view"]' '["undo-change"]' '["view"]' '["open-goals"]' '["view"]' >"$tmp/expected"
   same "$tmp/expected" "$FAKE_LOG" "keyboard calls"
+}
+
+section_between() {  # what one part leaves behind for the next: faults that no check of a single part can see
+  day_vault; real_home '# Goals\n## French\n'
+  church="$DAY_VAULT/Tasks/Go to the Chinese church.md" weekend="$DAY_VAULT/Tasks/Describe your weekend aloud.md"
+  is_done() { grep -q '^status: "\?done' "$1"; }
+  export FAKE_NOW=2026-12-15T10:32
+  open_at between; keys -k Return; toggle; keys d; is_done "$church" || fail "the started task is not done"
+  where 'Done: Go to the Chinese church.' >/dev/null
+  keys x; keys d; is_done "$weekend" || fail "the next one is not done"; [[ -z $(ask find UNDO 2) ]] || fail "two UNDOs for one way back"
+  click UNDO; where 'Taken back: “Describe your weekend aloud”' >/dev/null; is_done "$church" || fail "UNDO took back another task"
+  ! is_done "$weekend" || fail "UNDO did nothing"
+  stop_panel; export FAKE_STATE=today FAKE_FAIL=1 PERSEVERANCE_HOME_CMD="$root/tests/panel/fake-home"
+  open_at between-failed; keys c; keys -k Return; where 'STARTED, WITH PROBLEMS' >/dev/null || fail "a failed START from CAUGHT is not told"
+  stop_panel; unset FAKE_FAIL; : >"$FAKE_LOG"
+  open_at between-fast; keys c; wtype -k F13 -s 40 d -s 60 d -s 60 d; sleep .5; settled  # faster than each is written
+  [[ $(grep -c '"change"' "$FAKE_LOG") == 3 ]] || fail "a press was dropped"
 }
 
 section_tasks() {  # the same keys for a task in every room: done, another day, its length, let go, a new one; each taken back

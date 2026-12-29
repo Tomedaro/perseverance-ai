@@ -69,7 +69,7 @@ def test_the_command_reads_everything_and_writes_nothing():
 
         found = run()
         assert found["ok"] and found["today"] == "2026-11-28" and found["lanes"][0]["glow"][-1] == 4, found
-        assert digest(vault) == before and not Path(temp, "state").exists()
+        assert digest(vault) == before and [p.name for p in Path(temp, "state").rglob("*") if p.is_file()] == ["read.json"]
         Path(vault, "Tasks/broken.md").write_text("---\ntitle: [broken\n---\n")
         assert "full plan" in run()["error"]  # half a past would look like a quiet one
 

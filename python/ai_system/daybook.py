@@ -50,9 +50,9 @@ def revision(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def read_rows(vault: Path, now: datetime) -> tuple[dict[str, Any], Any]:
+def read_rows(vault: Path, now: datetime, state_dir: Path) -> tuple[dict[str, Any], Any]:
     """The snapshot, and a function that makes a row for the panel."""
-    snapshot = read_snapshot(vault, now)
+    snapshot = read_snapshot(vault, now, state_dir=state_dir)
     if not snapshot["complete"]:
         raise Told(home.why_incomplete(snapshot))
     by_row = {tasks.row_id(t): t for t in snapshot["tasks"]}

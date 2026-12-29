@@ -5,6 +5,7 @@ be read may be the one planned for now.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -13,9 +14,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from .files import read_json
+from .files import read_json, write_state
 
 MAX_TASKS = 5000  # finished and archived tasks count too
+KEPT = "read.json"  # in the state folder of the panel
+MAX_KEPT = 32 * 1024 * 1024
 
 
 def _unavailable(warning: str) -> dict[str, Any]:
@@ -31,12 +34,39 @@ def _daily_notes(vault: Path, now: datetime) -> list[str]:
     return [f"{day}={(folder / f'{day}.md').as_posix()}" for day in (now.date() - timedelta(days=1), now.date())]
 
 
+def _seen(root: Path, *asked: str) -> str:
+    """Names every file the reader looks at, by size and moment of writing. What `asked` holds counts as well."""
+    found = hashlib.sha256("\n".join(asked).encode())
+    files = [root / ".obsidian/daily-notes.json", root / ".obsidian/plugins/tasknotes/data.json"]
+    folders = [(root, True)]  # and whether the collection may be described there: at the top, or in a folder like _schemas
+    while folders:
+        folder, describes = folders.pop()
+        with os.scandir(folder) as entries:
+            for entry in sorted(entries, key=lambda e: e.name):
+                if entry.is_dir(follow_symlinks=False):
+                    if not entry.name.startswith(".") or entry.name == ".mdbase":
+                        folders.append((Path(entry.path), entry.name.startswith(("_", ".")) if folder == root else describes))
+                elif entry.name.endswith(".md") or describes:
+                    files.append(Path(entry.path))
+    for path in files:
+        try:
+            info = path.stat(follow_symlinks=False)
+            found.update(f"{path}\0{info.st_size}\0{info.st_mtime_ns}\0{info.st_ctime_ns}\n".encode())
+        except FileNotFoundError:
+            found.update(f"{path}\0\n".encode())
+    return found.hexdigest()
+
+
 def _collect(argv: list[str], seconds: float) -> bytes:
     return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=seconds, check=True).stdout
 
 
-def read_snapshot(vault: Path, now: datetime, *, max_tasks: int = MAX_TASKS, seconds: float = 20) -> dict[str, Any]:
-    """`now` carries the user's zone. Tasks, their calendar entries around now, and the time blocks of these two days."""
+def read_snapshot(vault: Path, now: datetime, *, max_tasks: int = MAX_TASKS, seconds: float = 20, state_dir: Path | None = None) -> dict[str, Any]:
+    """`now` carries the user's zone. Tasks, their calendar entries around now, and the time blocks of these two days.
+
+    Reading takes most of a second. With `state_dir` the last whole answer is kept there and given again while it is the
+    same day and no file has changed; the hour makes no difference to it.
+    """
     collector, sandbox, root = shutil.which("perseverance-tasknotes-read"), shutil.which("bwrap"), vault.absolute()
     if not collector or not sandbox:
         return _unavailable("tasknotes_reader_unavailable")
@@ -45,13 +75,20 @@ def read_snapshot(vault: Path, now: datetime, *, max_tasks: int = MAX_TASKS, sec
             return _unavailable("tasknotes_vault_invalid")
         daily = _daily_notes(root, now)
         zone, collector = str(now.tzinfo), str(Path(collector).resolve())
-        return json.loads(_collect([
+        seen = _seen(root, collector, zone, now.date().isoformat(), str(max_tasks)) if state_dir else ""  # before the reading: what changes meanwhile is read next time
+        kept = read_json(state_dir / KEPT, MAX_KEPT) if state_dir else {}
+        if kept.get("seen") == seen != "":
+            return kept["snapshot"]
+        snapshot = json.loads(_collect([
             sandbox, "--die-with-parent", "--new-session", "--unshare-net", "--unshare-pid",
             "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev",
             "--tmpfs", "/home", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var",
             "--ro-bind", str(root), "/tmp/collection", "--chdir", "/tmp", "--clearenv",
             "--setenv", "PATH", os.environ.get("PATH", ""), "--setenv", "HOME", "/tmp", "--setenv", "TZ", zone, "--setenv", "LC_ALL", "C.UTF-8",
             collector, "/tmp/collection", now.astimezone(timezone.utc).isoformat(), zone, str(max_tasks), *daily], seconds))
+        if state_dir and snapshot.get("complete"):
+            write_state(state_dir / KEPT, {"seen": seen, "snapshot": snapshot})
+        return snapshot
     except (OSError, ValueError):
         return _unavailable("tasknotes_vault_invalid")
     except subprocess.TimeoutExpired:

@@ -25,6 +25,7 @@ ShellRoot {
     property string toast: ""
     property var takeBack: null       // what UNDO does about what was just told; null = nothing
     property bool changing: false
+    property var toChange: []         // pressed while another change was being written; none is dropped
     property var inflight: ({})
     property var screenTarget: null
     // The workspace the launcher opened the panel on; leaving it hides the panel ("" = none).
@@ -157,7 +158,7 @@ ShellRoot {
         if (!result || !result.ok) { say(result && result.error ? result.error : "Perseverance couldn't complete that action."); return }
         if (proc.verb === "start" || proc.verb === "retry") {
             startedId = proc.rowId;
-            if ((result.failed && result.failed.length) || result.workspace_failed) { problems = result; problemId = proc.rowId }
+            if ((result.failed && result.failed.length) || result.workspace_failed) { problems = result; problemId = proc.rowId; showing = "now" }  // NOW tells what did not open
             else hidePanel();
             refresh();
         } else hidePanel();
@@ -170,24 +171,21 @@ ShellRoot {
     }
     // `then`: for a room that knows what to do with the answer; a plan being drafted elsewhere is read anew.
     function tell(args, input, then) {
-        if (changing) return;
-        changing = true;
-        callHome(args, input, "Couldn't change that. Try again.", r => {
-            changing = false; say(r.ok ? r.said : r.error, r.ok ? undoChange : null);
-            if (then) then(r);
-            if (r.ok && page !== planView) dropDraft();
-            refresh();
+        toChange = toChange.concat([{args:args, input:input, then:then}]); changeNext();
+    }
+    function changeNext() {
+        if (changing || !toChange.length) return;
+        let next = toChange[0], undoing = next.args[0] === "undo-change";
+        toChange = toChange.slice(1); changing = true; placeSay = ""; placeUndo = "";  // there is one way back, for the last change
+        callHome(next.args, next.input, "Couldn't change that. Try again.", r => {
+            changing = false; say(r.ok ? r.said : r.error, r.ok && !undoing ? undoChange : null);
+            if (next.then) next.then(r);
+            if (r.ok && !undoing && page !== planView) dropDraft();
+            if (toChange.length) changeNext(); else refresh();
         });
     }
     function undoChange() {
-        if (changing) return;
-        changing = true;
-        callHome(["undo-change"], null, "Couldn't undo that.", r => {
-            changing = false; say(r.ok ? r.said : r.error);
-            if (r.ok) planView.takenBack();
-            if (page === eveningView) eveningView.open();
-            refresh();
-        });
+        tell(["undo-change"], null, r => { if (r.ok) planView.takenBack(); if (page === eveningView) eveningView.open() });
     }
     // The letters that mean the same wherever a task is picked.
     function taskKey(typed, row) {
@@ -213,7 +211,9 @@ ShellRoot {
         let task = onTask;
         callHome(args, input, "Couldn't save that. Try again.", r => {
             placeBusy = false; asking = "";
-            placeSay = r.ok ? told || r.said : r.error; placeUndo = r.ok ? undo : "";
+            // A finished task is a change like any other: in the panel it is told where they all are, with the same UNDO.
+            if (shown && r.ok && undo === "undo-change") { say(r.said, undoChange); placeSay = ""; placeUndo = "" }
+            else { toast = ""; takeBack = null; placeSay = r.ok ? told || r.said : r.error; placeUndo = r.ok ? undo : "" }
             if (args[0].startsWith("undo") || undo === "undo-change") dropDraft();
             learning = r.ok && task && r.apps && r.apps.length ? learnFrom(task, r.apps) : null; learnSay = "";
             // In the card a line that wasn't saved stays in its field.
@@ -221,7 +221,7 @@ ShellRoot {
             focusKeys(); refresh();
         });
     }
-    function undoPlace() { setPlace([placeUndo], null, "Undone.", "") }
+    function undoPlace() { setPlace([placeUndo], null, placeUndo === "undo-change" ? "" : "Undone.", "") }
     // The open applications are looked at only here, and only while nothing is remembered for this task.
     function lookToo(args) { return onTask.kit ? args : args.concat(["--look"]) }
     function stopTask(text) { if (onTask) setPlace(lookToo(["stop"]), {line:text}, text.trim() ? "Your place is saved." : "Saved without a line.", "undo-place") }
