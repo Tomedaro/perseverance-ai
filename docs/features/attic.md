@@ -42,4 +42,4 @@ The answering service visits each caught address once, only to read the page's t
 
 `~/.local/state/perseverance-ai/attic.json`: what rests until when, the day of the last Desk, and what UNDO needs, including the text of a note it made.
 
-On trial until 19 January 2027. It has failed if he finds nothing with it that he was looking for, or takes the lamp fewer than three times.
+Tried in the preview and asked for by him on 29 December 2026. On trial until 19 January 2027. It has failed if he finds nothing with it that he was looking for, or takes the lamp fewer than three times.
