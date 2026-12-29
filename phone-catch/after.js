@@ -1,6 +1,6 @@
 // What a new version brings beside Tasker's own part: Obsidian on the phone, whose settings do not sync, and a note to the
 // laptop about what is here. update.js runs it, once a day and for each new version, and has set root, dir, had and SHELL.
-var vault = String(root).replace(/\/Perseverance\/Catch$/, ''), own = vault + '/.obsidian', touched = [];
+var vault = String(root).replace(/\/Perseverance\/Catch$/, ''), own = vault + '/.obsidian', touched = [], troubles = [];
 function file(path) { return sh('cat ' + sq(path) + ' 2>/dev/null'); }
 function there(test) { return sh('[ ' + test + ' ] && printf OK') === 'OK'; }
 function parse(text, other) { try { return JSON.parse(text); } catch (e) { return other; } }
@@ -16,6 +16,7 @@ function put(name, text) {
 function give(key, value, name, empty, found, change) {
   var text = file(own + '/' + name).trim(), now = text ? parse(text, null) : empty;
   if (now === null || String(global(key) || '') === 'seen ' + value) return;  // a damaged file is his to look at
+  if (!text && there('-s ' + sq(own + '/' + name))) { troubles.push('could not read ' + name); return; }
   if (found(now)) { setGlobal(key, 'seen ' + value); return; }
   change(now); save(name, now); setGlobal(key, 'given ' + value);
 }
@@ -49,7 +50,7 @@ function follow(value, name, seen) {
 
 var told = { version: had, shell: SHELL, at: new Date().toISOString(), page: String(navigator.userAgent).replace(/^.*Chrome\/(\d+).*$/, '$1'),
   problem: String(global('PaiProblem') || ''), profiles: String(global('PENABLED') || '').split(',').filter(function (n) { return n.indexOf('PAI') === 0; }) };
-if (there('-d ' + sq(own))) {
+function obsidian() {
   var arrived = there('-d ' + sq(vault + '/Days')) && !there('-d ' + sq(vault + '/001Zettelkasten/Daily'));
   // The house and the signs: his switch counts once they have been seen switched on.
   var house = 'plugins/perseverance-house/', version = JSON.parse(part('house/manifest.json')).version;
@@ -79,7 +80,10 @@ if (there('-d ' + sq(own))) {
     told.left = left;
   }
   told.obsidian = { arrived: arrived, changed: touched, plugins: (parse(file(own + '/community-plugins.json'), []) || []).length };
-  if (touched.length) flashLong('Obsidian on this phone follows the laptop now. Close it and open it again once.');
 }
+// The report comes whatever happened before it, and before anything that is only for his eyes.
+try { if (there('-d ' + sq(own))) obsidian(); } catch (e) { troubles.push('obsidian: ' + e); }
+if (troubles.length) told.problem = [told.problem].concat(troubles).filter(Boolean).join('; ');
 var folder = String(root).replace(/Catch$/, 'Phone');
-if (writeFile(folder + '/.phone.partial', JSON.stringify(told), false)) sh('mv ' + sq(folder + '/.phone.partial') + ' ' + sq(folder + '/phone.json'));
+sh('cd ' + sq(folder) + " && cat >.phone.partial <<'PAI_END' && mv .phone.partial phone.json\n" + JSON.stringify(told) + '\nPAI_END\n');
+if (touched.length) flashLong('Obsidian on this phone follows the laptop now. Close it and open it again once.');

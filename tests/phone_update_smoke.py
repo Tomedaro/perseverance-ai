@@ -170,6 +170,22 @@ class Update(unittest.TestCase):
             self.look(1796000000000 + day * 100000000)
         self.assertEqual((read("community-plugins"), read("daily-notes")), (["calendar"], {"folder": "Elsewhere"}))
 
+    def test_the_report_comes_whatever_happened(self):
+        self.obsidian()
+        (self.vault / "Days").mkdir()
+        hidden = self.vault / ".obsidian/app.json"
+        hidden.chmod(0)
+        self.publish()
+        broken = "tk.flashLong = undefined; tk.writeFile = (p => (...a) => { if (a[0].includes('.obsidian')) throw Error('no'); return p(...a) })(tk.writeFile);\n"
+        self.update, whole = broken + self.update, self.update
+        self.look()
+        self.assertEqual((self.told()["version"], self.told()["problem"]), (5, "obsidian: Error: no"))
+        self.update = whole
+        self.look(1796100000000)
+        self.assertIn("could not read app.json", self.told()["problem"])
+        hidden.chmod(0o600)
+        self.assertIn("spellcheck", hidden.read_text())
+
     def test_a_damaged_setting_is_left_alone(self):
         self.obsidian()
         (self.vault / "Days").mkdir()
