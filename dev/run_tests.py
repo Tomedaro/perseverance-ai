@@ -24,6 +24,7 @@ FIRST = ["tests/home_smoke.py", "tests/day_smoke.py", "tests/tasknotes_reader_sm
 STARTS = {
     "tests/listen_smoke.py": ["python/ai_system/listen.py"],
     "tests/phone_catch_smoke.py": ["phone-catch/"],
+    "tests/phone_today_smoke.py": ["phone-catch/today.js", "phone-catch/thoughts.js"],
     "tests/tasknotes_reader_smoke.py": ["integrations/tasknotes/"],
 }
 PROGRAMS = ("python/", "phone-catch/", "integrations/")  # the panel has its own check

@@ -88,10 +88,13 @@ Room {
         decide(choice[1] === "page" ? "settle" : choice[1], "", choice[2]);
         if (choice[1] === "page") panel.hidePanel();
     }
+    property bool deciding: false  // a second press would be about the thing that is just leaving
     function decide(what, shelf, word) {
+        if (deciding) return;
+        deciding = true;
         let row = walking ? queue[step] : opened;
         panel.call([panel.catcher, "decide"], {what:what, id:row.path || row.id, shelf:shelf || ""}, "Couldn't do that. Nothing was changed.", r => {
-            told = r.ok ? r.said : r.error; shelving = false;
+            told = r.ok ? r.said : r.error; shelving = false; deciding = false;
             if (!r.ok) return;
             if (what === "plan") panel.refresh();
             panel.readCaught(); opened = null;

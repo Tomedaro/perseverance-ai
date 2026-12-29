@@ -4,11 +4,12 @@ var KIND = /^(read|thought|ask|deleted|plan\.(someday|\d{4}-\d\d-\d\d(T\d{4})?)(
 var LINK = /^https?:\/\/\S+(\s+https?:\/\/\S+)*$/i; // as in catch.py: kept without an answer until he asks
 function sq(v) { return "'" + String(v).replace(/'/g, "'\"'\"'") + "'"; }
 
+// The files go through `cat` alone: the echo of Android's shell turns a \n inside them into a line of its own.
 function readCommand(root) {
   return 'cd ' + sq(root) + ' || exit 3; ' +
-    'for f in thoughts/*.json; do [ -f "$f" ] && { echo "T $(cat "$f")"; }; done; ' +
-    'for f in answers/*.json; do [ -f "$f" ] && { echo "A $(cat "$f")"; }; done; ' +
-    'for f in plans/*.json; do [ -f "$f" ] && { echo "P $(cat "$f")"; }; done; ' +
+    'for f in thoughts/*.json; do [ -f "$f" ] && { echo -n "T "; cat "$f"; echo; }; done; ' +
+    'for f in answers/*.json; do [ -f "$f" ] && { echo -n "A "; cat "$f"; echo; }; done; ' +
+    'for f in plans/*.json; do [ -f "$f" ] && { echo -n "P "; cat "$f"; echo; }; done; ' +
     'for f in marks/*; do [ -f "$f" ] && echo "M ${f#marks/}"; done; echo END';
 }
 function markCommand(root, id, kind) {

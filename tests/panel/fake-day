@@ -73,6 +73,8 @@ class Model:
 
 
 verb, args = sys.argv[1], sys.argv[1:]
+if verb == "prepare-for-phone" and not os.environ.get("FAKE_PHONE"):  # it follows a read by itself; only one section is about it
+    sys.exit(print('{"ok": true, "made": false}'))
 text = "" if verb == "speak" else sys.stdin.read() if verb in ("draft", "smaller", "talk", "accept", "take-back") else ""
 if verb != "speak":  # it listens there for the end
     sys.stdin = io.StringIO(text)

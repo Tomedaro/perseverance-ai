@@ -16,7 +16,7 @@ if [[ ${1:-} == --all ]]; then
 else
   qml=true; [[ -z $(git status --porcelain -uall -- quickshell) ]] || qml="bash dev/check-qml.sh"
   nix develop -c bash -c "$qml && python3 dev/run_tests.py --changed" >"$log" 2>&1 & tests=$!
-  [[ -z $(git status --porcelain -uall -- quickshell tests/panel dev/panel-check.sh) ]] || (( $# )) || set -- states walk between tasks tired listen catch field attic goals talk direction past resume coach prepare aloud pause
+  [[ -z $(git status --porcelain -uall -- quickshell tests/panel dev/panel-check.sh) ]] || (( $# )) || set -- states walk between tasks tired listen catch field attic goals talk direction past resume coach prepare aloud pause phone
   if (( $# )); then bash dev/panel-check.sh "$out" "$@" 2>&1 | grep -v 'is dirty' || bad=1; fi
   wait "$tests" || bad=1
   grep -v 'is dirty' "$log"

@@ -26,6 +26,7 @@ A home panel on the user's laptop, with a small phone part: catch a thought, sta
 |Recordings|[listen](docs/features/listen.md)|`listen.py`|`listen`|
 |Talk about the goals, milestones reached|[talk](docs/features/talk.md)|`talk.py`|`talk direction`|
 |The pause before a site, or PipePipe on the phone|[pause](docs/features/pause.md)|`pause.py`, `phone-catch/`|`pause`|
+|Today on the phone: one card, moves of the hand|[phone](docs/features/phone.md)|`phone.py`, `phone-catch/today.*`|`phone`|
 |Looking back|[past](docs/features/past.md)|`past.py`|`past`|
 |The house in Obsidian, the signs of the rooms|[house](docs/features/house.md)|`obsidian/`, no Python|`bash dev/house-check.sh /tmp/house`|
 |Reminders|[reminders](docs/features/reminders.md)|`reminders.py`|none|
@@ -45,11 +46,11 @@ Tasks are read through `tasknotes_reader.py`, which runs `integrations/tasknotes
 
 ## Rules
 
-- **The user's notes change only on the press that says so:** ADD TO PLAN, + TASK, TAKE IT, a change to one task (its tick, DONE, LET GO, another day, time or length), REACHED, ACCEPT in the conversation, a paper carried to a shelf in the house, or a choice in the attic. Only the named fields change, every other byte stays, a note that changed meanwhile is left alone, and it can be undone. Folders of its own in the vault, `Perseverance/Catch` and `Perseverance/Phone`, hold what goes between laptop and phone.
+- **The user's notes change only on the press that says so:** ADD TO PLAN, + TASK, TAKE IT, a change to one task (its tick, DONE, LET GO, another day, time or length), REACHED, ACCEPT in the conversation, a paper carried to a shelf in the house, a choice in the attic, or a move of the card on the phone. Only the named fields change, every other byte stays, a note that changed meanwhile is left alone, and it can be undone. Folders of its own in the vault, `Perseverance/Catch` and `Perseverance/Phone`, hold what goes between laptop and phone.
 - **A model only proposes.** Code checks what comes back and shows it; nothing is written because a model said so.
 - **What goes to a model** is listed on each feature's page. A new kind of data, a new permission or a new moment to call one needs the user's yes and a page in `docs/adr/`.
 - **The microphone is on only between SPEAK and THAT'S IT.** What did not end with that press is thrown away.
-- **Nothing starts by itself** except the morning reminder, the answers to caught thoughts, one visit for the title of a caught page, and the pause before a site he named, while something is planned. No other model, account or paid service is used when one fails.
+- **Nothing starts by itself** except the morning reminder, the answers to caught thoughts, up to three exercises for the phone in a language he said yes to, one visit for the title of a caught page, and the pause before a site he named, while something is planned. No other model, account or paid service is used when one fails.
 - **A start is a press, not work done.** Goals light up only from tasks marked done. No streaks, scores or blame.
 - **Two tasks at the same time stay a question.** Code never picks one.
 - **What can be done with a task does not depend on the room.** It is one entry in `change.py` and one key in `TaskMore.qml`, never something a single view can do. Which question each room answers: [home](docs/features/home.md#what-each-room-is-for).

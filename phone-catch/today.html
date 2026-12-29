@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><meta name="color-scheme" content="dark">
+<style>
+@font-face{font-family:VT;src:url(@@FONT@@)}
+:root{--bg:#0c0a04;--sel:#221a08;--border:#2a2208;--line:#5a4410;--control:#9d7527;--text:#e07828;--hi:#ffb000;--muted:#b67432;--read:#f0b46a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--read);font:14px/1.5 monospace;-webkit-user-select:none;user-select:none;touch-action:none;overscroll-behavior:none}
+canvas{position:fixed;left:0;top:0;width:100%;height:100%;image-rendering:pixelated}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left}
+.crt{font-family:VT,monospace;color:var(--hi);text-shadow:0 0 9px #ffc84466;line-height:1.1;letter-spacing:.5px;overflow-wrap:anywhere}
+.other{font-family:monospace;font-size:.72em}
+#clock{position:fixed;right:22px;top:20px;font-size:26px}
+.way{position:fixed;font-size:30px;pointer-events:none;opacity:0;text-align:center;left:20px;right:20px;transition:opacity .2s}
+#up{top:13%}#down{bottom:9%}#left{top:45%;text-align:left}#right{top:45%;text-align:right}
+.live .way{transition:none}
+#word{position:fixed;font-size:38px;pointer-events:none;opacity:0;left:24px;right:24px;text-align:center;white-space:nowrap}
+#stage{position:fixed;left:22px;right:22px;top:23%;bottom:22%;perspective:1100px;display:flex;align-items:center;will-change:transform}
+#card{position:relative;width:100%;transform-style:preserve-3d;transition:transform .42s cubic-bezier(.3,.9,.3,1)}
+.over #card{transform:rotateY(180deg)}
+.face{backface-visibility:hidden;-webkit-backface-visibility:hidden;background:var(--bg);border:1px solid var(--line);border-left:3px solid var(--hi);border-radius:3px;padding:18px 18px 16px;box-shadow:0 10px 40px #000a}
+#back{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%) rotateY(180deg);max-height:78vh;display:flex;flex-direction:column;border-left-width:1px;border-right:3px solid var(--hi)}
+#front{pointer-events:auto}.over #front{pointer-events:none}
+.lab{color:var(--muted);font-size:12px;letter-spacing:.5px}
+.big{font-size:35px;margin:8px 0 10px}.long{font-size:28px}
+.do{color:var(--hi);font-size:13px;margin-top:6px}
+#list{overflow-y:auto;touch-action:pan-y;margin:0 -10px;padding:0 10px;scrollbar-width:none;overscroll-behavior:contain}
+.item{display:flex;gap:4px;align-items:center;border-top:1px solid var(--border);min-height:50px}
+.item .name{flex:1;font-size:22px;color:var(--text);text-shadow:none;padding:9px 0;min-height:48px;display:flex;align-items:center}
+.item.today .name{color:var(--hi)}.item .lab{flex:none}
+.box{width:44px;height:48px;display:grid;place-items:center;flex:none;margin-left:-10px}.box i{width:21px;height:21px;border:1px solid var(--control);display:grid;place-items:center;font:normal 19px VT;color:var(--bg)}.today .box i{background:var(--hi);border-color:var(--hi)}
+.group{margin:12px 0 4px}
+.words{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}.words button{border:1px solid var(--control);border-radius:2px;color:var(--muted);min-height:44px;padding:6px 12px}.words .on{color:var(--hi);background:var(--sel)}
+.eg{border-left:3px solid var(--line);padding:3px 0 3px 13px;margin:6px 0 14px;font-size:16px}
+input{font:inherit;font-size:16px;width:100%;background:var(--sel);border:1px solid var(--control);border-radius:2px;color:var(--hi);padding:12px;user-select:text;-webkit-user-select:text}
+.key{border:1px solid var(--control);border-radius:2px;color:var(--hi);min-height:48px;padding:8px 16px;text-align:center}.fill{background:var(--hi);color:var(--bg);border-color:var(--hi)}
+#toast{position:fixed;left:16px;right:16px;bottom:18px;background:var(--sel);border:1px solid var(--hi);border-radius:3px;padding:6px 8px 6px 14px;display:none;align-items:center;gap:10px;min-height:56px}
+#toast span{flex:1}
+#help{position:fixed;left:22px;bottom:22px;right:22px;color:var(--muted);font-size:12px;line-height:1.7;text-shadow:0 0 4px var(--bg),0 0 4px var(--bg),0 0 4px var(--bg)}
+#help b{color:var(--hi);font-weight:400}
+</style></head><body><canvas id="sky"></canvas>
+<div id="clock" class="crt"></div>
+<div id="up" class="way crt"></div><div id="down" class="way crt"></div><div id="left" class="way crt"></div><div id="right" class="way crt"></div>
+<div id="word" class="crt"></div>
+<div id="stage"><div id="card"><div id="front" class="face"></div><div id="back" class="face"></div></div></div>
+<div id="help"></div><div id="toast"><span></span></div>
+<script>
+@@SCRIPT@@
+</script>
+<script>
+function $(id) { return document.getElementById(id); }
+var latin = /^[\u0000-\u024F\u2000-\u206F\u20A0-\u20CF\u2190-\u21FF\u2713]*$/;
+var root = '', trying = false, plan = null, changes = {}, seen = null, problem = '';
+// Remembered by Tasker: the started task, what can be taken back, the lamps of this evening, how often each move was made.
+var me = { on: null, did: [], day: '', lamps: 0, moves: {} };
+var smallShown = false, picked = '', skip = 0, over = false, set = null, words = {}, begun = false, front = null, lift = 0, landing = 0, toastTimer = 0, writing = Promise.resolve();
+
+function el(tag, cls, text) { var e = document.createElement(tag); e.className = cls || ''; if (text) e.textContent = text; if (/\b(crt|name)\b/.test(cls) && text && !latin.test(text)) { e.textContent = ''; e.append(el('span', 'other', text)); } for (var i = 3; i < arguments.length; i++) if (arguments[i]) e.append(arguments[i]); return e; }
+function press(e, act) { e.onclick = function (event) { event.stopPropagation(); act(); }; return e; }
+function shell(cmd) { return Tasker.runShell({ cmd: cmd, timeout: 15 }).then(function (r) { return (r && r.stdout) || ''; }); }
+function keep() { if (!trying) Tasker.runTask({ name: 'PAI Today Keep', variables: { today_me: JSON.stringify(me) } }); }
+function buzz(ms) { try { navigator.vibrate(ms); } catch (e) { } }
+function moved(name) { me.moves[name] = (me.moves[name] || 0) + 1; }
+
+// --- What is in front ---------------------------------------------------------------
+function look() {
+  var now = Date.now(), evening = eveningOf(now, plan && plan.night);
+  if (me.day !== evening) { me.day = evening; me.lamps = 0; me.did = []; me.on = null; }
+  if (!plan) { seen = null; front = { kind: 'none' }; return; }
+  seen = present(plan, changes, now);
+  var today = deck(seen.rows, now), on = me.on && seen.rows.find(function (r) { return r.id === me.on.id; });
+  if (me.on && !on) me.on = null;
+  if (set && !seen.sets.some(function (s) { return s.key === set.key; })) set = null;
+  if (set) front = { kind: 'say', row: seen.rows.find(function (r) { return r.id === set.id; }) || null };
+  else if (seen.resting) front = { kind: 'rest' };
+  else {
+    if (!smallShown && skip && skip === today.length + 1) skip = 0;  // from "all for today" back to the start
+    var cards = smallShown ? smaller(seen.rows, plan.small, now, picked) : today;
+    if (on) cards = [on].concat(cards.filter(function (r) { return r !== on; }));
+    front = skip < cards.length ? { kind: 'task', row: cards[skip], small: smallShown && cards[skip] !== on, on: cards[skip] === on } : { kind: 'empty', end: smallShown, had: me.lamps > 0, left: today.length };
+  }
+}
+function sayable(row) { return row && seen ? seen.sets.filter(function (s) { return s.id === row.id; }) : []; }
+var WAYS = {
+  task: { up: 'DONE', down: 'TOMORROW', deep: 'LET GO', left: 'NEXT ONE', right: 'WRITE' },
+  say: { up: 'SAID', down: 'NOT NOW', left: 'ANOTHER ONE', right: 'WRITE' },
+  empty: { down: 'REST', left: 'FROM THE START', right: 'WRITE' }, rest: { up: 'AWAKE AGAIN', right: 'WRITE' }, none: { right: 'WRITE' } };
+function draw() {
+  look();
+  var f = $('front'), b = $('back'), k = front.kind, r = front.row;
+  $('clock').textContent = two(new Date().getHours()) + ':' + two(new Date().getMinutes());
+  f.replaceChildren(); b.replaceChildren();
+  if (k === 'none') f.append(el('div', 'big crt long', problem || 'The laptop has not told me your tasks yet.'), el('div', '', problem ? '' : 'It does when Perseverance runs there and this phone has synced.'));
+  if (k === 'rest') f.append(el('div', 'big crt', 'Good night, then.'), el('div', '', 'Nothing is offered until the morning, and no pause comes up.'));
+  if (k === 'empty') f.append(el('div', 'big crt', front.end ? 'Nothing else for now.' : front.left ? 'That’s all for today.' : front.had ? 'That was it for today.' : 'Nothing is planned. That’s fine.'), el('div', 'do', front.end ? 'tap: from the start' : 'tap: one small thing'));
+  if (k === 'task') {
+    var meta = [front.on ? 'YOU STARTED THIS AT ' + me.on.at : r.day === dayOf(Date.now()) ? r.time || 'TODAY' : front.small ? 'ONE SMALL THING' : '', !front.on && (front.small && !r.whole ? 'FIVE MINUTES OF IT' : r.minutes ? r.minutes + ' MIN' : ''), (r.project || '').toUpperCase()].filter(Boolean).join(' · ');
+    f.append(el('div', 'lab', meta), el('div', 'big crt' + (r.title.length > 46 ? ' long' : ''), r.title), el('div', 'do', sayable(r).length ? 'tap: say it aloud' : r.app ? 'tap: open ' + r.opens : front.on ? '' : 'tap: start'));
+  }
+  if (k === 'say') {
+    f.append(el('div', 'lab', 'SAY IT ALOUD, IN ' + set.language.toUpperCase()), el('div', 'big crt long', set.question), el('div', 'words', '', ...set.words.map(function (w, n) {
+      return press(el('button', words[n] ? 'on' : '', words[n] ? w.say : w.hint), function () { words[n] = !words[n]; draw(); });
+    })));
+    f.append(begun ? el('div', 'eg', set.begin) : press(el('button', 'do', 'how could it begin?'), function () { begun = true; draw(); }));
+  }
+  if (over) k === 'say' ? sayBack(b) : listBack(b);
+  document.body.className = over ? 'over' : '';
+  help(); sky();
+}
+function sayBack(b) {
+  var field = el('input'); field.placeholder = 'For example: to refuse politely'; field.value = set.missing || ''; field.oninput = function () { set.missing = field.value; };
+  field.onkeydown = function (e) { if (e.key === 'Enter') { field.blur(); turn(false); } };
+  b.append(el('div', 'lab', 'ONE WAY TO SAY IT. YOURS CAN BE DIFFERENT'), el('div', 'eg', set.example), el('div', 'lab', 'WHAT WORD WERE YOU MISSING? OR NOTHING'), field, el('div', 'do', 'It comes back in the next questions. Turn over, then throw it up: said.'));
+}
+function listBack(b) {
+  var list = el('div'), now = Date.now(), today = dayOf(now); list.id = 'list';
+  var parts = [['TODAY', deck(seen ? seen.rows : [], now)], ['LOOSE ENDS', []], ['ON ANOTHER DAY', []]];
+  (seen ? seen.rows : []).forEach(function (r) { if (r.day !== today) parts[r.day > today ? 2 : 1][1].push(r); });
+  parts.forEach(function (part) {
+    if (!part[1].length) return;
+    list.append(el('div', 'lab group', part[0] + '  ' + part[1].length));
+    part[1].forEach(function (r) {
+      var on = r.day === today;
+      list.append(el('div', 'item' + (on ? ' today' : ''), '',
+        press(el('button', 'box', '', el('i', '', on ? '✓' : '')), function () { act(on ? 'no-day' : 'day:' + today, r, on ? 'Back among the loose ends.' : 'It is on today.'); draw(); }),
+        press(el('button', 'name crt', r.title), function () { chosen(r); }), el('span', 'lab', r.day > today ? r.day.slice(8) + '.' + r.day.slice(5, 7) + '.' : r.time || (r.minutes ? r.minutes + 'm' : ''))));
+    });
+  });
+  if (!list.children.length) list.append(el('div', 'big crt long', 'Nothing is open.'));
+  b.append(el('div', 'big crt long', 'Everything, on the back'), list);
+}
+// The moves he does not know by heart yet; each goes after he has made it three times.
+function help() {
+  var w = WAYS[front.kind], all = [['up', '↑ ', w.up], ['down', '↓ ', w.down && w.down + (w.deep ? ', deeper: ' + w.deep : '')], ['left', '← ', w.left], ['right', '→ ', w.right],
+    ['twist', 'twist or tap twice ', front.kind === 'say' ? 'ONE WAY TO SAY IT' : 'EVERYTHING'], ['shake', 'shake ', 'TAKE BACK'], ['face', 'on its face ', front.kind === 'empty' && 'REST']];
+  $('help').replaceChildren();
+  if (over || front.kind === 'none') return;
+  all.forEach(function (one) { if (one[2] && (me.moves[one[0]] || 0) < 3) $('help').append(one[1], el('b', '', one[2].toLowerCase()), '   '); });
+}
+function toast(text, back) {
+  clearTimeout(toastTimer);
+  $('toast').replaceChildren(el('span', '', text), back ? press(el('button', 'key', 'UNDO'), function () { undo(); }) : '');
+  $('toast').style.display = 'flex'; $('help').style.visibility = 'hidden';
+  toastTimer = setTimeout(function () { $('toast').style.display = 'none'; $('help').style.visibility = ''; }, back ? 6000 : 4000);
+}
+
+// --- What he does -------------------------------------------------------------------
+// It counts here at once; the file follows. When it cannot be written, it did not happen.
+function write(change) {
+  var keys = Object.keys(changes).concat(me.did.map(function (d) { return d.key; })).sort(), key = newKey(Date.now(), keys[keys.length - 1]);
+  changes[key] = Object.assign({ version: 1, at: localTime(Date.now()) }, change);
+  if (!trying) writing = writing.then(function () { return shell(writeCommand(root, key, changes[key])); }).then(function (out) { if (out.indexOf('OK') < 0) throw new Error('write'); }).catch(function () {
+    delete changes[key]; me.did = me.did.filter(function (d) { return d.key !== key; }); toast('Couldn’t save that. Nothing was changed.'); draw();
+  });
+  return key;
+}
+function act(what, row, told) {
+  var key = write({ what: what, id: row.id, rev: row.rev, title: row.title });
+  me.did = me.did.concat({ key: key, what: what, title: row.title, on: me.on, at: Date.now() }).slice(-10);
+  if (what === 'done') me.lamps++;
+  if (picked === row.id) picked = '';
+  if (me.on && me.on.id === row.id && what !== 'day:' + dayOf(Date.now())) me.on = null;
+  keep(); toast(told, true);
+}
+function undo() {
+  var last = me.did.pop();
+  if (!last || Date.now() - last.at > 12 * 60 * MINUTE) { toast('Nothing to take back.'); return; }
+  if (last.what === 'rest') write({ what: 'wake' }); else write({ what: 'undo', of: last.key, title: last.title });
+  if (last.what === 'done') me.lamps = Math.max(0, me.lamps - 1);
+  me.on = me.on || last.on; skip = 0; keep(); draw(); enter('back');
+  toast(last.what === 'rest' ? 'Awake again.' : seen.rows.some(function (r) { return r.title === last.title; }) ? 'Taken back: ' + last.title : 'Taken back. The laptop puts it back when it wakes.');
+}
+function rest() { me.did = me.did.concat({ key: write({ what: 'rest' }), what: 'rest', title: '', at: Date.now() }).slice(-10); keep(); toast('Resting, on the laptop too.', true); draw(); }
+function chosen(r) {
+  // From the list to the front: it is what he wants to look at now.
+  look(); var cards = deck(seen.rows, Date.now()); smallShown = r.day !== dayOf(Date.now());
+  picked = smallShown ? r.id : '';
+  if (smallShown) skip = me.on && me.on.id !== r.id ? 1 : 0;
+  else skip = Math.max(0, (me.on ? [me.on.id] : []).concat(cards.map(function (c) { return c.id; }).filter(function (id) { return !me.on || id !== me.on.id; })).indexOf(r.id));
+  turn(false);
+}
+function start() {
+  var r = front.row, says = sayable(r);
+  if (front.kind === 'empty') { smallShown = !front.end; skip = 0; draw(); enter('left'); return; }
+  if (front.kind === 'rest') { move('up'); return; }
+  if (front.kind !== 'task') return;
+  if (says.length) { set = Object.assign({}, says[0]); words = {}; begun = false; draw(); enter('left'); return; }
+  if (!front.on) { me.on = { id: r.id, at: $('clock').textContent }; skip = 0; keep(); draw(); }
+  if (!r.app) return;
+  if (trying) toast('Here it opens ' + r.opens + '.'); else Tasker.runTask({ name: 'PAI Today Open', variables: { today_app: r.app } });
+}
+function turn(to) { over = to === undefined ? !over : to; buzz(12); if (over) draw(); Tasker.setVariable('today_turned', over ? 'true' : 'false'); document.body.className = over ? 'over' : ''; if (!over) { draw(); if (document.activeElement) document.activeElement.blur(); } }
+function catchOne() { if (trying) toast('Here it opens the line for a thought.'); else Tasker.runTask({ name: 'PAI Catch' }); }
+// One of the four ways. The card has left the screen when this is called.
+function move(way, deep) {
+  var r = front.row, k = front.kind;
+  moved(way);
+  if (way === 'right') { keep(); catchOne(); return enter('left'); }
+  if (k === 'task') {
+    if (way === 'up') act('done', r, 'Done: ' + r.title);
+    if (way === 'down') deep ? act('let-go', r, 'Let go: ' + r.title) : act('day:' + tomorrow(Date.now(), plan.night, r.day), r, 'Tomorrow, then.');
+    if (way === 'left') skip++;
+  } else if (k === 'say') {
+    if (way === 'up') {
+      write({ what: 'said', key: set.key, missing: set.missing || '' });
+      set = null; if (r) act('done', r, 'Said is said. Done: ' + r.title);
+    } else if (way === 'left') { var more = sayable(r), n = more.findIndex(function (s) { return s.key === set.key; }); set = Object.assign({}, more[(n + 1) % more.length]); words = {}; begun = false; }
+    else set = null;
+  } else if (k === 'empty') { if (way === 'down') return rest(), enter('up'); smallShown = false; skip = 0; }
+  else if (k === 'rest') { me.did = me.did.filter(function (d) { return d.what !== 'rest'; }); write({ what: 'wake' }); toast('Awake again.'); }
+  if ((way === 'up' || way === 'down') && (k === 'task' || k === 'say')) { look(); if (front.kind === 'empty' && skip) skip = 0; }  // those he passed come again
+  if (way === 'up' || way === 'down') { landing = way === 'up' ? 1 : -1; }
+  keep(); draw(); enter(way === 'left' ? 'right' : way === 'up' ? 'down' : 'up');
+}
+
+// --- The finger ---------------------------------------------------------------------
+var stage = $('stage'), from = null, tapped = 0, tapTimer = 0;
+function place(x, y, turnBy, scale) { stage.style.transform = 'translate(' + x + 'px,' + y + 'px) rotate(' + (turnBy || 0) + 'deg) scale(' + (scale || 1) + ')'; }
+function enter(side) {
+  var x = side === 'left' ? -innerWidth : side === 'right' ? innerWidth : 0, y = side === 'up' ? -90 : side === 'down' ? 90 : 0;
+  stage.style.transition = 'none'; stage.style.opacity = x ? 1 : 0; place(x, y, 0, x ? 1 : .94); stage.offsetWidth;
+  stage.style.transition = 'transform .28s cubic-bezier(.2,.9,.3,1),opacity .2s'; stage.style.opacity = 1; place(0, 0);
+}
+function wayOf(x, y) { return Math.abs(y) > Math.abs(x) ? (y < 0 ? 'up' : 'down') : x < 0 ? 'left' : 'right'; }
+// What it will do stands where the card was: the further it goes, the more can be read.
+function show(way, far) {
+  var ways = WAYS[front.kind], deep = way === 'down' && ways.deep && far > deepAt(), r = from && from.card, word = $('word').style;
+  ['up', 'down', 'left', 'right'].forEach(function (w) { $(w).textContent = ways[w] || ''; $(w).style.opacity = ways[w] && !way ? .5 : 0; });
+  $('word').textContent = deep ? ways.deep : ways[way] || ''; word.opacity = ways[way] ? Math.min(1, far / 100) : 0;
+  if (!r) return;
+  word.top = (way === 'up' ? r.bottom - 46 : way === 'down' ? r.top + 4 : (r.top + r.bottom) / 2 - 22) + 'px';
+  word.textAlign = way === 'left' ? 'right' : way === 'right' ? 'left' : 'center';
+}
+function deepAt() { return innerHeight * .34; }
+addEventListener('pointerdown', function (e) {
+  if (e.target.closest('input,#list,#toast,.words') || !e.isPrimary) return;
+  from = { x: e.clientX, y: e.clientY, t: e.timeStamp, way: '', at: [[e.timeStamp, e.clientX, e.clientY]], ready: false, deep: false, card: $('card').getBoundingClientRect() };
+  document.body.classList.add('live'); if (!over) show('', 0);
+});
+addEventListener('pointermove', function (e) {
+  if (!from || !e.isPrimary || over) return;
+  var x = e.clientX - from.x, y = e.clientY - from.y, far = Math.max(Math.abs(x), Math.abs(y));
+  if (!from.way) { if (far < 12) return; from.way = wayOf(x, y); if (!WAYS[front.kind][from.way]) { from = null; show('none', 0); return; } stage.style.transition = 'none'; }
+  from.way = from.way === 'up' || from.way === 'down' ? (y < 0 ? 'up' : 'down') : x < 0 ? 'left' : 'right';
+  var known = !!WAYS[front.kind][from.way], flat = from.way === 'left' || from.way === 'right'; far = known ? Math.abs(flat ? x : y) : 0;
+  from.at.push([e.timeStamp, e.clientX, e.clientY]); if (from.at.length > 6) from.at.shift();
+  place(known && flat ? x : 0, known && !flat ? y : 0, known && flat ? x / 26 : 0, flat ? 1 : 1 - Math.min(.25, far / 1500));
+  show(from.way, far);
+  var ready = far > 92, deep = from.way === 'down' && !!WAYS[front.kind].deep && far > deepAt();
+  if (ready !== from.ready || deep !== from.deep) { buzz(deep && !from.deep ? 26 : 9); from.ready = ready; from.deep = deep; }
+  if (!flat) { lift = -y / innerHeight * 2.2; sky(); }
+});
+function release(e) {
+  if (!from || !e.isPrimary) return;
+  var start_ = from, first = from.at[0], x = e.clientX - from.x, y = e.clientY - from.y; from = null;
+  document.body.classList.remove('live'); show('none', 0);
+  if (!start_.way) { if (e.type === 'pointerup' && e.timeStamp - start_.t < 400) tap(e); return; }
+  var flat = start_.way === 'left' || start_.way === 'right', way = Math.abs(flat ? x : y) < 1 ? '' : flat ? (x < 0 ? 'left' : 'right') : y < 0 ? 'up' : 'down';
+  var speed = (flat ? e.clientX - first[1] : e.clientY - first[2]) / Math.max(1, e.timeStamp - first[0]), far = Math.abs(flat ? x : y);
+  // Far enough, or thrown; not when it is on its way back.
+  var back = speed * (flat ? x : y) < 0 && Math.abs(speed) > .25, go = e.type === 'pointerup' && WAYS[front.kind][way] && !back && (far > 92 || (far > 30 && Math.abs(speed) > .4));
+  stage.style.transition = 'transform .22s ease-out,opacity .22s';
+  if (!go) { place(0, 0); settleSky(); return; }
+  buzz(way === 'up' ? 18 : 12); stage.style.opacity = flat ? 1 : 0;
+  place(way === 'left' ? -innerWidth * 1.1 : way === 'right' ? innerWidth * 1.1 : 0, way === 'up' ? -innerHeight * .7 : way === 'down' ? innerHeight * .7 : 0, 0, flat ? 1 : .45);
+  busy = true; setTimeout(function () { busy = false; move(way, start_.deep && far > deepAt()); settleSky(); }, 200);
+}
+var busy = false;
+addEventListener('pointerup', release); addEventListener('pointercancel', release);
+function tap(e) {
+  if (busy) return;
+  var card = e.target.closest('#card'), now = e.timeStamp;
+  if (now - tapped < 320) { clearTimeout(tapTimer); tapped = 0; moved('twist'); keep(); turn(); return; }
+  tapped = now;
+  if (over && !card) { tapTimer = setTimeout(function () { turn(false); }, 330); return; }
+  if (!over && card && !e.target.closest('button')) tapTimer = setTimeout(start, 260);
+}
+
+// --- The hand -----------------------------------------------------------------------
+var hand = Hand(), opened = Date.now();
+addEventListener('devicemotion', function (e) {
+  var a = e.acceleration || {}, g = e.accelerationIncludingGravity || {}, r = e.rotationRate || {};
+  if (document.hidden || from || busy || Date.now() - opened < 900) return;  // it was just taken out of a pocket
+  var did = hand(e.timeStamp, [a.x || 0, a.y || 0, a.z || 0], [g.x || 0, g.y || 0, g.z || 0], [r.alpha || 0, r.beta || 0, r.gamma || 0]);
+  if (did === 'shake') { moved('shake'); buzz(30); undo(); }
+  if (did === 'twist') { moved('twist'); keep(); turn(); }
+  if (did === 'down' && !over && front.kind === 'empty') { moved('face'); buzz(40); rest(); }
+});
+
+// --- The sky ------------------------------------------------------------------------
+// The day's own light: the sun stands where it is now, and follows the card. Thrown up, it lights the hills; pushed down, it sets.
+var colors = [[12,10,4],[24,16,5],[41,24,6],[67,38,9],[107,60,12],[160,90,16],[217,130,26],[255,176,0],[255,220,138]], bayer = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+var pen = $('sky').getContext('2d'), W = 108, H = Math.min(260, Math.round(W * innerHeight / Math.max(1, innerWidth))), image, far = [], near = [], n;
+$('sky').width = W; $('sky').height = H; image = pen.createImageData(W, H);
+for (n = 0; n < W; n++) { far.push(Math.round(H * .74 + 7 * Math.sin(n / 13 + 1) + 4 * Math.sin(n / 5.5 + 2))); near.push(Math.round(H * .86 + 5 * Math.sin(n / 23) + 3 * Math.sin(n / 7 + 1))); }
+function star(x, y) { var h = Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) % 330 === 0; }
+function sky() {
+  var d = new Date(), hour = d.getHours() + d.getMinutes() / 60, up = Math.sin(Math.PI * (hour - 7) / 13), height = Math.max(-.5, Math.min(1.1, (up > 0 ? up * .75 : -.18) + lift));
+  var sunX = W * Math.max(.16, Math.min(.84, (hour - 6) / 15)), sunY = H * (.74 - height * .56), glow = Math.max(0, Math.min(1, height * 1.7 + .32)), night = height < 0, at = 0, x, y, v, r2, q, flat, edge;
+  for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+    if (y >= near[x]) v = .4;
+    else if (y >= far[x]) v = 1.7 + glow * .5 + (y === far[x] ? 1.4 : 0) - (y - far[x]) / 18;
+    else {
+      q = Math.sqrt((x - sunX) * (x - sunX) + (y - sunY) * (y - sunY));
+      v = q < 9 && sunY < H * .8 ? 8 : Math.max(.4, glow * 5.6 * Math.exp(-Math.max(0, q - 9) / (24 + glow * 20)) + glow * y / H * 1.5);
+      if (night) { r2 = (x - W * .78) * (x - W * .78) + (y - H * .1) * (y - H * .1); if (r2 < 36 && (x - W * .78 + 3) * (x - W * .78 + 3) + (y - H * .1 + 1) * (y - H * .1 + 1) > 30) v = 8; else if (v < 1.2 && star(x, y)) v = 5; }
+    }
+    flat = Math.floor(v); edge = Math.max(0, Math.min(1, (v - flat - .55) / .45)); v = Math.max(0, Math.min(8, flat + (edge > (bayer[(y & 3) * 4 + (x & 3)] + .5) / 16 ? 1 : 0)));
+    image.data[at++] = colors[v][0]; image.data[at++] = colors[v][1]; image.data[at++] = colors[v][2]; image.data[at++] = 255;
+  }
+  // A lamp on the path for each thing he finished this evening: light, not a number.
+  for (n = 0; n < Math.min(12, me.lamps); n++) { x = 8 + n * 8; y = near[x]; [[0, -1, 8], [0, 0, 7], [-1, 0, 5], [1, 0, 5], [0, 1, 4], [-1, -1, 4], [1, -1, 4]].forEach(function (p) { var i = ((y + p[1]) * W + x + p[0]) * 4, c = colors[p[2]]; image.data[i] = c[0]; image.data[i + 1] = c[1]; image.data[i + 2] = c[2]; }); }
+  pen.putImageData(image, 0, 0);
+}
+function settleSky() { (function step() { if (from) return; lift = lift * .84 + landing * .16; landing *= .86; if (Math.abs(lift) < .01 && Math.abs(landing) < .01) lift = landing = 0; sky(); if (lift || landing) requestAnimationFrame(step); })(); }
+
+// --- Files --------------------------------------------------------------------------
+function load() {
+  if (trying) return draw();
+  return writing.then(function () { return shell(readCommand(root)); }).then(function (out) {
+    var found = parse(out), told = [];
+    if (!found) { problem = plan ? problem : 'I can’t read Perseverance/Phone in your notes.'; return draw(); }
+    if (from || busy) return;  // not under his finger
+    if (found.plan) plan = found.plan;
+    changes = found.changes; problem = '';
+    if (plan) {
+      var gone = Object.keys(changes).filter(function (k) { return (plan.taken || []).indexOf(k) >= 0; });
+      gone.forEach(function (k) { var no = (plan.refused || {})[k]; if (no) told.push('“' + no.title + '”: ' + no.why); delete changes[k]; });
+      if (gone.length) shell(forgetCommand(root, gone));
+    }
+    if (!over) draw(); else look();
+    if (told.length) toast(told[0] + (told.length > 1 ? ' And ' + (told.length - 1) + ' more.' : ''));
+  });
+}
+function begin(tries) {
+  if (!window.Tasker) { if (tries) setTimeout(begin, 50, tries - 1); else { problem = 'This page only works inside Tasker.'; draw(); } return; }
+  trying = Tasker.getVariable('TodayTry') === 'yes'; root = Tasker.getVariable('CatchRoot') || '';
+  try { if (!trying) me = Object.assign(me, JSON.parse(Tasker.getVariable('TodayMe') || '{}')); } catch (e) { }
+  Tasker.setVariable('today_turned', 'false');
+  Tasker.onVariableChanged('today_turned', function (name, value) { if (value === 'false' && over) turn(false); });
+  if (trying) plan = sample(); else if (!root) { problem = 'Run “PAI Catch Setup” in Tasker first.'; return draw(); }
+  load(); setInterval(function () { if (!document.hidden) load(); }, 60000);
+}
+document.addEventListener('visibilitychange', function () { if (!document.hidden) { opened = Date.now(); load(); } });
+function sample() {
+  var today = dayOf(Date.now());
+  return { version: 1, night: 240, resting: '', taken: [], refused: {}, small: [{ id: 'b', whole: true }, { id: 'c', whole: true }, { id: 'd', whole: false }, { id: 'e', whole: false }],
+    rows: [{ id: 'a', title: 'Book a dentist appointment', project: '', minutes: 10, day: today, time: '' }, { id: 'f', title: 'Tell a colleague about your morning', project: 'French', minutes: 5, day: today, time: '19:00' },
+      { id: 'b', title: 'Review ten cards', project: 'Anki Recovery', minutes: 5, day: '', time: '', app: 'com.ichi2.anki', opens: 'Anki' }, { id: 'c', title: 'Купить полотенце', project: '', minutes: 10, day: '', time: '' },
+      { id: 'd', title: 'Photograph items to sell', project: '', minutes: 30, day: '', time: '' }, { id: 'e', title: 'Make sauerkraut', project: '', minutes: 0, day: '', time: '' }],
+    sets: [{ key: '1', id: 'f', language: 'French', question: 'Un collègue commence demain. Expliquez-lui comment se passe une matinée.', words: [{ hint: 'to begin by', say: 'commencer par' }, { hint: 'to make sure that', say: 's’assurer que' }, { hint: 'if need be', say: 'au besoin' }], begin: 'Le matin, je commence par…', example: 'Le matin, je commence par saluer la personne, puis je m’assure qu’elle a bien mangé.' },
+      { key: '2', id: 'f', language: 'French', question: 'Racontez une journée où quelque chose ne s’est pas passé comme prévu.', words: [{ hint: 'as planned', say: 'comme prévu' }, { hint: 'suddenly', say: 'tout à coup' }, { hint: 'luckily', say: 'heureusement' }], begin: 'Ce jour-là, tout avait bien commencé, mais…', example: 'Tout à coup, l’ascenseur est tombé en panne, et nous avons pris l’escalier.' }] };
+}
+draw(); begin(40);
+</script></body></html>

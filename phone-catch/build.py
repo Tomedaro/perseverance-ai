@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Builds the two Tasker projects for the phone: catching a thought (change 0018) and the pause before YouTube (ADR 0021).
+"""Builds the Tasker projects for the phone: catching a thought (change 0018), the pause before YouTube (ADR 0021) and
+today's tasks (ADR 0027).
 
 Only action formats already proven on the user's phone are used: Variable Set (547),
 JavaScriptlet (129) and Show Scene V2 (479). The catch screen is a native Scene V2, because
@@ -16,10 +17,13 @@ from pathlib import Path
 from typing import Callable
 
 HERE = Path(__file__).resolve().parent
-CATCH, PAUSE = HERE / "PerseveranceCatch.prj.xml", HERE / "PerseverancePause.prj.xml"
+CATCH, PAUSE, TODAY = (HERE / f"Perseverance{name}.prj.xml" for name in ("Catch", "Pause", "Today"))
 SCENE = "PAI Catch Screen"
 THOUGHTS = "PAI Catch Thoughts Screen"
 SUNSET = "PAI Pause Sunset"
+CARD = "PAI Today Screen"
+# Only a page with a secure address of its own gets the motion of the phone. This one leads nowhere, and is never asked.
+OWN_ADDRESS = "https://perseverance.invalid/"
 # The application the pause stands before: the one he watches videos with. From PipePipe's own manifest.
 VIDEOS = {"label": "PipePipe", "package": "InfinityLoop1309.NewPipeEnhanced", "class": "org.schabi.newpipe.MainActivity"}
 CREATED = "1798300800000"
@@ -149,23 +153,30 @@ def page(name: str) -> str:
         return f"data:{kind};base64," + base64.b64encode((HERE / "assets" / name).read_bytes()).decode()
     html = (HERE / name).read_text(encoding="utf-8")
     for mark, value in (("@@FONT@@", data("vt323-latin.woff2", "font/woff2")), ("@@LAND@@", data("land.png", "image/png")),
-                        ("@@SCRIPT@@", (HERE / "thoughts.js").read_text(encoding="utf-8").strip())):
+                        ("@@SCRIPT@@", script.read_text(encoding="utf-8").strip() if (script := (HERE / name).with_suffix(".js")).is_file() else "")):
         html = html.replace(mark, value)
     return html
 
 
-def page_scene(name: str, file: str, **extra) -> dict:
+def page_scene(name: str, file: str, address: str = "", **extra) -> dict:
     return {"name": name, "statusBarColor": BG, "navigationBarColor": BG,
             "isLightStatusBars": "true", "isLightNavigationBars": "true", **extra,
             "root": {"type": "Box", "id": "root", "modifiers": [{"type": "FillSize"}, {"type": "Background", "color": BG}],
                      "children": [{"type": "WebView", "id": "page", "content": page(file), "backgroundColor": BG, "darkMode": "ForceLight",
-                                   "supportZoom": "false", "useWideViewPort": "true", "modifiers": [{"type": "FillSize"}]}]}}
+                                   "supportZoom": "false", "useWideViewPort": "true", **({"baseUrl": address} if address else {}),
+                                   "modifiers": [{"type": "FillSize"}]}]}}
 
 
 def thoughts_scene() -> dict:
     back = {"type": "screen_back_pressed", "cancelEvent": "%catch_reading"}
     return page_scene(THOUGHTS, "thoughts.html",
                       eventHandlers={"handlers": [{"events": [back], "actions": [set_variable("catch_reading", "false")]}]})
+
+
+def today_scene() -> dict:
+    back = {"type": "screen_back_pressed", "cancelEvent": "%today_turned"}  # the back of the card is closed first
+    return page_scene(CARD, "today.html", OWN_ADDRESS,
+                      eventHandlers={"handlers": [{"events": [back], "actions": [set_variable("today_turned", "false")]}]})
 
 
 def leaf(parent: ET.Element, tag: str, value: str = "", **attrs: str) -> None:
@@ -308,7 +319,18 @@ def pause() -> bytes:
         {"id": "2608", "mid0": "2607", "nme": "PAI Pause AsuraScans", "port": "38417"}))
 
 
+def today() -> bytes:
+    def card(task: ET.Element, rehearse: str) -> None:
+        assign(task, "%TodayTry", rehearse)
+        show(task, CARD, "pai-today")
+    return build("Perseverance Today", [today_scene()], {
+        2701: ("PAI Today", lambda task: card(task, "no")),
+        2702: ("PAI Today Try", lambda task: card(task, "yes")),
+        2703: ("PAI Today Open", lambda task: javascript(task, "today-open.js")),
+        2704: ("PAI Today Keep", lambda task: javascript(task, "today-keep.js"))})
+
+
 if __name__ == "__main__":
-    for path, project in ((CATCH, catch()), (PAUSE, pause())):
+    for path, project in ((CATCH, catch()), (PAUSE, pause()), (TODAY, today())):
         path.write_bytes(project)
         print(path)

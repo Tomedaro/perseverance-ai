@@ -82,7 +82,7 @@ def count(state_dir: Path, site: str, choice: str, now: datetime) -> None:
     write_state(state_dir / "pause.json", {**data, "days": dict(sorted(days.items())[-MAX_DAYS:]), **({"off": day} if choice == "off" else {})})
 
 
-def _phone_app(title: str, task: Mapping[str, Any] | None, kit: Kit | None) -> tuple[str, str]:
+def phone_app(title: str, task: Mapping[str, Any] | None, kit: Kit | None) -> tuple[str, str]:
     """The application of the phone for a task, as name and package: one that START opens, else one the task or its
     project is named after."""
     opened = [step.label for step in kit.steps if step.kind == "app"] if kit else []
@@ -102,7 +102,7 @@ def tell_phone(vault: Path, snapshot: Mapping[str, Any], now: datetime, known: M
         if thing.end <= now:
             continue
         kit = kit_for(thing.task, known)
-        name, package = _phone_app(thing.label, thing.task, kit)
+        name, package = phone_app(thing.label, thing.task, kit)
         things.append({"id": id, "title": thing.label, "start": int(thing.start.timestamp() * 1000), "end": int(thing.end.timestamp() * 1000),
                        "until": f"{thing.end:%H:%M}", "opens": name, "app": package, "own": [place for place, site in PLACES.items() if _opens(kit, site)]})
     path, text = vault / PHONE / "day.json", json.dumps({"version": 1, "night": settings.NIGHT, "things": things}, ensure_ascii=False)

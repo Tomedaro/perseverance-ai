@@ -15,6 +15,7 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 |[AsuraScans in Fennec on the phone](features/pause.md#on-the-phone)|works on his phone; on trial with the others|
 |[The rooms of the panel](features/home.md)|in place of one long page; asked for by him on 28 December. Since 29 December every room can finish and change a task, and there is [one list](features/tasks.md) of them|
 |[Looking back](features/past.md)|on trial until 18 January|
+|[Today on the phone](features/phone.md)|chosen by him on 29 December; not yet seen on his phone|
 |[Speaking French, and being heard](features/start.md#something-to-say)|moved up on 29 December, because it serves the first goal; on trial until 12 January|
 |[The house in Obsidian](features/house.md)|asked for by him on 29 December; on trial until 19 January|
 |[The attic](features/attic.md)|asked for by him on 29 December; on trial until 19 January|
@@ -23,14 +24,17 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 
 |#|What|Why here|
 |---|---|---|
-|1|**What actually helps.** Every two weeks one page, beside [looking back](features/past.md): what was used, what it cost, what to change or remove|Four trials end by 10 January. Without it they end in a feeling|
+|1|**Choose a field, by trying.** The Council proposes small real trials of a field, half an hour each; afterwards two questions, and the answers side by side|His second goal has nothing here yet. Chosen by him on 29 December|
 |2|**Guess first, and what you know now.** Write what you think before an answer is shown; some evenings see both side by side|One idea in two halves, and it only needs thoughts that are caught already|
-|3|**Today on the phone.** The plan, START and done|The pause has brought the plan to the phone already|
-|4|**What it believes about you.** Facts, preferences and guesses on one page, each to correct or delete|Has to exist before the Council may speak first|
-|5|**It starts a conversation,** on a morning without a plan or when a goal and the days contradict each other|Needs 4, and what 1 shows about interruptions|
-|6|**A map of the goals, and a landscape that grows** with milestones he reached|Both draw the same thing, and need milestones to draw|
-|7|**A sign in the bar,** and a small window that grows|A matter of polish, once it is clear what deserves a sign|
-|8|**Opportunities:** a short list of courses, jobs or events that fit the goals|Needs clear goals, and a new permission to search the web|
+|3|**What it believes about you.** Facts, preferences and guesses on one page, each to correct or delete|Has to exist before the Council may speak first|
+|4|**It starts a conversation,** on a morning without a plan or when a goal and the days contradict each other|Needs 3, and what the trials show about interruptions|
+|5|**A map of the goals, and a landscape that grows** with milestones he reached|Both draw the same thing, and need milestones to draw|
+|6|**A sign in the bar,** and a small window that grows|A matter of polish, once it is clear what deserves a sign|
+|7|**Opportunities:** a short list of courses, jobs or events that fit the goals|Needs clear goals, and a new permission to search the web|
+
+In January, when there is something to count: **what actually helps**, one page every two weeks: what was used, what it cost, what to change or remove.
+
+Allowed and not built: hearing him speak on the phone.
 
 Later: working without internet through a small local model; other apps and sites for the pause.
 
@@ -45,6 +49,7 @@ Later: working without internet through a small local model; other apps and site
 |12 January|One list of tasks, one small thing, rest|[see there](features/tasks.md)|
 |18 January|The pause|[see there](features/pause.md)|
 |18 January|Looking back|[see there](features/past.md)|
+|19 January|Today on the phone|[see there](features/phone.md)|
 |19 January|The house|[see there](features/house.md)|
 |19 January|The attic and its round|[see there](features/attic.md)|
 

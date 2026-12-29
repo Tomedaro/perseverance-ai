@@ -627,7 +627,16 @@ ShellRoot {
     Pause { id: pauseView; panel: root }
     QuickCatch { id: quickCatch; panel: root }
     // The phone gets the times of the plan as a file (ADR 0021): after every read here, and for what changed in Obsidian.
-    function tellPhone() { callHome(["tell-phone"], null, "", () => {}) }
+    // When it has too few things to say aloud, one more is prepared at a time (ADR 0027). After a failure not again for an hour.
+    property bool phonePreparing: false
+    property double phoneLater: 0
+    function tellPhone() {
+        callHome(["tell-phone"], null, "", r => {
+            if (!r.ok || !r.prepare || phonePreparing || Date.now() < phoneLater) return;
+            phonePreparing = true;
+            callDay(["prepare-for-phone"], null, "", made => { phonePreparing = false; if (made.ok && made.made) tellPhone(); else phoneLater = Date.now() + 3600000 });
+        });
+    }
     Timer { id: phoneSoon; interval: 3000; onTriggered: root.tellPhone() }
     Timer { interval: 600000; repeat: true; running: true; onTriggered: root.tellPhone() }
     component CoachWindow: PanelWindow {

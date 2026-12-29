@@ -21,7 +21,7 @@ import sys
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 from zoneinfo import ZoneInfo
 
 from . import aloud, goals, home, prepare, settings, stuck, talk, tasks
@@ -225,6 +225,26 @@ def smaller(asked: Any, model: Any, state: State) -> dict[str, Any]:
     return {"ok": True, "step": ask(stuck.QUESTION, stuck.build_prompt(asked), stuck.check, model, state)}
 
 
+def _exercise_prompt(vault: Path, task: Mapping[str, Any], name: str, known: Mapping[str, Any], home_dir: Path) -> str:
+    note, links = goals.read_goals_note(vault)[0] or "", goals.load_links(home_dir)
+    mine = [g.name for g in goals.own_goals(note, links) if tasks.names_of(task) & goals.goal_projects(g.name, links)]
+    return prepare.build_prompt(task["title"], name, goals.goal_text(note, mine), known)
+
+
+def prepare_for_phone(vault: Path, model: Any, state: State, *, now: datetime, home_dir: Path) -> dict[str, Any]:
+    """One more thing to say away from the laptop, when there are too few (ADR 0027). `made`: False when nothing is wanted."""
+    def read() -> dict[str, Any]:
+        return {tasks.row_id(t): t for t in read_whole(vault, now, home_dir)["tasks"] if tasks.is_open(t)}
+
+    everything, known = read(), prepare.load(home_dir)
+    row_id = prepare.phone_wants(known, everything)
+    if row_id is None:
+        return {"ok": True, "made": False}
+    task = everything[row_id]
+    found = ask(prepare.QUESTION, _exercise_prompt(vault, task, prepare.language(tasks.projects_of(task)), known, home_dir), prepare.check, model, state)
+    return {"ok": True, "made": prepare.about(read().get(row_id)) == prepare.about(task) and prepare.store_for_phone(home_dir, row_id, task, found)}
+
+
 def prepare_task(vault: Path, row_id: str, model: Any, state: State, *, now: datetime, home_dir: Path,
                  once: bool = False, another: bool = False) -> dict[str, Any]:
     """Something to say for one task. Only for a language the user said yes to, or `once`, when he asked to see one."""
@@ -237,9 +257,7 @@ def prepare_task(vault: Path, row_id: str, model: Any, state: State, *, now: dat
         raise Told(home.STALE)
     if (ready := prepare.ready(known, task)) and not another:
         return {"ok": True, "fits": ready["fits"]}
-    note, links = goals.read_goals_note(vault)[0] or "", goals.load_links(home_dir)
-    mine = [g.name for g in goals.own_goals(note, links) if tasks.names_of(task) & goals.goal_projects(g.name, links)]
-    prompt = prepare.build_prompt(task["title"], name, goals.goal_text(note, mine), known)
+    prompt = _exercise_prompt(vault, task, name, known, home_dir)
     key = prepare.begin(home_dir, row_id, name, once=once)
     if key is None:
         raise Told(home.STALE)
@@ -265,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--vault", type=Path, default=settings.VAULT)
     parser.add_argument("--timezone", default=settings.local_zone_name(), help="IANA zone (default: system)")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("draft", "smaller", "talk", "accept", "take-back"):
+    for name in ("draft", "smaller", "talk", "accept", "take-back", "prepare-for-phone"):
         commands.add_parser(name)
     ahead = commands.add_parser("prepare")
     ahead.add_argument("row_id")
@@ -297,6 +315,7 @@ def main(argv: list[str] | None = None) -> int:
         "draft": lambda: draft(vault, said(), QUESTION.model(), state, **here),
         "smaller": lambda: smaller(said(), stuck.QUESTION.model(), state),
         "prepare": lambda: prepare_task(vault, args.row_id, prepare.QUESTION.model(), state, once=args.once, another=args.another, **here),
+        "prepare-for-phone": lambda: prepare_for_phone(vault, prepare.QUESTION.model(), state, **here),
         "speak": lambda: speak(args.row_id, args.key, state, **here),
         "ear": lambda: aloud.allow(settings.state_dir("aloud"), args.answer == "yes"),
         "play": lambda: aloud.play(settings.state_dir("aloud"), args.recording),

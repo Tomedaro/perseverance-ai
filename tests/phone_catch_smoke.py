@@ -35,7 +35,7 @@ for (const name of ['flash', 'performTask', 'mediaControl', 'loadApp', 'goHome',
   globalThis[name] = (...given) => { said.push(name === 'performTask' ? [given[0], ...given.slice(2, 4).filter(p => p !== '')] : [name, ...given.slice(0, 1)]); return !(name === 'systemLock' && G.NoLock) };
 if (%(now)s) Date.now = () => %(now)s;
 globalThis.writeFile = (p, t, a) => { if (%(broken)s) return false; const f = std.open(p, a ? 'a' : 'w'); if (!f) return false; f.puts(t); f.close(); return true };
-globalThis.shell = (c, root, s) => { const p = std.popen(c.replaceAll('/sdcard', %(sdcard)s), 'r'); const o = p.readAsString(); return p.close() === 0 ? o : undefined };
+globalThis.shell = (c, root, s) => { const p = std.popen("mksh -c '" + c.replaceAll('/sdcard', %(sdcard)s).replaceAll("'", `'"'"'`) + "'", 'r'); const o = p.readAsString(); return p.close() === 0 ? o : undefined };
 Object.assign(globalThis, %(locals)s);
 std.evalScript(%(script)s);
 print(JSON.stringify({G, said}));
@@ -124,7 +124,7 @@ class PhoneCatch(unittest.TestCase):
         """thoughts.js against the real folder: run the commands, then read and parse; `also` is a JS expression."""
         js = json.dumps
         source = ("import * as std from 'std';\nstd.evalScript(" + js((PHONE / "thoughts.js").read_text(encoding="utf-8")) + ");\n"
-                  "const sh = c => { const p = std.popen(c, 'r'); const o = p.readAsString(); p.close(); return o };\n"
+                  "const sh = c => { const p = std.popen(\"mksh -c '\" + c.replaceAll(\"'\", `'\"'\"'`) + \"'\", 'r'); const o = p.readAsString(); p.close(); return o };\n"
                   "const said = " + js(list(commands)) + ".map(([id, kind]) => sh(markCommand(" + js(str(self.root)) + ", id, kind)));\n"
                   "print(JSON.stringify({said, rows: parse(sh(readCommand(" + js(str(self.root)) + "))), also: " + also + "}));")
         with tempfile.NamedTemporaryFile("w", suffix=".mjs", encoding="utf-8") as file:
@@ -373,7 +373,7 @@ class PhoneCatch(unittest.TestCase):
             self.assertIsNone(re.search(r"%[A-Za-z]", script))
             called.update(re.findall(r"'(PAI [^']+)'", script))
             self.assertIsNone(re.search(r"\bpar\d", re.sub(r"//.*", "", script)), "Tasker does not hand these to a script")
-        self.assertLessEqual(called, set(tasks.values()))
+        self.assertLessEqual(called, {*tasks.values(), "PAI Catch"})  # that one is in the first project
         # What a script takes from its task without asking whether it is there is set in that task, or by the page that runs it.
         for task in data.findall("Task"):
             given = {a.findtext("Str[@sr='arg0']")[1:] for a in task.findall("Action") if a.findtext("code") == "547"}
@@ -384,6 +384,7 @@ class PhoneCatch(unittest.TestCase):
 
     def test_projects_are_current_and_consistent(self):
         self.project(build.CATCH, build.catch(), [])
+        self.project(build.TODAY, build.today(), [])
         self.project(build.PAUSE, build.pause(), [("InfinityLoop1309.NewPipeEnhanced", "PAI Pause", "PAI Pause Left"), (None, "PAI Pause Site")], ["30"])
 
     def test_the_add_on_sees_one_site_and_speaks_to_this_phone_only(self):

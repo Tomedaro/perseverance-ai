@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from . import goals, resume, tasks
 from .files import Refused, Told, read_json, replace_file, write_state
@@ -73,8 +73,11 @@ def days_of(what: str) -> list[str]:
     return [part[4:14] for part in what.split() if part.startswith("day:")]
 
 
-def change(vault: Path, task: Mapping[str, Any], what: str, state_dir: Path, now: datetime) -> str:
-    """`task`: as the reader gave it just now. Says what happened. The way back is stored first."""
+def change(vault: Path, task: Mapping[str, Any], what: str, state_dir: Path, now: datetime, *, at: datetime | None = None,
+           keep: Callable[[dict[str, Any]], None] | None = None) -> str:
+    """`task`: as the reader gave it just now. Says what happened. The way back is stored first. A change that was pressed
+    earlier, on the phone, has the moment it was pressed (`at`) and keeps its way back elsewhere (`keep`), so that UNDO
+    here never means one of those."""
     if task.get("recurrence"):
         raise Told(REPEATS)
     row_id, path, names = tasks.row_id(task), resolve_note(vault, task["path"]), tasks.field_names(vault)
@@ -87,11 +90,15 @@ def change(vault: Path, task: Mapping[str, Any], what: str, state_dir: Path, now
         if what == "let-go":
             after = tasks.archive(before, names, tasks.archive_tag(vault), stamp)
         else:
-            fields = {k: v for part in parts for k, v in _one(vault, before, task, part, names, now).items()}
+            fields = {k: v for part in parts for k, v in _one(vault, before, task, part, names, at or now).items()}
             after = tasks.edit_note(before, {**fields, names["dateModified"]: f'"{stamp}"'})
     except ValueError as error:
         raise Told(UNSAFE) from error
-    write_state(state_dir / "change.json", {"path": task["path"], "title": task["title"], "before": before, "after": after, "resume": resume.snapshot(state_dir, [row_id], now)})
+    way = {"path": task["path"], "title": task["title"], "before": before, "after": after, "resume": resume.snapshot(state_dir, [row_id], now)}
+    if keep:
+        keep(way)
+    else:
+        write_state(state_dir / "change.json", way)
     replace_file(path, after)
     if parts[0] in ("done", "let-go"):
         resume.settle(state_dir, row_id, now, over=True)
@@ -123,8 +130,8 @@ def add(vault: Path, asked: Mapping[str, Any], state_dir: Path, now: datetime) -
     return (_told(vault, {"title": title}, f"day:{day}", state_dir, now) if day else f"\u201c{title}\u201d is in your list."), "task:" + path
 
 
-def undo(vault: Path, state_dir: Path, now: datetime) -> str:
-    last = read_json(state_dir / "change.json", 8 * tasks.MAX_NOTE)
+def take_back(vault: Path, last: Mapping[str, Any], state_dir: Path, now: datetime) -> str:
+    """`last`: the way back, as `change` or `add` stored it."""
     path = resolve_note(vault, last.get("path", ""))
     if path is None:
         raise Told("Nothing to undo.")
@@ -135,5 +142,10 @@ def undo(vault: Path, state_dir: Path, now: datetime) -> str:
     else:
         replace_file(path, last["before"])
     resume.restore(state_dir, last.get("resume"), now)
-    (state_dir / "change.json").unlink()
     return f"Taken back: \u201c{last.get('title') or path.stem}\u201d."
+
+
+def undo(vault: Path, state_dir: Path, now: datetime) -> str:
+    told = take_back(vault, read_json(state_dir / "change.json", 8 * tasks.MAX_NOTE), state_dir, now)
+    (state_dir / "change.json").unlink()
+    return told

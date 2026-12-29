@@ -1,7 +1,6 @@
 """What the questions to a model share: the private state, one counted question, and the notes read whole."""
 from __future__ import annotations
 
-import hashlib
 import re
 import sys
 from datetime import date, datetime
@@ -9,7 +8,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from . import home, tasks
-from .files import Refused, Told, read_json, write_state
+from .files import Refused, Told, read_json, revision, write_state
 from .model import CHATGPT, DAILY_CALLS, Question
 from .notes import resolve_note
 from .tasknotes_reader import read_snapshot
@@ -30,10 +29,6 @@ class State:
         if calls >= DAILY_CALLS:
             raise Told(question.limit(DAILY_CALLS))
         self.write("days.json", {**value, "calls_day": today, "calls": calls + 1})
-
-
-def revision(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def read_whole(vault: Path, now: datetime, state_dir: Path) -> dict[str, Any]:

@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Mapping
 from zoneinfo import ZoneInfo
 
-from . import aloud, catch, change, goals, kits, model, past, pause, prepare, resume, settings, tasks, today
+from . import aloud, catch, change, goals, kits, model, past, pause, phone, prepare, resume, settings, tasks, today
 from .files import Told, read_json, write_state
 from .notes import Target, note_headings, resolve_note, target_uri
 from .reminders import mark_planned, planned_days
@@ -413,6 +413,11 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
     def home() -> Home:
         return read_home(vault, now, kit_dir=kit_dir, state_dir=state_dir)
 
+    if command in ("view", "tell-phone"):  # what he did on the phone comes first, so that nothing here shows the time before
+        try:
+            phone.take(vault, now, state_dir, lambda: read_snapshot(vault, now, state_dir=state_dir))
+        except (Told, OSError, ValueError, KeyError, TypeError) as error:
+            print(f"perseverance-home: phone: {type(error).__name__}", file=sys.stderr)  # its text could name a file
     look = {"apps": open_apps(state_dir, now=now, desktop=desktop(), apps=apps())} if getattr(args, "look", False) else {}
     if command == "view":
         return home().view
@@ -442,7 +447,10 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
             planned_days(state_dir.parent),
             ((thought.at.astimezone(now.tzinfo).date(), thought.text) for thought in catch.Store(vault).thoughts()), now.date(), goals.DIRECTION)}
     if command == "tell-phone":
-        return {"ok": True, "written": pause.tell_phone(vault, read_snapshot(vault, now, state_dir=state_dir), now, kits.load_kits(kit_dir), state_dir)}
+        current = home()
+        written = [phone.tell(vault, current.view, current.tasks, current.kits, now, state_dir),
+                   pause.tell_phone(vault, read_snapshot(vault, now, state_dir=state_dir), now, current.kits, state_dir)]
+        return {"ok": True, "written": any(written), "prepare": current.view["state"] != "incomplete" and prepare.phone_wants(prepare.load(state_dir), current.tasks) is not None}
     if command == "talk-with":
         write_state(state_dir / "talk-with.json", {"who": args.who})
         return {"ok": True, "problem": model.missing_login(args.who)}

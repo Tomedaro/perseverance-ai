@@ -6,7 +6,7 @@
 # way, and `click` finds a button by its label. Fixed waits are only for what the panel cannot know about.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-sections=(states walk between tasks tired listen catch field attic goals talk direction past resume coach prepare aloud pause)
+sections=(states walk between tasks tired listen catch field attic goals talk direction past resume coach prepare aloud pause phone)
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
   # From this repository's pinned nixpkgs, so that the panel runs in the Quickshell and Qt it is installed with.
@@ -578,6 +578,24 @@ with wave.open(sys.argv[1], "wb") as f: f.setnchannels(1), f.setsampwidth(2), f.
   click delete; click 'really delete it?'; [[ -z $(find "$state/aloud" -name '*.wav') ]] || fail "it is not deleted"; [[ -z $(ask find 'HEAR YOURSELF' 1) ]] || fail "it is still offered"
   [[ $(grep -c '^The spoken language' "$DAY_LOG.prompts") == 1 ]] || fail "more than one text was sent"; ! grep -A3 '^The spoken language' "$DAY_LOG.prompts" | grep -q 'weekend aloud' || fail "the name of the task was sent"
   unchanged
+}
+
+section_phone() {  # the phone is told the tasks and a few things to say; what was done there stands here at the next look
+  day_vault; real_home '# Goals\n## French\nAround B1.\n'
+  export FAKE_NOW=2026-12-15T10:32 FAKE_PHONE=1
+  phone="$DAY_VAULT/Perseverance/Phone" state="$XDG_STATE_HOME/perseverance-ai/home"; mkdir -p "$state"
+  echo '{"allowed": {"French": true}}' >"$state/prepared.json"
+  told() { python3 -c 'import json, sys; plan = json.load(open(sys.argv[1])); sys.exit(not eval(sys.argv[2], {"plan": plan, "len": len}))' "$phone/tasks.json" "$1" 2>/dev/null; }
+  until_told() { for _ in {1..200}; do told "$1" && return; sleep .1; done; fail "the phone was not told: $1"; }
+  start_panel phone; until_told 'len(plan["sets"]) == 3'; settled
+  [[ $(grep -c prepare-for-phone "$DAY_LOG") == 3 ]] || fail "more than it wants was prepared"
+  python3 -c '
+import json, pathlib, sys
+phone = pathlib.Path(sys.argv[1]); row = next(r for r in json.load(open(phone / "tasks.json"))["rows"] if "church" in r["title"])
+(phone / "changes").mkdir(); (phone / "changes/1797331800000-00aa.json").write_text(json.dumps({"version": 1, "id": row["id"], "rev": row["rev"], "title": row["title"], "what": "done", "at": "2026-12-15T10:30:00+00:00"}))' "$phone"
+  toggle; [[ -z $(ask find 'Go to the Chinese church' 1) ]] || fail "it is still offered"; shot phone
+  grep -qF 'completedDate: "2026-12-15"' "$DAY_VAULT/Tasks/Go to the Chinese church.md" || fail "it is not done"
+  until_told 'plan["taken"] == ["1797331800000-00aa"] and "church" not in str(plan["rows"])'
 }
 
 "section_$PANEL_SECTION"

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import stat
@@ -24,6 +25,11 @@ class Refused(RuntimeError):
         super().__init__(code if not detail else f"{code}: {detail}")
         self.code = code
         self.detail = detail
+
+
+def revision(path: Path) -> str:
+    """What a change that was decided earlier is checked against."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def one_line(value: Any, limit: int) -> str:

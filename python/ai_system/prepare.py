@@ -9,6 +9,7 @@ example that is shown afterwards. `day.prepare_task` makes the call. Everything 
     missing   by language: words the user said he was missing, until he used a set that had them
     asked     by language: the last questions, so that they are not repeated
     refused   by language: how often in a row a set was put away
+    phone     by language: a few more, to say away from the laptop (phone.py, ADR 0027); each names its task
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ LANGUAGES = {name: language for language, names in {
     "Russian": "russian русский", "Japanese": "japanese 日本語 японский", "Portuguese": "portuguese português португальский",
 }.items() for name in names.split()}
 MAX_TASKS, MAX_MISSING, MAX_ASKED = 30, 12, 6
+FOR_PHONE = 3  # for each language
 WORDS = (3, 6)  # how many are accepted; five are asked for
 LONGEST = {"question": 220, "begin": 120, "example": 700}  # beyond what is asked for, it is not shown
 MAX_WORD = 60
@@ -89,10 +91,12 @@ def load(state_dir: Path) -> dict[str, dict[str, Any]]:
     """What is damaged is left out by itself, so that it takes no answer or word along."""
     data = read_json(state_dir / "prepared.json")
     fits = {"allowed": lambda v: isinstance(v, bool), "ready": _whole, "missing": lambda v: isinstance(v, list),
-            "asking": lambda v: isinstance(v, dict), "asked": lambda v: isinstance(v, list), "refused": lambda v: type(v) is int}
+            "asking": lambda v: isinstance(v, dict), "asked": lambda v: isinstance(v, list), "refused": lambda v: type(v) is int,
+            "phone": lambda v: isinstance(v, list)}
     state = {part: {k: v for k, v in found.items() if good(v)} if isinstance(found := data.get(part), dict) else {} for part, good in fits.items()}
     for part in ("missing", "asked"):
         state[part] = {name: [w for w in words if isinstance(w, str)] for name, words in state[part].items()}
+    state["phone"] = {name: [s for s in sets if isinstance(s, dict) and _whole(s) and s["fits"] and isinstance(s.get("id"), str)] for name, sets in state["phone"].items()}
     return state
 
 
@@ -119,6 +123,7 @@ def allow(state_dir: Path, name: str, yes: bool) -> bool:
         if not yes:
             for part in ("ready", "asking"):
                 state[part] = {k: v for k, v in state[part].items() if v.get("language") != name}
+            state["phone"].pop(name, None)
     return True
 
 
@@ -163,12 +168,16 @@ def said(state_dir: Path, row_id: str, key: str, missing: Any) -> bool:
         if not used or used["key"] != key or not used["fits"]:
             return False
         del state["ready"][row_id]
-        name, given = used["language"], {_plain(text) for word in used["words"] for text in word.values()}
-        words = {_plain(w): w for part in re.split(r"[,;\n]", missing if isinstance(missing, str) else "") if (w := one_line(part, MAX_WORD))}
-        kept = [w for w in state["missing"].get(name, []) if _plain(w) not in given | words.keys()]
-        state["missing"][name] = [*kept, *words.values()][-MAX_MISSING:]
-        state["refused"].pop(name, None)
+        _was_used(state, used, missing)
     return True
+
+
+def _was_used(state: dict[str, dict[str, Any]], used: Mapping[str, Any], missing: Any) -> None:
+    name, given = used["language"], {_plain(text) for word in used["words"] for text in word.values()}
+    words = {_plain(w): w for part in re.split(r"[,;\n]", missing if isinstance(missing, str) else "") if (w := one_line(part, MAX_WORD))}
+    kept = [w for w in state["missing"].get(name, []) if _plain(w) not in given | words.keys()]
+    state["missing"][name] = [*kept, *words.values()][-MAX_MISSING:]
+    state["refused"].pop(name, None)
 
 
 def put_away(state_dir: Path, row_id: str, key: str) -> int | None:
@@ -197,6 +206,49 @@ def view(state: Mapping[str, Any], task: Mapping[str, Any] | None, *, full: bool
     found = found if found and found["fits"] else None
     return {"language": name, "allowed": state["allowed"].get(name), "ready": found is not None,
             **({"set": found and {k: found[k] for k in ("key", "question", "words", "begin", "example")}} if full else {})}
+
+
+# --- For the phone (ADR 0027) ---------------------------------------------------------
+
+
+def for_phone(state: Mapping[str, Any], open_tasks: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """What was prepared to be said away from the laptop, as long as its task is still the same one."""
+    return [one for sets in state["phone"].values() for one in sets if one["about"] == about(open_tasks.get(one["id"]))]
+
+
+def phone_wants(state: Mapping[str, Any], open_tasks: Mapping[str, Mapping[str, Any]]) -> str | None:
+    """The task one more should be prepared for: of a language he said yes to and has too few for, the one with the fewest."""
+    have = for_phone(state, open_tasks)
+    counts = {}
+    for row_id, task in open_tasks.items():
+        name, known = language(tasks.projects_of(task)), ready(state, task)
+        if state["allowed"].get(name) is True and not (known and not known["fits"]) and sum(one["language"] == name for one in have) < FOR_PHONE:
+            counts[row_id] = sum(one["id"] == row_id for one in have)
+    return min(counts, key=counts.get, default=None)
+
+
+def store_for_phone(state_dir: Path, row_id: str, task: Mapping[str, Any], found: dict[str, Any]) -> bool:
+    name = language(tasks.projects_of(task))
+    with _change(state_dir) as state:
+        if state["allowed"].get(name) is not True:  # he said no while the model was thinking
+            return False
+        one = {**found, "key": uuid.uuid4().hex, "about": about(task), "language": name}
+        if not found["fits"]:
+            _put(state, "ready", row_id, one)  # so that it is not asked about again
+            return False
+        state["phone"][name] = [*state["phone"].get(name, []), {**one, "id": row_id}][-2 * FOR_PHONE:]
+        state["asked"][name] = [*state["asked"].get(name, []), found["question"]][-MAX_ASKED:]
+    return True
+
+
+def said_on_phone(state_dir: Path, key: str, missing: Any) -> bool:
+    with _change(state_dir) as state:
+        used = next((one for sets in state["phone"].values() for one in sets if one["key"] == key), None)
+        if not used:
+            return False
+        state["phone"][used["language"]].remove(used)
+        _was_used(state, used, missing)
+    return True
 
 
 # --- The call ------------------------------------------------------------------------
