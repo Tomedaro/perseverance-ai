@@ -43,6 +43,14 @@ Room {
         said = (said.length < 2 ? [] : said).concat([{me:false, text:text}]); asked = text;
         chips = goal.ask.why === "quiet" ? ["Still right, but smaller", "Not now", "It has changed"] : next ? ["One small step this week", "Not now", "The next one should change"] : ["I'm there", "There is more"];
     }
+    // Pressed under a goal that lacks "milestones" or a "step".
+    function find(goal, what) {
+        panel.showing = name;
+        let text = "“" + goal + "” " + (what === "step" ? "has no next step. What could you do for it in half an hour?" : "has no milestones. How would you notice that you are getting there?");
+        if (!said.length || said[said.length - 1].text !== text) said = (said.length < 2 ? [] : said).concat([{me:false, text:text}]);
+        asked = text; chips = what === "step" ? ["Propose one small step", "Not now"] : ["Propose a few milestones", "I don't know"];
+        Qt.callLater(() => { field.resume(); log.end() });
+    }
     // From home. The conversation has the UNDO.
     function reached(goal, milestone) {
         let change = {id:"home-" + Date.now(), kind:"milestone reached", head:goal + " · your goals note", goal:goal, line:milestone, old:"", new:"✓ " + milestone, more:"", why:"You marked it on home.", rev:panel.viewData.goals.rev, state:"new"};

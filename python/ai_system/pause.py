@@ -38,7 +38,7 @@ def _opens(kit: Kit | None, site: str) -> bool:
 
 
 def _things(snapshot: Mapping[str, Any], now: datetime, left: Mapping[str, Any]) -> list[tuple[str, today.Timed]]:
-    """Everything with a start and an end that he has not called finished, by row ID. START makes a task one for now as
+    """Everything with a start and an end by row ID. START makes a task one for now as
     well, for its length: he said so himself. Pressed shortly before its time, both are one."""
     found = [(("task:" if thing.task else "note:") + thing.path, thing) for thing in today.timed(snapshot, now.tzinfo)[0]]
     on = left["on"]
@@ -50,7 +50,7 @@ def _things(snapshot: Mapping[str, Any], now: datetime, left: Mapping[str, Any])
         if not any(thing.start <= start for thing in own):
             found = [(id, thing) for id, thing in found if thing not in own]
             found.append((on["id"], replace(own[0], start=start) if own else today.Timed(start, end, task["title"], task["path"], task)))
-    return sorted((pair for pair in found if pair[0] not in left["finished"]), key=lambda pair: pair[1].start)
+    return sorted(found, key=lambda pair: pair[1].start)
 
 
 def planned(snapshot: Mapping[str, Any], now: datetime, known: Mapping[str, Kit], state_dir: Path, site: str,

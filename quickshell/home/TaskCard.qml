@@ -36,19 +36,18 @@ ColumnLayout {
     RowLayout {
         visible: card.panel.asking === ""; spacing: 22
         Quiet { visible: card.running; letter: "s"; label: "stop here"; onPressed: card.panel.stopHere() }
-        Quiet { visible: card.running; letter: "f"; label: "it's finished"; onPressed: card.panel.finishTask() }
+        Quiet { visible: card.running || card.panel.canChange(card.row); letter: "d"; label: "done"; onPressed: { if (card.running) card.panel.finishTask(); else card.panel.change(card.row, "done") } }
         Quiet { visible: card.more && !card.running; letter: "x"; label: "not this one"; onPressed: card.another() }
-        Quiet { letter: "d"; label: card.detailed ? "fewer details" : "details"; onPressed: card.details() }
+        Quiet { letter: "m"; label: card.detailed ? "less" : "more"; onPressed: card.details() }
     }
     ColumnLayout {
         visible: card.detailed && card.panel.asking === ""; Layout.fillWidth: true; spacing: 9
         OpensLine { panel: card.panel; Layout.fillWidth: true; visible: card.place || card.row.action === "start"; row: card.row; verb: card.place && !card.running ? "CONTINUE" : "START" }
+        TaskMore { panel: card.panel; row: card.row; opens: false; day: ["now", "today"].includes(card.kind) ? Days.iso(Days.dayAt(0)) : ""; Layout.fillWidth: true }
         RowLayout {
-            spacing: 8
-            Key { label: "NOTE"; onPressed: card.panel.action("open", card.row) }
-            Key { visible: card.place && !card.running; label: card.row.line ? "CHANGE THE LINE" : "ADD A LINE"; onPressed: card.panel.asking = "line" }
-            Key { visible: card.place && !card.running; label: "FORGET THIS PLACE"; onPressed: card.panel.setPlace(["forget", card.row.id], null, "Forgotten. “" + card.row.title + "” itself stays in your tasks.", true) }
-            Key { visible: card.kind === "loose"; label: "LET GO"; onPressed: card.panel.action("let-go", card.row) }
+            visible: card.place && !card.running; spacing: 8
+            Key { label: card.row.line ? "CHANGE THE LINE" : "ADD A LINE"; onPressed: card.panel.asking = "line" }
+            Key { label: "FORGET THIS PLACE"; onPressed: card.panel.setPlace(["forget", card.row.id], null, "Forgotten. “" + card.row.title + "” itself stays in your tasks.", "undo-place") }
         }
     }
     ColumnLayout {
@@ -64,7 +63,7 @@ ColumnLayout {
         RowLayout {
             Layout.fillWidth: true; spacing: 8
             Key { filled: true; label: card.panel.asking === "stop" ? "SAVE MY PLACE" : "SAVE"; onPressed: card.panel.saveLine(line.text) }
-            Key { visible: card.panel.asking === "stop"; label: "IT'S FINISHED"; onPressed: card.panel.finishTask() }
+            Key { visible: card.panel.asking === "stop"; label: "IT IS DONE"; onPressed: card.panel.finishTask() }
             Item { Layout.fillWidth: true }
             Key { label: "BACK"; onPressed: card.panel.asking = "" }
         }

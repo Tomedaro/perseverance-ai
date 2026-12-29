@@ -142,7 +142,7 @@ class Day(Scratch):
         with mock.patch.object(day, "THINGS", 4):  # the user's own number
             self.assertEqual(len(self.draft(*three)[0]["suggestions"]), 3)
         self.assertEqual(good["say"], "Two things.")
-        for needed in ("Saturday 28 November 2026 (today)", "12:15 now", "12:15 to 22:45", "- 14:00 | church | 90 min",
+        for needed in ("Saturday 28 November 2026 (today)", "12:15 now", "12:15 to 22:45", "- T1 | 14:00 | church | 90 min",
                        "L1 | speak | project: French | 5 min", "C1 | Go to the church", "## French", "Room for suggestions: 2."):
             self.assertIn(needed, prompt)
         self.assertNotIn("SPOKEN", prompt)
@@ -155,6 +155,16 @@ class Day(Scratch):
         result, _ = self.draft(suggestion("L1", "17:00"), suggestion("L1", "18:00"), suggestion("L2", "17:15"))
         self.assertEqual(([s["at"] for s in result["suggestions"]], result["say"]), (["17:00"], "This is what fits."))
         self.assertEqual(self.view()["loose"][0]["title"], "speak")
+
+    def test_what_he_says_is_done_gets_a_button_and_nothing_is_written(self):
+        t(self.vault, "church", scheduled="2026-11-28T14:00", estimate=90)
+        t(self.vault, "speak", projects=("French",)), t(self.vault, "daily", scheduled="2026-11-28", extra="recurrence: 'FREQ=DAILY'\n")
+        plan, before = self.view(), digest(self.vault)
+        labels = [k for k, i in day._own(plan).items()] + ["L1", "L1", "C1", "L99", 3, None]
+        model = Model({"say": "Press DONE beside L1 and T9.", "finished": labels, "suggestions": [suggestion("L1", "18:00")]})
+        result = day.draft(self.vault, {**plan, "words": "church and speaking are done"}, model, self.state)
+        self.assertEqual((sorted(result["finished"]), result["suggestions"], result["say"]), (["task:Tasks/church.md", "task:Tasks/speak.md"], [], "Press DONE beside “%s” and T9." % day._choices(plan)["L1"]["title"]))
+        self.assertEqual(digest(self.vault), before)
 
     def test_a_sentence_changes_the_draft_and_only_the_draft(self):
         t(self.vault, "church", scheduled="2026-11-28T14:00")
@@ -544,7 +554,7 @@ class Day(Scratch):
         self.assertEqual(([(i["title"], i["done"]) for i in evening["items"]], evening["loose"], evening["closed"]),
                          ([("speak", True), ("later", False), ("letter", True)], [], True))
         shown = home.read_home(self.vault, NOW, kit_dir=self.tmp / "kits", state_dir=self.home).view
-        self.assertEqual(([g["recency"] for g in shown["goals"]["rows"]], shown["closed"], shown["loose"]["rows"]), (["lit", "lit"], True, []))
+        self.assertEqual(([g["recency"] for g in shown["goals"]["rows"]], shown["closed"], shown["loose"]), (["lit", "lit"], True, []))
         self.assertEqual([i["title"] for i in self.view(tomorrow=True)["items"]], ["church"])
 
     def test_undoing_a_closed_day_brings_everything_back(self):
@@ -562,25 +572,22 @@ class Day(Scratch):
         for minute, name in enumerate(ids):
             resume.begin(self.home, ids[name], self.now + timedelta(minutes=minute))
             resume.stop(self.home, f"line of {name}", self.now + timedelta(minutes=minute))
-        resume.begin(self.home, ids["letter"], self.now + timedelta(minutes=9))
-        resume.finish(self.home, self.now + timedelta(minutes=9), repeats=False)
         resume.begin(self.home, ids["church"], self.now + timedelta(minutes=10))
         late = self.now + timedelta(minutes=20)
         evening, before = self.evening(late), resume.load(self.home, late)
-        self.assertEqual({i["title"]: (i["line"], i["finished"]) for i in evening["items"] + evening["loose"]},
-                         {"church": ("line of church", False), "speak": ("line of speak", False), "photos": ("line of photos", False),
-                          "later": ("line of later", False), "letter": ("", True)})
+        self.assertEqual({i["title"]: i["line"] for i in evening["items"] + evening["loose"]},
+                         {name: f"line of {name}" for name in ids})
         self.assertNotIn("line of", day.build_prompt({**self.view(), "have": 60}, "goals"))  # never sent
         self.assertNotIn("line of", json.dumps(self.view()))
         next(i for i in evening["items"] if i["title"] == "church")["line"] = "a better line"
         self.close(evening, late, church="tomorrow", speak="done", photos="let_go", letter="done")
         after = resume.load(self.home, late)
         self.assertEqual({k: v["line"] for k, v in after["places"].items()}, {ids["church"]: "a better line", ids["later"]: "line of later"})
-        self.assertEqual((after["on"], after["finished"]), (None, {}))
+        self.assertIsNone(after["on"])
         self.assertNotIn("line", self.text("church"))
         self.undo(late)
         restored = resume.load(self.home, late)
-        self.assertEqual({k: restored[k] for k in ("on", "places", "finished")}, {k: before[k] for k in ("on", "places", "finished")})
+        self.assertEqual({k: restored[k] for k in ("on", "places")}, {k: before[k] for k in ("on", "places")})
 
     def test_a_crash_while_closing_can_be_undone(self):
         self.evening_tasks()

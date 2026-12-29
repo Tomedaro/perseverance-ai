@@ -117,7 +117,7 @@ def loose_rows(snapshot: Mapping[str, Any], zone: ZoneInfo, day: date) -> list[d
         if not is_open(task) or task.get("recurrence"):
             continue
         row = {"id": row_id(task), "title": task["title"], "project": first_project(task), "estimate": estimate(task),
-               "carried_from": None, "action": "start"}
+               "carried_from": None, "due": (task.get("due") or "")[:10], "action": "start"}
         when = local_time(task.get("scheduled"), zone)
         if when and when[0] < day:
             carried.append((when, {**row, "carried_from": short_day(when[0])}))
@@ -125,6 +125,17 @@ def loose_rows(snapshot: Mapping[str, Any], zone: ZoneInfo, day: date) -> list[d
             unscheduled.append((task.get("dateModified") or "", row))
     return [row for part in (carried, unscheduled)
             for _, row in sorted(part, key=lambda item: item[0], reverse=True)]
+
+
+def ahead_rows(snapshot: Mapping[str, Any], zone: ZoneInfo, day: date) -> list[dict[str, Any]]:
+    """What waits for a day after this one, the nearest first."""
+    found = []
+    for task in snapshot["tasks"]:
+        when = local_time(task.get("scheduled"), zone)
+        if is_open(task) and not task.get("recurrence") and when and when[0] > day:
+            found.append((when, task["title"].casefold(), {"id": row_id(task), "title": task["title"], "project": first_project(task), "estimate": estimate(task),
+                          "when": " ".join(filter(None, (short_day(when[0]), when[1]))), "day": when[0].isoformat(), "action": "start"}))
+    return [row for *_, row in sorted(found, key=lambda item: item[:2])]
 
 
 def completion_days(task: Mapping[str, Any]) -> set[date]:
@@ -176,6 +187,7 @@ class TaskProposal:
     scheduled: str | None = None
     time_estimate: int | None = None
     project: str | None = None
+    body: str = ""
 
 
 def done_status(vault: Path) -> str:
@@ -293,7 +305,7 @@ def render_task(vault: Path, task: TaskProposal, *, created: datetime) -> str:
     if task.project:
         lines += [f"{names['projects']}:", f"  - {json.dumps(task.project, ensure_ascii=False)}"]
     lines += [f"{names['dateCreated']}: {json.dumps(stamp)}", f"{names['dateModified']}: {json.dumps(stamp)}",
-              "tags:", f"  - {str(settings.get('taskTag') or 'task').lstrip('#')}", "createdBy: perseverance-planning", "---", ""]
+              "tags:", f"  - {str(settings.get('taskTag') or 'task').lstrip('#')}", "createdBy: perseverance-planning", "---", *([task.body, ""] if task.body else [""])]
     return "\n".join(lines)
 
 

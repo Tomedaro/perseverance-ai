@@ -4,6 +4,7 @@ import QtQuick
 
 // Days are local "2026-12-27" strings, times of day are minutes since midnight. A day is not always 24 hours long.
 Singleton {
+    readonly property var lengths: [5, 15, 30, 60, 90]  // what a task may be said to take
     function dayAt(n) { let d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n) }
     function before(s, n) { let d = fromIso(s); return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() - n)) }
     function between(a, b) { return Math.round((fromIso(b) - fromIso(a)) / 864e5) }

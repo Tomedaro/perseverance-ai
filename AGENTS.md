@@ -18,7 +18,7 @@ A home panel on the user's laptop, with a small phone part: catch a thought, pla
 
 |Feature|Page|Engine (`python/ai_system/`)|Panel section|
 |---|---|---|---|
-|The rooms, NOW, goals, loose ends|[home](docs/features/home.md)|`home.py`, `today.py` (what is planned for now), `goals.py`|`states walk goals`|
+|The rooms, NOW, goals, loose ends|[home](docs/features/home.md)|`home.py`, `today.py` (what is planned for now), `goals.py`, `change.py` (one change to one task)|`states walk tasks goals`|
 |Plan the day, close the day|[day](docs/features/day.md)|`day.py`|`plan close`|
 |START, what it opens, coming back, the Coach card|[start](docs/features/start.md)|`start.py`, `kits.py` (what it opens), `desktop.py`, `resume.py`, `stuck.py`, `prepare.py`|`resume coach prepare`|
 |Thoughts and answers|[catch](docs/features/catch.md)|`catch.py`, `phone-catch/`|`catch`|
@@ -37,7 +37,7 @@ Shared, and the only place for what they do; look here before writing a helper:
 |`tasks.py`|What a row shows of a task, and every change to a task note|
 |`notes.py`|Allowed paths, headings (`outline`), links to Obsidian|
 |`files.py`|Writing files whole, reading JSON, the two refusals: `Told` is shown to the user, `Refused` has a code|
-|`daybook.py`|What planning a day and the conversation share: private state, one counted question, rows with a revision|
+|`daybook.py`|What planning a day and the conversation share: private state, one counted question, rows with a revision, taking labels out of an answer|
 |`model.py`|`Question`: one question to ChatGPT, or to Claude where the user chose it, and what he is told without an answer|
 |`settings.py`|What belongs to the user: vault, models, the hours of his day (the panel gets them in the home view)|
 
@@ -45,12 +45,13 @@ Tasks are read through `tasknotes_reader.py`, which runs `integrations/tasknotes
 
 ## Rules
 
-- **The user's notes change only on the press that says so:** KEEP THIS DAY, CLOSE THE DAY, ADD TO PLAN, LET GO, REACHED, ACCEPT in the conversation, a paper carried to a shelf in the house, or a choice in the attic. Only the named fields change, every other byte stays, a note that changed meanwhile is left alone, and it can be undone. Folders of its own in the vault, `Perseverance/Catch` and `Perseverance/Phone`, hold what goes between laptop and phone.
+- **The user's notes change only on the press that says so:** KEEP THIS DAY, CLOSE THE DAY, ADD TO PLAN, + TASK, a change to one task (DONE, LET GO, another day, a length), REACHED, ACCEPT in the conversation, a paper carried to a shelf in the house, or a choice in the attic. Only the named fields change, every other byte stays, a note that changed meanwhile is left alone, and it can be undone. Folders of its own in the vault, `Perseverance/Catch` and `Perseverance/Phone`, hold what goes between laptop and phone.
 - **A model only proposes.** Code checks what comes back and shows it; nothing is written because a model said so.
 - **What goes to a model** is listed on each feature's page. A new kind of data, a new permission or a new moment to call one needs the user's yes and a page in `docs/adr/`.
 - **Nothing starts by itself** except the two reminders at fixed times, the answers to caught thoughts, one visit for the title of a caught page, and the pause before a site he named, while something is planned. No other model, account or paid service is used when one fails.
 - **A start is a press, not work done.** Goals light up only from tasks marked done. No streaks, scores or blame.
 - **Two tasks at the same time stay a question.** Code never picks one.
+- **What can be done with a task does not depend on the room.** It is one entry in `change.py` and one key in `TaskMore.qml`, never something a single view can do. Which question each room answers: [home](docs/features/home.md#what-each-room-is-for).
 - QML decides nothing about tasks. It shows what the engine sent and calls it back.
 - The vault, `~/.local/state/perseverance-ai` and the recordings are private: never in a test, a commit or a log. `chatgpt-bundles/` is ignored by Git and may hold them.
 

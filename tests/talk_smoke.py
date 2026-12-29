@@ -182,7 +182,7 @@ class Talk(Scratch):
             self.assertIn("  - archived\n", self.text("photos"))
             self.assertIn("Twice a week.", self.note.read_text())
             self.assertTrue((self.vault / tasks.tasks_folder(self.vault) / "Ask Marie.md").is_file())
-            loose = home.read_home(self.vault, self.now, kit_dir=self.tmp, state_dir=self.home).view["loose"]["rows"]
+            loose = home.read_home(self.vault, self.now, kit_dir=self.tmp, state_dir=self.home).view["loose"]
             self.assertNotIn("photos", [r["title"] for r in loose])
             for one in order:
                 self.assertEqual(self.back(one), {"ok": True})
@@ -226,7 +226,7 @@ class Talk(Scratch):
         self.assertIn('status: "done"', self.text("letter").replace("'", '"'))
         self.assertIn("2026-11-28", self.text("letter"))
         view = home.read_home(self.vault, self.now, kit_dir=self.tmp, state_dir=self.home).view
-        self.assertEqual({r["title"] for r in view["loose"]["rows"]} & {"letter", "photos"}, set())
+        self.assertEqual({r["title"] for r in view["loose"]} & {"letter", "photos"}, set())
         self.assertEqual(view["goals"]["rows"][0]["days"], 0)
         self.assertEqual(evening_done(self), ["letter"])
         for one in found:

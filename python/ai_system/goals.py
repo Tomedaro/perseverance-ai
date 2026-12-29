@@ -174,6 +174,12 @@ def answered(state_dir: Path, goal: Goal, today: date) -> None:
     write_state(state_dir / "goal-asked.json", {**_asked(state_dir), goal.name: {"since": f"{today}", "reached": _reached(goal)}})
 
 
+def moved_by(vault: Path, state_dir: Path, projects: set[str]) -> list[str]:
+    """The goals that something finished for these projects counts for."""
+    links = load_links(state_dir)
+    return [goal.name for goal in own_goals(read_goals_note(vault)[0] or "", links) if projects & goal_projects(goal.name, links)]
+
+
 def attention(state_dir: Path, found: Sequence[Goal], days: Mapping[str, int | None], today: date) -> tuple[str, str, str] | None:
     """(goal, "reached", milestone) or (goal, "quiet", ""): the one goal home asks about, if any.
 

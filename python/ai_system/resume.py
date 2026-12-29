@@ -5,8 +5,7 @@ A start is what the user pressed, not evidence of work.
 
     on        the task that was started last, until it is stopped, finished or another one is started
     places    for each task: one line in the user's words (may be empty) and when it was left
-    finished  tasks the user called finished, and the day; the evening close offers them as done
-    before    the same three as they were before the last stop, finish, forget or changed line, for undo
+    before    the same two as they were before the last stop, forget or changed line, for undo
 """
 from __future__ import annotations
 
@@ -33,15 +32,14 @@ def _number(value: Any) -> bool:
 
 def _valid(data: Any) -> dict[str, Any]:
     data = data if isinstance(data, dict) else {}
-    on, places, finished = data.get("on"), data.get("places"), data.get("finished")
+    on, places = data.get("on"), data.get("places")
     if not (isinstance(on, dict) and isinstance(on.get("id"), str) and _number(on.get("at"))):
         on = None
     return {
         "on": on and {"id": on["id"], "at": on["at"], "workspace": on.get("workspace"), "session": on.get("session")},
         "places": {k: {"line": v["line"], "at": v["at"], "started": v.get("started") is True}
                    for k, v in (places.items() if isinstance(places, dict) else ())
-                   if isinstance(v, dict) and isinstance(v.get("line"), str) and _number(v.get("at"))},
-        "finished": {k: v for k, v in (finished.items() if isinstance(finished, dict) else ()) if isinstance(v, str)}}
+                   if isinstance(v, dict) and isinstance(v.get("line"), str) and _number(v.get("at"))}}
 
 
 def _read(state_dir: Path) -> dict[str, Any]:
@@ -51,8 +49,8 @@ def _read(state_dir: Path) -> dict[str, Any]:
 
 def _save(state_dir: Path, state: dict[str, Any], before: dict[str, Any] | None = None) -> None:
     latest = sorted(state["places"].items(), key=lambda item: item[1]["at"])[-MAX_PLACES:]
-    write_state(state_dir / "resume.json", {"on": state["on"], "places": dict(latest), "finished": state["finished"],
-                                            "before": before and {k: before[k] for k in ("on", "places", "finished")}})
+    write_state(state_dir / "resume.json", {"on": state["on"], "places": dict(latest),
+                                            "before": before and {k: before[k] for k in ("on", "places")}})
 
 
 def load(state_dir: Path, now: datetime) -> dict[str, Any]:
@@ -61,8 +59,6 @@ def load(state_dir: Path, now: datetime) -> dict[str, Any]:
     on = state["on"]
     if on and closing_day(datetime.fromtimestamp(on["at"], now.tzinfo)) != closing_day(now):
         _leave(state, on["at"], started=True)
-    today = closing_day(now).isoformat()
-    state["finished"] = {k: v for k, v in state["finished"].items() if v == today}
     return state
 
 
@@ -86,7 +82,6 @@ def begin(state_dir: Path, row_id: str, now: datetime) -> None:
     if state["on"] and state["on"]["id"] != row_id:
         _leave(state, now.timestamp(), started=False)
     state["on"] = {"id": row_id, "at": now.timestamp(), "workspace": None, "session": None}
-    state["finished"].pop(row_id, None)
     _save(state_dir, state)
 
 
@@ -103,19 +98,6 @@ def stop(state_dir: Path, line: Any, now: datetime) -> bool:
         return False
     state["places"][state["on"]["id"]] = {"line": clean(line), "at": now.timestamp(), "started": False}
     state["on"] = None
-    _save(state_dir, state, before)
-    return True
-
-
-def finish(state_dir: Path, now: datetime, *, repeats: bool) -> bool:
-    """`repeats`: the evening close cannot tick a repeating task, so it is not marked for it."""
-    before, state = load(state_dir, now), load(state_dir, now)
-    if not state["on"]:
-        return False
-    row_id, state["on"] = state["on"]["id"], None
-    state["places"].pop(row_id, None)
-    if not repeats:
-        state["finished"][row_id] = closing_day(now).isoformat()
     _save(state_dir, state, before)
     return True
 
@@ -153,7 +135,7 @@ def snapshot(state_dir: Path, row_ids: list[str], now: datetime) -> dict[str, An
     """What closing the day is about to change, for its undo."""
     state = load(state_dir, now)
     return {"on": state["on"] if state["on"] and state["on"]["id"] in row_ids else None,
-            "places": {i: state["places"].get(i) for i in row_ids}, "finished": {i: state["finished"].get(i) for i in row_ids}}
+            "places": {i: state["places"].get(i) for i in row_ids}}
 
 
 def close_day(state_dir: Path, choices: Mapping[str, str], lines: Mapping[str, Any], now: datetime) -> None:
@@ -164,7 +146,6 @@ def close_day(state_dir: Path, choices: Mapping[str, str], lines: Mapping[str, A
     for row_id, choice in choices.items():
         if state["on"] and state["on"]["id"] == row_id:
             _leave(state, now.timestamp(), started=False)
-        state["finished"].pop(row_id, None)
         old = state["places"].get(row_id)
         if choice != "tomorrow":
             state["places"].pop(row_id, None)
@@ -177,12 +158,11 @@ def restore(state_dir: Path, old: Any, now: datetime) -> None:
     if not isinstance(old, dict):
         return
     state = load(state_dir, now)
-    for part in ("places", "finished"):
-        for row_id, value in (old.get(part) or {}).items():
-            if value is None:
-                state[part].pop(row_id, None)
-            else:
-                state[part][row_id] = value
+    for row_id, value in (old.get("places") or {}).items():
+        if value is None:
+            state["places"].pop(row_id, None)
+        else:
+            state["places"][row_id] = value
     state["on"] = state["on"] or old.get("on")
     _save(state_dir, _valid(state))
 
@@ -199,7 +179,7 @@ def when(at: float, now: datetime) -> str:
 
 def view(state: dict[str, Any], tasks: Mapping[str, dict[str, Any]], now: datetime, session: str | None) -> dict[str, Any]:
     """The started task and the latest place, among `tasks`: the open ones, by row ID, with what the card shows."""
-    on, places = state["on"], {k: v for k, v in state["places"].items() if k in tasks and k not in state["finished"]}
+    on, places = state["on"], {k: v for k, v in state["places"].items() if k in tasks}
     if on and on["id"] in tasks:
         return {"on": {**tasks[on["id"]], "id": on["id"], "since": datetime.fromtimestamp(on["at"], now.tzinfo).strftime("%H:%M"),
                        "line": places.get(on["id"], {"line": ""})["line"],

@@ -9,17 +9,17 @@ Room {
     property string detailed: ""
     readonly property var home: panel.viewData
     readonly property bool trouble: panel.crashed || (!!home && home.state === "incomplete")
-    readonly property var todays: home ? home.today.rows.map((r, k) => Object.assign({n:k + 1}, r)).filter(r => r.status !== "done" && !r.finished) : []
+    readonly property var todays: home ? home.today.rows.map((r, k) => Object.assign({n:k + 1}, r)).filter(r => r.status !== "done") : []
     // What can be offered, in this order: where he was, what is planned for now, the rest of today, the loose ends.
     readonly property var offers: {
         if (!home || trouble || panel.problems) return [];
         let found = [], place = panel.onTask || panel.placeTask;
         let add = (kind, rows) => { for (let r of rows) if (!found.some(o => o.row.id === r.id)) found.push({kind:kind, row:r}) };
         if (panel.placeTop) add("place", [place]);
-        add("now", home.now.filter(r => !r.finished));
+        add("now", home.now);
         add("today", todays);
         if (place) add("place", [place]);
-        add("loose", home.loose.rows);
+        add("loose", home.loose);
         return found;
     }
     // Two things planned for the same time stay a question.
@@ -43,13 +43,11 @@ Room {
             if (offer) card.item.press(); else if (ending) panel.closeDay(); else if (!asks && home && !trouble && !panel.problems) { if (home.closed) planNext(); else panel.plan() }
         }
         else if (typed === "x") another();
-        else if (typed === "d") toggleDetails();
-        else if (typed === "o" && offer) panel.action("open", offer.row);
-        else if (typed === "l" && offer && offer.kind === "loose") panel.action("let-go", offer.row);
+        else if (typed === "m") toggleDetails();
+        else if (typed === "d" && panel.onTask && offer && offer.row.id === panel.onTask.id) panel.finishTask();
         else if (typed === "s" && panel.onTask) panel.stopHere();
-        else if (typed === "f" && panel.onTask) panel.finishTask();
         else if (typed === "n" && (panel.onTask || panel.placeTask)) panel.carryOn();
-        else return;
+        else if (!offer || !panel.taskKey(typed, offer.row)) return;
         event.accepted = true;
     }
     Landscape {
@@ -101,7 +99,7 @@ Room {
     RowLayout {
         visible: view.panel.placeSay !== ""; Layout.fillWidth: true
         Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; text: view.panel.placeSay; size: 22; color: Theme.p.hi }
-        Key { visible: view.panel.placeUndo; label: "UNDO"; onPressed: view.panel.setPlace(["undo-place"], null, "Undone.", false) }
+        Key { visible: view.panel.placeUndo !== ""; label: "UNDO"; onPressed: view.panel.undoPlace() }
     }
     Loader { active: view.askRow !== null && view.panel.preparing === "" && view.panel.kept === "" && view.panel.learning === null; visible: active; Layout.fillWidth: true; sourceComponent: Component { PrepareAsk { panel: view.panel; row: view.askRow || ({id:"", title:"", prepare:{language:""}}) } } }
     Told { visible: view.panel.prepareSay !== ""; text: view.panel.prepareSay }

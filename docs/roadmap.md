@@ -11,7 +11,7 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 |[YouTube and AsuraScans on the laptop](features/pause.md)|built, on trial until 18 January|
 |[PipePipe on the phone](features/pause.md#on-the-phone)|on trial with the laptop|
 |[AsuraScans in Fennec on the phone](features/pause.md#on-the-phone)|works on his phone; on trial with the others|
-|[The rooms of the panel](features/home.md)|in place of one long page; asked for by him on 28 December|
+|[The rooms of the panel](features/home.md)|in place of one long page; asked for by him on 28 December. Since 29 December every room can finish and change a task|
 |[Looking back](features/past.md)|on trial until 18 January|
 |[The house in Obsidian](features/house.md)|asked for by him on 29 December; on trial until 19 January|
 |[The attic](features/attic.md)|asked for by him on 29 December; on trial until 19 January|

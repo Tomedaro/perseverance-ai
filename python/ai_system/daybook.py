@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import sys
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from . import home, tasks
 from .files import Refused, Told, read_json, write_state
@@ -73,3 +74,9 @@ def ask(question: Question, prompt: str, check: Callable[[Any], Any], model: Any
     except Refused as error:
         print(f"perseverance-day: {error.code}", file=sys.stderr)
         raise Told(question.told(error.code, error.detail, who)) from error
+
+
+def without_labels(text: str, called: Mapping[str, str]) -> str:
+    """The labels are the prompt's, and other ones in the next prompt. A model was seen to write them to him all the same."""
+    text = re.sub(r"\s*\(([A-Z]\d+(?:[\s,;/]+[A-Z]\d+)*)\)", lambda m: "" if set(re.findall(r"[A-Z]\d+", m[1])) <= set(called) else m[0], text)
+    return re.sub(r"\b[A-Z]\d+\b", lambda m: f"“{called[m[0]]}”" if m[0] in called else m[0], text)

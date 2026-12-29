@@ -1,7 +1,7 @@
 """Home panel engine (change 0014, ADR 0013): one JSON view of home, and the panel's actions.
 
 The Quickshell panel only renders what `perseverance-home view` prints and asks this module to run actions. Of the
-vault only LET GO writes, apart from the plan for the phone in a folder of its own, and no model is started. Recency comes only from completions recorded in TaskNotes.
+vault only a change to one task writes (change.py), apart from the plan for the phone in a folder of its own, and no model is started. Recency comes only from completions recorded in TaskNotes.
 """
 from __future__ import annotations
 
@@ -10,22 +10,21 @@ import json
 import os
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Collection, Mapping
+from typing import Any, Callable, Mapping
 from zoneinfo import ZoneInfo
 
-from . import catch, goals, kits, model, past, pause, prepare, resume, settings, tasks, today
-from .files import Told, read_json, replace_file, write_state
+from . import catch, change, goals, kits, model, past, pause, prepare, resume, settings, tasks, today
+from .files import Told, read_json, write_state
 from .notes import Target, note_headings, resolve_note, target_uri
 from .reminders import marked_days
 from .start import Desktop, Session
 from .tasknotes_reader import MAX_TASKS, read_snapshot
 
 MAX_TODAY_ROWS = 8
-MAX_LOOSE_ROWS = 8
-MAX_GOAL_TASKS = 20
+MAX_ROWS = 500  # of one list: the panel shows all of them, in parts
 SETTLE_PASSES = 12  # one per second after Start; see start.Session.settle
 START_GUARD_SECONDS = 10  # a second press on START within these does nothing
 INCOMPLETE_MESSAGE = "Couldn't read the full plan."
@@ -75,8 +74,8 @@ class Home:
     vault: Path
     view: dict[str, Any]
     notes: Mapping[str, str]  # every row ID shown, and its note
-    loose: Collection[str]  # the loose ends by row ID: what may be let go
-    tasks: Mapping[str, dict[str, Any]]  # every open task by row ID: what Start and Resume may act on
+    tasks: Mapping[str, dict[str, Any]]  # every open task by row ID: what may be started and changed
+    known: Mapping[str, dict[str, Any]]  # finished ones too: what START opens can still be learned from one
     kits: Mapping[str, kits.Kit]
 
 
@@ -94,7 +93,7 @@ def _with_local(row: dict[str, Any], task: Mapping[str, Any] | None, local: Loca
             "scope": next(iter(_scope(task, local.kits)), None) if task else None,
             "prepare": prepare.view(local.prepared, task, full=full),
             **({} if full else {"line": local.left["places"].get(row["id"], {"line": ""})["line"],
-                                "finished": row["id"] in local.left["finished"]})}
+                                "repeats": bool(task and task.get("recurrence"))})}
 
 
 def _now_rows(view: today.TodayView) -> list[dict[str, Any]]:
@@ -133,9 +132,9 @@ def _goal_rows(text: str, links: Mapping[str, list[str] | None], snapshot: Mappi
     for goal in goals.own_goals(text, links):
         wanted = goals.goal_projects(goal.name, links)
         level, days, label = goals.recency(tasks.last_completion(snapshot["tasks"], wanted, now.date()), now.date())
-        under = [{"id": tasks.row_id(t), "title": t["title"], "when": " ".join(filter(None, (tasks.short_day(when[0]), when[1]))) if when else ""}
+        under = [{"id": tasks.row_id(t), "title": t["title"], "repeats": bool(t.get("recurrence")), "when": " ".join(filter(None, (tasks.short_day(when[0]), when[1]))) if when else ""}
                  for when, t in open_tasks if wanted & tasks.names_of(t)]
-        rows.append({"name": goal.name, "tasks": under[:MAX_GOAL_TASKS], "open": len(under), "recency": level, "days": days, "label": label,
+        rows.append({"name": goal.name, "tasks": under[:MAX_ROWS], "open": len(under), "recency": level, "days": days, "label": label,
                      "projects": goals.shown_projects(goal.name, links, in_use), "matched": bool(wanted & everywhere),
                      "milestones": [{"text": words, "done": done} for words, done in goal.milestones], "next": next_step(wanted)})
     return rows
@@ -145,14 +144,12 @@ def build_home(vault: Path, snapshot: Mapping[str, Any], now: datetime, local: L
     """Pure: the home view from one snapshot, the goals note and local state."""
     found = today.choose_view(snapshot, now, local.kits)
     open_tasks = {tasks.row_id(t): t for t in snapshot["tasks"] if tasks.is_open(t)}
-    finished = local.left["finished"]
 
     now_rows = _now_rows(found)
     today_rows = tasks.today_rows(snapshot, now.tzinfo, now.date(), {row["id"] for row in now_rows})
-    # What was called finished waits for the evening close, not among the loose ends.
-    loose = [row for row in tasks.loose_rows(snapshot, now.tzinfo, now.date()) if row["id"] not in finished]
-    now_rows, today_rows, loose_rows = ([_with_local(row, open_tasks.get(row["id"]), local) for row in rows]
-                                        for rows in (now_rows, today_rows, loose))
+    now_rows, today_rows, loose_rows, ahead_rows = (
+        [_with_local(row, open_tasks.get(row["id"]), local) for row in rows] for rows in
+        (now_rows, today_rows, tasks.loose_rows(snapshot, now.tzinfo, now.date()), tasks.ahead_rows(snapshot, now.tzinfo, now.date())))
     cards = {id: _with_local({"title": task["title"], "project": tasks.first_project(task), "repeats": bool(task.get("recurrence"))},
                              task, local, full=True)
              for id, task in open_tasks.items()}
@@ -166,7 +163,7 @@ def build_home(vault: Path, snapshot: Mapping[str, Any], now: datetime, local: L
         "hours": settings.HOURS, "pause_sites": settings.PAUSE_SITES,
         "now": now_rows,
         "today": {"rows": today_rows[:MAX_TODAY_ROWS], "more": max(0, len(today_rows) - MAX_TODAY_ROWS)},
-        "loose": {"rows": loose_rows[:MAX_LOOSE_ROWS], "more": max(0, len(loose_rows) - MAX_LOOSE_ROWS)},
+        "loose": loose_rows[:MAX_ROWS], "ahead": ahead_rows[:MAX_ROWS],
         "goals": {"note": goals_text is not None, "rows": goal_rows,
                   "projects": sorted({*tasks.projects_in_use(snapshot["tasks"]), *(p for g in goal_rows for p in g["projects"])}, key=str.casefold),
                   "not_goals": [g.name for g in goals.parse_goals(text) if local.links.get(g.name, []) is None]},
@@ -176,11 +173,11 @@ def build_home(vault: Path, snapshot: Mapping[str, Any], now: datetime, local: L
     }
     if found.state == "incomplete":
         view["message"] = why_incomplete(snapshot)
-    shown = [row["id"] for row in now_rows + today_rows + loose_rows] + [g["next"]["id"] for g in goal_rows if g["next"]] + \
+    shown = [row["id"] for row in now_rows + today_rows + loose_rows + ahead_rows] + [g["next"]["id"] for g in goal_rows if g["next"]] + \
         [t["id"] for g in goal_rows for t in g["tasks"]] + \
         [card["id"] for card in view["resume"].values() if card]
-    return Home(vault, view, {id: id.partition(":")[2] for id in shown}, {row["id"] for row in loose},
-                open_tasks, local.kits)
+    return Home(vault, view, {id: id.partition(":")[2] for id in shown},
+                open_tasks, {tasks.row_id(t): t for t in snapshot["tasks"] if t.get("archived") is not True}, local.kits)
 
 
 def read_home(vault: Path, now: datetime, *, kit_dir: Path, state_dir: Path) -> Home:
@@ -311,29 +308,6 @@ def open_goals(vault: Path, name: str | None, launch: Callable[[str], None]) -> 
     launch(target_uri(vault, Target(goals.GOALS_NOTE, name or None)))
 
 
-def let_go(home: Home, row_id: str, state_dir: Path, now: datetime) -> None:
-    """Archives the task. The way back is stored first, for the last one only."""
-    if row_id not in home.loose:
-        raise Told(STALE)
-    path = resolve_note(home.vault, home.notes[row_id])
-    try:
-        before = tasks.read_note(path)
-        after = tasks.archive(before, tasks.field_names(home.vault), tasks.archive_tag(home.vault), now.isoformat(timespec="milliseconds"))
-    except ValueError as error:
-        raise Told("That note is written in a way I can’t change safely. Archive it in Obsidian.") from error
-    write_state(state_dir / "let-go.json", {"id": row_id, "before": before, "after": after})
-    replace_file(path, after)
-
-
-def undo_let_go(vault: Path, row_id: str, state_dir: Path) -> None:
-    last, path = read_json(state_dir / "let-go.json", 8 * tasks.MAX_NOTE), resolve_note(vault, row_id.partition(":")[2])
-    if last.get("id") != row_id or path is None:
-        raise Told("Nothing to undo.")
-    if path.read_bytes() != last["after"].encode():
-        raise Told("That note changed since, so I left it alone.")
-    replace_file(path, last["before"])
-
-
 def goal_answered(vault: Path, name: str, state_dir: Path, now: datetime) -> None:
     goal = next((g for g in goals.parse_goals(goals.read_goals_note(vault)[0] or "") if g.name == name), None)
     if goal is None:
@@ -364,13 +338,16 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--vault", type=Path, default=settings.VAULT)
     parser.add_argument("--timezone", default=settings.local_zone_name(), help="IANA zone (default: system)")
     sub = parser.add_subparsers(dest="command", required=True)
-    # On standard input: `stop` and `line` read {"line": …}, `remember` {"keep": […], "all": …}, `said` {"missing": …}.
-    for name in ("view", "back", "stop", "finish", "undo-place", "apps", "tell-phone", "look-back"):
+    # On standard input: `add` reads {"text": …}, `stop` and `line` {"line": …}, `remember` {"keep": […], "all": …}, `said` {"missing": …}.
+    for name in ("view", "back", "stop", "finish", "undo-place", "undo-change", "add", "apps", "tell-phone", "look-back"):
         sub.add_parser(name)
-    for name in ("start", "retry", "open", "let-go", "undo-let-go", "line", "forget", "remember", "said", "put-away"):
+    for name in ("start", "retry", "open", "line", "forget", "remember", "said", "put-away"):
         sub.add_parser(name).add_argument("row_id")
     for name in ("stop", "finish"):
         sub.choices[name].add_argument("--look", action="store_true", help="also name the open applications")
+    one = sub.add_parser("change", help="one change to one task: done, let-go, day:2026-12-27, no-day or length:15")
+    one.add_argument("row_id")
+    one.add_argument("what")
     sub.choices["retry"].add_argument("indexes", type=int, nargs="+")
     for name in ("said", "put-away"):
         sub.choices[name].add_argument("key", help="of the exercise it is about")
@@ -422,8 +399,8 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
         found = sorted(apps().values(), key=lambda app: app.name.casefold())
         return {"ok": True, "apps": [{"id": app.app_id, "name": app.name} for app in found]}
     if command == "remember":
-        chosen = said()
-        return {"ok": True, "opens": remember(home(), row, chosen["keep"], chosen["all"] is True, now=now, workspace=chosen["workspace"],
+        chosen, current = said(), home()
+        return {"ok": True, "opens": remember(replace(current, tasks=current.known), row, chosen["keep"], chosen["all"] is True, now=now, workspace=chosen["workspace"],
                                               kit_dir=kit_dir, apps=apps())}
     if command == "put-away":
         times = prepare.put_away(state_dir, row, args.key)
@@ -445,17 +422,27 @@ def _run(args: argparse.Namespace) -> dict[str, Any] | None:
         write_state(state_dir / "talk-with.json", {"who": args.who})
         return {"ok": True, "problem": model.missing_login(args.who)}
     if command == "finish":
-        on = home().view["resume"]["on"]
-        _done(on and resume.finish(state_dir, now, repeats=on["repeats"]))
-        return {"ok": True, **look}
+        current = home()
+        on = current.view["resume"]["on"]
+        _done(on)
+        if on["repeats"]:
+            resume.close_day(state_dir, {on["id"]: "done"}, {}, now)
+            return {"ok": True, "undo": False, "said": "Good. " + change.REPEATS + " Tick it there.", **look}
+        return {"ok": True, "undo": True, "said": change.change(vault, current.tasks[on["id"]], "done", state_dir, now), **look}
+    if command == "change":
+        task = home().tasks.get(row)
+        _done(task)
+        return {"ok": True, "said": change.change(vault, task, args.what, state_dir, now)}
+    if command == "add":
+        return {"ok": True, "said": change.add(vault, str(said()["text"]), state_dir, now)}
+    if command == "undo-change":
+        return {"ok": True, "said": change.undo(vault, state_dir, now)}
     {"back": lambda: back(state_dir, now=now, desktop=desktop()),
      "open": lambda: open_row(home(), row, launch),
      "open-goals": lambda: open_goals(vault, args.name, launch),
      "goal-answered": lambda: goal_answered(vault, args.goal, state_dir, now),
      "paused": lambda: pause.count(state_dir, args.site, args.choice, now),
      "pause-helped": lambda: pause.answer(state_dir, resume.closing_day(now), args.said),
-     "let-go": lambda: let_go(home(), row, state_dir, now),
-     "undo-let-go": lambda: undo_let_go(vault, row, state_dir),
      "stop": lambda: _done(resume.stop(state_dir, said()["line"], now)),
      "line": lambda: _done(resume.change_line(state_dir, row, said()["line"], now)),
      "forget": lambda: _done(resume.forget(state_dir, row, now)),

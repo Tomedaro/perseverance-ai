@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-27, by the user, with change 0021. Extended on 2026-12-28 at his request: ACCEPT on a card of [the conversation](0020-goals-conversation.md) that says "done" is a permission too, for that task.
+Accepted, 2026-12-27, by the user, with change 0021. Extended on 2026-12-28 at his request: ACCEPT on a card of [the conversation](0020-goals-conversation.md) that says "done" is a permission too, for that task. Extended on 2026-12-29 by [ADR 0024](0024-one-change-to-one-task.md): a press on DONE in any room is one as well.
 
 ## Context
 

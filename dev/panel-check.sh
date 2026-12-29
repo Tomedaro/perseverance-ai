@@ -6,7 +6,7 @@
 # way, and `click` finds a button by its label. Fixed waits are only for what the panel cannot know about.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-sections=(states walk listen catch attic plan close goals talk direction past resume coach prepare pause)
+sections=(states walk tasks listen catch attic plan close goals talk direction past resume coach prepare pause)
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
   # From this repository's pinned nixpkgs, so that the panel runs in the Quickshell and Qt it is installed with.
@@ -145,8 +145,36 @@ section_walk() {  # through the rooms by their doors, the arrows, letters and nu
   keys -k Up g; click 'OPEN THE NOTE'; toggle
   keys -k Escape
   printf '%s\n' '["start","task:kit"]' '["view"]' '["view"]' '["start","task:plain"]' '["view"]' '["view"]' '["open","task:kit"]' '["view"]' \
-    '["let-go","task:loose2"]' '["view"]' '["undo-let-go","task:loose2"]' '["view"]' '["open-goals"]' '["view"]' >"$tmp/expected"
+    '["change","task:loose2","let-go"]' '["view"]' '["undo-change"]' '["view"]' '["open-goals"]' '["view"]' >"$tmp/expected"
   same "$tmp/expected" "$FAKE_LOG" "keyboard calls"
+}
+
+section_tasks() {  # the same keys for a task in every room: done, another day, its length, let go, a new one; each taken back
+  day_vault
+  extra() { printf -- "---\nmdbase_type: task\nid: %s\ntitle: %s\nstatus: open\n%smodified: '2026-11-%02dT10:00:00Z'\ndateCreated: '2026-11-01T09:00:00Z'\n---\n" "$1" "$1" "$2" "$3" >"$DAY_VAULT/Tasks/$1.md"; }
+  for n in {1..15}; do extra "Errand $n" '' "$n"; done; extra 'Pay the rent' $'planned: \'2026-12-20\'\n' 20
+  real_home '# Goals\n## French\n'
+  photos="$DAY_VAULT/Tasks/Sort the photos.md"
+  finished() { grep -q '^status: "\?done' "$1" && grep -qF 'completedDate: "2026-12-15"' "$1" || fail "$2 is not done"; }
+  open_at tasks; keys c; shot tasks-caught; [[ -z $(ask find 'Errand 2' 1) ]] || fail "nothing is folded"
+  click '2 more ▸'; where 'Errand 2' >/dev/null; [[ -z $(ask find 'Pay the rent' 1) ]] || fail "a later task is loose"
+  click '▸ 1 planned for later'; where 'Pay the rent' >/dev/null; shot tasks-all
+  click 'Sort the photos'; click DONE; where 'Done: Sort the photos.' >/dev/null; finished "$photos" 'what was picked'; shot tasks-done
+  [[ -z $(ask find 'Sort the photos' 1) ]] || fail "a finished task is still loose"
+  click UNDO; where 'Taken back' >/dev/null; unchanged
+  click 'Sort the photos'; keys m; shot tasks-more; click TOMORROW; where '▾ 2 planned for later' >/dev/null
+  grep -qF "planned: \"$(date -d tomorrow +%F)\"" "$photos" || fail "it has no day"; keys u; unchanged
+  click 'Sort the photos'; [[ -n $(ask find TAKES 1) ]] || keys m; click 15m; grep -qx 'estimate: 15' "$photos" || fail "it has no length"
+  click 5m; click 'ANY'; keys u; unchanged
+  keys c -s 100 'Buy a lamp: 3 € / m' -s 100; click '+ TASK'; [[ $(notes | wc -l) == $(($(wc -l <"$tmp/notes-before") + 1)) ]] || fail "no task was made"; shot tasks-added
+  grep -rlqF 'Buy a lamp: 3 € / m' "$DAY_VAULT/Tasks" || fail "its words are lost"; keys u; unchanged
+  keys -k Escape; keys d; where 'Done: Go to the Chinese church.' >/dev/null; finished "$DAY_VAULT/Tasks/Go to the Chinese church.md" 'what NOW shows'; keys u; unchanged
+  keys m; shot tasks-now; click 'NO DAY'; keys u; unchanged
+  keys p; keys -k Down -k Down; keys d; where 'Done: ' >/dev/null; shot tasks-day; keys u; unchanged; where '1 of 3' >/dev/null 2>&1 || where '2 of 3' >/dev/null
+  keys w -s 100 'the photos are sorted' -s 100 -k Return; where 'Sort the photos' >/dev/null; shot tasks-told; unchanged
+  click DONE; finished "$photos" 'what he told the Council'; [[ -z $(ask find 'Sort the photos' 1) ]] || fail "it is still offered"; keys u; unchanged
+  keys -k Escape; keys g; click '▸ 1 open task'; point "$(where 'Describe your weekend aloud' 2) move"; shot tasks-goal; click DONE
+  where 'Done: Describe your weekend aloud. French moved forward' >/dev/null; keys u; unchanged
 }
 
 section_listen() {
@@ -177,8 +205,11 @@ section_catch() {  # the real engine on a scratch vault; then the plan card
   keys -k a; shot plan-added
   click 'https://example.invalid'; where 'Kept as you wrote it' >/dev/null; where 'OPEN THE PAGE' >/dev/null; shot link-open
   click 'ASK CHATGPT ABOUT IT'; where 'Not answered yet' >/dev/null    # nothing is sent before this
+  keys -k Return; held=$(ls "$CATCH_VAULT/TaskNotes/Tasks"); click 'https://example.invalid'; click 'MAKE IT A TASK'; where UNDO >/dev/null; shot catch-task
+  [[ $(ls "$CATCH_VAULT/TaskNotes/Tasks") != "$held" ]] || fail "no task was made of it"
+  click UNDO; [[ $(ls "$CATCH_VAULT/TaskNotes/Tasks") == "$held" ]] || fail "the task is still there"
   church=00000004-0000-4000-8000-000000000000 day=$(date -d '2 days' +%F)
-  printf 'read 00000001-0000-4000-8000-000000000000\nadd\nread %s\nplan %s %sT1045\nask 00000005-0000-4000-8000-000000000000\n' $church $church "$day" >"$tmp/expected"
+  printf 'read 00000001-0000-4000-8000-000000000000\nadd\nread %s\nplan %s %sT1045\nask 00000005-0000-4000-8000-000000000000\ndecide\nundecide\n' $church $church "$day" >"$tmp/expected"
   same "$tmp/expected" "$CATCH_LOG" "catch calls"
   grep -rqF '"text": "Why is glass clear? cgl"' "$CATCH_VAULT/Perseverance/Catch/thoughts" || fail "typed thought not saved"
   grep -qF "scheduled: \"${day}T10:45\"" "$CATCH_VAULT/TaskNotes/Tasks/Go to the Chinese church.md" || fail "planned task not created"
@@ -304,7 +335,9 @@ section_goals() {  # choose a project, take a heading out of the goals and bring
   click '▸ choose a project'; click 'NOT A GOAL'; shot goals-hidden
   linked '{"Speak French at work": [], "Constraints": null}'
   click Constraints; shot goals-back
-  linked '{"Speak French at work": [], "Constraints": []}'; unchanged
+  linked '{"Speak French at work": [], "Constraints": []}'
+  click '+ ADD MILESTONES'; where '“Speak French at work” has no milestones' >/dev/null; keys -k Escape -s 100 -k Escape
+  click 'FIND ONE'; where '“Speak French at work” has no next step' >/dev/null; shot goals-lacking; unchanged
 }
 
 section_attic() {  # the things and the curtain; the detective and the case; the sky; the box; the evening round with undo
@@ -450,7 +483,7 @@ sys.exit(found != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/tod
   left "[null, {\"$weekend\": \"Start with Saturday\"}]"
   keys -k Return; shot coach-done                                 # YES, NEXT TIME
   opens '[[["French"], ["anki.desktop", "zen.desktop"], 0]]'
-  toggle; keys xd; shot coach-home                                # past the church, which is planned for now
+  toggle; keys xm; shot coach-home                                # past the church, which is planned for now
   click '▸ CONTINUE OPENS'; click '+ AN APP OR PAGE'
   keys 'kiw'; shot coach-adding; keys -k Return
   click '+ AN APP OR PAGE'; keys 'www.lemonde.fr/langue' -s 100 -k Return
@@ -460,9 +493,10 @@ sys.exit(found != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/tod
   click "I'M STUCK"; keys 'I forgot the words' -s 100 -k Return; shot coach-step
   click "I'LL DO THAT"
   left "[\"$weekend\", {\"$weekend\": \"Say one sentence: where were you on Saturday at ten?\"}]"
-  click FINISHED; shot coach-finished                             # nothing is asked: the answer is known
-  left '[null, {}]'
-  toggle; keys -k Left; click 'Sort the photos'; shot coach-row   # a loose end can be set up before it is ever started
+  unchanged; click DONE; shot coach-finished                      # nothing is asked: the answer is known
+  left '[null, {}]'; grep -qF 'completedDate: "2026-12-15"' "$DAY_VAULT/Tasks/$weekend" || fail "it is not done"
+  click UNDO; unchanged; left "[\"$weekend\", {\"$weekend\": \"Say one sentence: where were you on Saturday at ten?\"}]"
+  toggle; keys -k Left; click 'Sort the photos'; shot coach-row; keys m   # a loose end can be set up before it is ever started
   click 'OPENS…'; shot coach-row-open; click 2; click SAVE
   opens '[[["French"], ["anki.desktop", "zen.desktop", "kiwix.desktop", "https://www.lemonde.fr/langue"], 4], [[], [], 2]]'
   printf '["smaller", {"title": "Describe your weekend aloud", "words": "I forgot the words", "before": []}]\n' >"$tmp/expected"
@@ -497,7 +531,7 @@ sys.exit(found != json.loads(sys.argv[2]))' "$XDG_STATE_HOME/perseverance-ai/hom
   click 'NOT THIS'; shot prepare-away
   click 'BRING IT BACK'; click 'NOT THIS'; click 'STOP PREPARING'; shot prepare-off
   prepared '[{"French": false}, {}, {"French": ["to refuse"]}]'
-  toggle; keys d; click '▸ OPENS NOTHING YET'; shot prepare-opens; click 'SOMETHING TO SAY'; click BACK  # switched on again
+  toggle; keys m; click '▸ OPENS NOTHING YET'; shot prepare-opens; click 'SOMETHING TO SAY'; click BACK  # switched on again
   prepared '[{"French": true}, {"Describe your weekend aloud.md": "Qui avez-vous vu dimanche ?"}, {"French": ["to refuse"]}]'
   shot prepare-on; stop_panel
   grep -qF 'Around B1.' "$DAY_LOG.prompts" || fail "the goal was not sent"

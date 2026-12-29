@@ -15,7 +15,6 @@ ColumnLayout {
     property string opened: ""    // the thought shown in full
     property string deleting: ""      // DELETE was pressed once
     property bool earlierShown: false
-    property bool keepPrivate: false
     // The open plan card (change 0019). planDay: "" = no day, "?" = its day has passed and a new one is needed.
     property string planFor: ""       // a remark whose ADD TO PLAN was pressed
     property string planDay: ""
@@ -26,7 +25,6 @@ ColumnLayout {
     readonly property var rows: !thoughts ? [] : thoughts.rows.concat(thoughts.earlier.filter(r => r.id === opened))
         .sort((a, b) => b.at - a.at).concat(earlierShown ? thoughts.earlier.filter(r => r.id !== opened) : [])
     function reset() { opened = ""; deleting = ""; earlierShown = false }
-    function write() { field.start() }
     function read() {
         if (caughtProcess.running) { unread = true; return }
         caughtProcess.running = true;
@@ -50,6 +48,16 @@ ColumnLayout {
         if (planDay === "?" || (planDay !== "" && Days.daysTo(planDay) < 0)) { panel.say("Pick a day first."); return }
         act(["plan", row.id, planDay === "" ? "someday" : planDay + (planTime ? "T" + planTime.replace(":", "") : "")].concat(row.clash ? ["--new"] : []));
     }
+    // Any thought can become a task, as in the attic: on the day its words named, else among the loose ends.
+    function canBeTask(row) { return !row.plan && ["ready", "read", "waiting", "failed", "link"].includes(row.state) }
+    function makeTask(row) {
+        panel.call([panel.catcher, "decide"], {what:"plan", id:row.id}, "That couldn't become a task.", r => {
+            panel.say(r.ok ? r.said : r.error, r.ok ? notTask : null);
+            if (r.ok) opened = "";
+            read(); panel.dropDraft(); panel.refresh();
+        });
+    }
+    function notTask() { panel.call([panel.catcher, "undecide"], null, "Couldn't take that back.", r => { panel.say(r.ok ? r.said : r.error); read(); panel.dropDraft(); panel.refresh() }) }
     // Keys on an open card: ← → day, t time, a add.
     function key(event) {
         let s = list.selected;
@@ -62,16 +70,16 @@ ColumnLayout {
         else return false;
         return true;
     }
-    function act(args, text) {
+    // `line`: the field the text came from; it keeps the text until it is safely stored.
+    function act(args, text, line) {
         panel.call([panel.catcher].concat(args), text || "", "Couldn't save that. Try again.", r => {
             if (!r.ok) panel.say(r.error);
-            // The text stays in the field until it is safely stored.
-            else if (args[0] === "add") { if (field.text === text) field.text = ""; keepPrivate = false }
+            else if (line) line.stored(text);
             else if (args[0] === "plan") panel.refresh();
             read();
         });
     }
-    function add(text) { if (text.trim() !== "") act(keepPrivate ? ["add", "--private"] : ["add"], text) }
+    function add(text, line) { if (text.trim() !== "") act(line.hidden ? ["add", "--private"] : ["add"], text, line) }
     Timer { interval: 3000; repeat: true; running: panel.shown && !!view.thoughts && view.thoughts.rows.some(r => ["waiting", "adding"].includes(r.state)); onTriggered: view.read() }
     Process {
         id: caughtProcess
@@ -95,26 +103,8 @@ ColumnLayout {
         label: "CAUGHT"
         side: [plans ? plans + (plans === 1 ? " plan to check" : " plans to check") : "", ready ? ready + (ready === 1 ? " answer ready" : " answers ready") : "", waiting ? waiting + " on the way" : ""].filter(x => x).join(" · ")
     }
-    RowLayout {
-        Layout.fillWidth: true; Layout.topMargin: 4; Layout.bottomMargin: 2; spacing: 8
-        CardField {
-            id: field
-            Layout.fillWidth: true; eager: false; downLeaves: true; maximumLength: 8000; hint: "What crossed your mind?"
-            onEntered: view.add(text)
-            onLeave: panel.focusKeys()  // the text stays; Esc again closes the panel
-        }
-        Item {
-            implicitWidth: privateRow.implicitWidth; implicitHeight: 32
-            Row {
-                id: privateRow; anchors.verticalCenter: parent.verticalCenter; spacing: 7
-                Rectangle { width: 13; height: 13; anchors.verticalCenter: parent.verticalCenter; color: "transparent"; border.color: Theme.p.control; Rectangle { visible: view.keepPrivate; anchors.fill: parent; anchors.margins: 3; color: Theme.p.hi } }
-                Small { text: "private"; color: view.keepPrivate ? Theme.p.hi : Theme.p.muted }
-            }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: view.keepPrivate = !view.keepPrivate }
-        }
-        Key { implicitHeight: 32; label: "CATCH"; onPressed: view.add(field.text) }
-    }
     Small { visible: !!view.thoughts && !!view.thoughts.problem; text: view.thoughts && view.thoughts.problem ? view.thoughts.problem : ""; color: Theme.p.read; Layout.leftMargin: 10 }
+    Small { visible: !!view.thoughts && view.rows.length === 0; Layout.leftMargin: 10; Layout.topMargin: 6; text: "Nothing is waiting here." }
     Repeater {
         model: view.rows
         Rectangle {
@@ -163,6 +153,7 @@ ColumnLayout {
                         Key { visible: thought.modelData.state === "link"; label: "ASK CHATGPT ABOUT IT"; onPressed: view.act(["ask", thought.modelData.id]) }
                         Key { visible: ["ready", "read", "added"].includes(thought.modelData.state) && !thought.choosing; label: "GOT IT"; onPressed: view.toggle(thought.modelData) }
                         Key { visible: !!thought.modelData.plan && ["ready", "read"].includes(thought.modelData.state) && !thought.choosing; label: "ADD TO PLAN"; onPressed: { view.draftPlan(thought.modelData); view.planFor = thought.modelData.id } }
+                        Key { visible: view.canBeTask(thought.modelData); label: "MAKE IT A TASK"; onPressed: view.makeTask(thought.modelData) }
                         Key { visible: !!thought.modelData.task && thought.modelData.task.uri !== ""; label: "OPEN TASK"; onPressed: { Qt.openUrlExternally(thought.modelData.task.uri); panel.hidePanel() } }
                         Key { visible: thought.choosing; filled: true; label: thought.modelData.clash ? "ADD WITH ITS DATE" : "ADD TO PLAN"; onPressed: view.addPlan(thought.modelData) }
                         Key { visible: thought.choosing; label: "JUST A THOUGHT"; onPressed: { view.planFor = ""; view.act(["thought", thought.modelData.id]) } }

@@ -30,7 +30,7 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 from . import catch, goals, home, pause, prepare, resume, settings, stuck, talk, tasks
-from .daybook import State, ask, read_rows
+from .daybook import State, ask, read_rows, without_labels
 from .files import Refused, Told, one_line, replace_file
 from .model import COUNCIL, Question, problem
 from .notes import resolve_note
@@ -38,17 +38,20 @@ from .settings import FIRST, LAST, STEP, THINGS, UNKNOWN_LENGTH
 from .tasks import TaskProposal, edit_note, read_note
 
 SHORTEST, LONGEST = 5, 240  # what a model may suggest
-MAX_LOOSE = 40
+MAX_ASKED = 40  # loose ends a model is told of
 BROKEN = "Something went wrong with your notes. Undo puts back what changed."
 
 INSTRUCTIONS = COUNCIL + """
 You draft one day for them. They see your suggestions beside what they already planned, and keep, move or refuse each one.
 
-Give two fields:
+Give three fields:
 - say: one or two short sentences to them about this draft, at most 160 characters. When they told you something, \
 answer that first.
 - suggestions: the whole new list of suggestions, no more than there is room for. None is a good answer when the day is full, late or \
 they need rest. Fewer and smaller is better than more.
+- finished: the labels of things they tell you are already done or bought, from any list below. Only what their words say. \
+Each gets a button that they press themselves, so say "press DONE beside it", never that you marked it and never that it cannot be done here. Labels are only for \
+the fields that ask for them. They do not see them, so call a thing by its name.
 
 Each suggestion:
 - ref: the label of a loose end, a caught plan or one of your current suggestions, like "L2", "C1" or "S1". Empty for \
@@ -62,7 +65,8 @@ a new action. To keep a current suggestion, repeat it with its label.
 Prefer finishing a loose end that serves a goal, then a goal that has been quiet, then something small and useful. Do \
 not suggest what they just left out, what is already in the day, or a new action that repeats a listed one. Never \
 suggest changing what they planned themselves. Leave room between things. If they say how much time they have, \
-everything in the day together must fit in it.
+everything in the day together must fit in it. For another name, another day than this one or a change to a goal, tell them to say it in the conversation \
+about their goals (g).
 
 An unfinished task is not a failure: never blame, count missed days or push. Do not invent appointments, places, \
 opening hours, deadlines or progress. Write to them in the language of what they told you, else the language of the \
@@ -70,8 +74,8 @@ goals note. Plain text only. Do not use tools.
 """
 _TEXT = {"type": "string"}
 _SUGGESTION = {"ref": _TEXT, "title": _TEXT, "project": _TEXT, "at": _TEXT, "minutes": {"type": "integer"}, "why": _TEXT}
-SCHEMA = {"type": "object", "additionalProperties": False, "required": ["say", "suggestions"], "properties": {
-    "say": _TEXT, "suggestions": {"type": "array", "items": {
+SCHEMA = {"type": "object", "additionalProperties": False, "required": ["say", "finished", "suggestions"], "properties": {
+    "say": _TEXT, "finished": {"type": "array", "items": _TEXT}, "suggestions": {"type": "array", "items": {
         "type": "object", "additionalProperties": False, "required": list(_SUGGESTION), "properties": _SUGGESTION}}}}
 
 
@@ -103,7 +107,7 @@ def _loose(snapshot: dict[str, Any], row: Any, zone: ZoneInfo, day: date) -> lis
     """Unfinished things from before this day, and those without a day."""
     rows = [row(r["id"], title=r["title"], project=r["project"], since=r["carried_from"] or "")
             for r in tasks.loose_rows(snapshot, zone, day)]
-    return [r for r in rows if not r["fixed"]][:MAX_LOOSE]
+    return [r for r in rows if not r["fixed"]][:home.MAX_ROWS]
 
 
 def view(vault: Path, *, now: datetime, day: date, state: State, home_dir: Path) -> dict[str, Any]:
@@ -132,9 +136,13 @@ def _choices(plan: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """What the model may pick, by label. The user's own things and what was just left out are not offered."""
     drafted = [i for i in plan["items"] if not i.get("mine", True)]
     taken = {i["id"] for i in plan["items"]} | set(plan.get("left_out", []))
-    groups = {"S": drafted, "L": [r for r in plan["loose"] if r["id"] not in taken],
+    groups = {"S": drafted, "L": [r for r in plan["loose"] if r["id"] not in taken][:MAX_ASKED],
               "C": [r for r in plan["caught"] if r["id"] not in taken]}
     return {f"{letter}{number}": row for letter, rows in groups.items() for number, row in enumerate(rows, 1)}
+
+
+def _own(plan: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {f"T{number}": item for number, item in enumerate((i for i in plan["items"] if i.get("mine", True)), 1)}
 
 
 def _room(plan: dict[str, Any]) -> int:
@@ -144,7 +152,6 @@ def _room(plan: dict[str, Any]) -> int:
 
 def build_prompt(plan: dict[str, Any], goals_note: str | None) -> str:
     day = date.fromisoformat(plan["day"])
-    own = [i for i in plan["items"] if i.get("mine", True)]
     lines = [f"The day: {day.strftime('%A %-d %B %Y')} ({'tomorrow' if plan['tomorrow'] else 'today'})."]
     if not plan["tomorrow"]:
         lines.append(f"It is {_clock(plan['now'])} now.")
@@ -155,7 +162,7 @@ def build_prompt(plan: dict[str, Any], goals_note: str | None) -> str:
               ("nothing finished yet" if g["days"] is None else "today" if g["days"] == 0 else f"{g['days']} days ago")
               for g in plan["goals"]] or ["(none)"]
     lines += ["", "## Projects", ", ".join(plan["projects"]) or "(none)", "", "## Already in the day, theirs"]
-    lines += [f"- {i['at'] or 'no time'} | {i['title']} | {i['dur'] or 'unknown'} min" for i in own] or ["(nothing)"]
+    lines += [f"- {label} | {i['at'] or 'no time'} | {i['title']} | {i['dur'] or 'unknown'} min" for label, i in _own(plan).items()] or ["(nothing)"]
     lines += ["", "## Loose ends and caught plans"]
     lines += [f"- {label} | {row['title']} | project: {row.get('project') or '-'} | {row.get('dur') or 'unknown'} min"
               + (f" | unfinished since {row['since']}" if row.get("since") else "")
@@ -208,10 +215,14 @@ def check_draft(raw: Any, plan: dict[str, Any]) -> dict[str, Any]:
         result.append({"id": source["id"], "rev": source.get("rev", ""), "fixed": False, "title": source["title"],
                        "project": source.get("project"), "at": _clock(at), "dur": length, "mine": False,
                        "why": one_line(why, 200)})
-    say = one_line(raw["say"], 240)
-    if dropped:
+    known = {**choices, **_own(plan)}
+    over = [known[label]["id"] for label in raw.get("finished") or [] if isinstance(label, str) and label in known]
+    over = [id for id in dict.fromkeys(over) if id.startswith("task:") and not any(i["id"] == id and i.get("fixed") for i in plan["items"])]
+    result = [r for r in result if r["id"] not in over]
+    say = one_line(without_labels(raw["say"], {label: row["title"] for label, row in known.items()}), 400)
+    if dropped and not over:
         say = "This is what fits." if result else "Nothing I thought of fits this day. That’s fine."
-    return {"ok": True, "say": say, "suggestions": sorted(result, key=lambda i: i["at"])}
+    return {"ok": True, "say": say, "finished": over, "suggestions": sorted(result, key=lambda i: i["at"])}
 
 
 def draft(vault: Path, plan: dict[str, Any], model: Any, state: State) -> dict[str, Any]:
@@ -374,7 +385,6 @@ def evening(vault: Path, *, now: datetime, state: State, home_dir: Path) -> dict
     left = resume.load(home_dir, now)
     for item in items + loose:
         item["line"] = left["places"].get(item["id"], {"line": ""})["line"]
-        item["finished"] = item["id"] in left["finished"]
     after_midnight = now.date() != day
     return {"version": 1, "ok": True, "day": day.isoformat(), "next": (day + timedelta(days=1)).isoformat(),
             "after_midnight": after_midnight, "now": 1440 if after_midnight else now.hour * 60 + now.minute,
@@ -408,10 +418,8 @@ def close(vault: Path, plan: dict[str, Any], state: State, *, now: datetime, hom
                      {i["id"]: i["line"] for i in plan["items"] if "line" in i}, now)
     state.mark("closed", plan["day"])
     finished = {p.casefold() for c in made if c["choice"] == "done" for p in c["projects"]}
-    links = goals.load_links(home_dir)
     return {"ok": True, "changed": len(made), "failed": failed,
-            "lit": [g.name for g in goals.own_goals(goals.read_goals_note(vault)[0] or "", links)
-                    if finished & goals.goal_projects(g.name, links)]}
+            "lit": goals.moved_by(vault, home_dir, finished)}
 
 
 # --- Undo ------------------------------------------------------------------------

@@ -11,6 +11,7 @@ ShellRoot {
     readonly property string listener: Quickshell.env("PERSEVERANCE_LISTEN_CMD")
     readonly property string catcher: Quickshell.env("PERSEVERANCE_CATCH_CMD")
     readonly property string dayer: Quickshell.env("PERSEVERANCE_DAY_CMD")
+    readonly property bool checked: Quickshell.env("PERSEVERANCE_CHECK") === "1"  // by dev/panel-check.sh: messages wait to be read
     property var viewData: null
     // The hours of the user's day, in minutes, as the engine has them; these count only until home is read.
     readonly property var hours: viewData ? viewData.hours : ({first:420, last:1365, evening:1080, late:1260, night:240, step:15, unknown:30, parts:{morning:"", afternoon:"", evening:""}})
@@ -22,7 +23,8 @@ ShellRoot {
     property string problemId: ""
     property bool linking: false
     property string toast: ""
-    property var undoRow: null
+    property var takeBack: null       // what UNDO does about what was just told; null = nothing
+    property bool changing: false
     property var inflight: ({})
     property var screenTarget: null
     // The workspace the launcher opened the panel on; leaving it hides the panel ("" = none).
@@ -62,7 +64,7 @@ ShellRoot {
     property string asking: ""        // the card's field is open: "stop" or "line"
     property bool askOnRead: false    // opened with its own shortcut: ask as soon as home is read
     property string placeSay: ""
-    property bool placeUndo: false
+    property string placeUndo: ""      // the engine's command that takes it back; "" = none does
     property bool placeBusy: false
     // What START opens, being asked or changed (change 0024): {id, title, scope, edit, options, keep, all, workspace, adding}
     property var learning: null
@@ -102,8 +104,8 @@ ShellRoot {
     // What is planned for now comes before a place, unless it is the same task.
     readonly property bool placeTop: onTask !== null || (placeTask !== null && (!["now", "choose"].includes(viewData.state) || (viewData.state === "now" && viewData.now[0].id === placeTask.id)))
     readonly property bool onHyprland: !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
-    Timer { id: toastTimer; interval: 6000; onTriggered: { root.toast = ""; root.undoRow = null } }
-    function say(s, row) { toast = s; undoRow = row || null; toastTimer.restart() }
+    Timer { id: toastTimer; interval: root.checked ? 600000 : root.takeBack ? 15000 : 6000; onTriggered: { root.toast = ""; root.takeBack = null } }
+    function say(s, undo) { toast = s; takeBack = undo || null; toastTimer.restart() }
     function screenForFocus(name) {
         let monitor = name || (onHyprland && Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "");
         let screens = Quickshell.screens;
@@ -158,9 +160,43 @@ ShellRoot {
             if ((result.failed && result.failed.length) || result.workspace_failed) { problems = result; problemId = proc.rowId }
             else hidePanel();
             refresh();
-        } else if (proc.verb === "let-go") { say("Let go: " + proc.row.title + ". The note stays, archived.", proc.row); refresh() }
-        else if (proc.verb === "undo-let-go") { say("Undone"); refresh() }
-        else hidePanel();
+        } else hidePanel();
+    }
+    // One change to one task (ADR 0024), the same from every room: written at once, told, and UNDO beside it.
+    function canChange(row) { return !!row && row.id.startsWith("task:") && !row.repeats }
+    function change(row, what, then) {
+        if (canChange(row)) tell(["change", row.id, what], null, then);
+        else say(row && row.repeats ? "It repeats. Only TaskNotes moves it on to its next day." : "That is a time block of your daily note. Change it in Obsidian.");
+    }
+    // `then`: for a room that knows what to do with the answer; a plan being drafted elsewhere is read anew.
+    function tell(args, input, then) {
+        if (changing) return;
+        changing = true;
+        callHome(args, input, "Couldn't change that. Try again.", r => {
+            changing = false; say(r.ok ? r.said : r.error, r.ok ? undoChange : null);
+            if (then) then(r);
+            if (r.ok && page !== planView) dropDraft();
+            refresh();
+        });
+    }
+    function undoChange() {
+        if (changing) return;
+        changing = true;
+        callHome(["undo-change"], null, "Couldn't undo that.", r => {
+            changing = false; say(r.ok ? r.said : r.error);
+            if (r.ok) planView.takenBack();
+            if (page === eveningView) eveningView.open();
+            refresh();
+        });
+    }
+    // The letters that mean the same wherever a task is picked.
+    function taskKey(typed, row) {
+        if (typed === "d") change(row, "done");
+        else if (typed === "t") change(row, "day:" + Days.iso(Days.dayAt(1)));
+        else if (typed === "l") change(row, "let-go");
+        else if (typed === "o") action("open", row);
+        else return false;
+        return true;
     }
     function goalAnswered(goal) { callHome(["goal-answered", "--", goal], null, "", () => refresh()) }
     function lateNow() { return (viewData ? homeNow : new Date().getHours() * 60) >= hours.late }
@@ -170,27 +206,31 @@ ShellRoot {
     // Resume (change 0023): the engine owns the places; the panel shows them and passes on what was pressed.
     function carryOn() { if (onTask && onTask.back) action("back", null); else action("start", onTask || placeTask) }
     function stopHere() { if (onTask) { nowView.reset(); placeSay = ""; asking = "stop" } }
-    function setPlace(args, input, told, canUndo) {
+    // `undo`: the command that takes it back, or "". Without `told` the engine says what happened.
+    function setPlace(args, input, told, undo) {
         if (placeBusy) return;
         placeBusy = true;
         let task = onTask;
         callHome(args, input, "Couldn't save that. Try again.", r => {
             placeBusy = false; asking = "";
-            placeSay = r.ok ? told : r.error; placeUndo = r.ok && canUndo;
+            placeSay = r.ok ? told || r.said : r.error; placeUndo = r.ok ? undo : "";
+            if (args[0].startsWith("undo") || undo === "undo-change") dropDraft();
             learning = r.ok && task && r.apps && r.apps.length ? learnFrom(task, r.apps) : null; learnSay = "";
             // In the card a line that wasn't saved stays in its field.
             if (!shown && (r.ok || coach !== "stop")) showCoach(learning ? "learn" : "done");
             focusKeys(); refresh();
         });
     }
+    function undoPlace() { setPlace([placeUndo], null, "Undone.", "") }
     // The open applications are looked at only here, and only while nothing is remembered for this task.
     function lookToo(args) { return onTask.kit ? args : args.concat(["--look"]) }
-    function stopTask(text) { if (onTask) setPlace(lookToo(["stop"]), {line:text}, text.trim() ? "Your place is saved." : "Saved without a line.", true) }
+    function stopTask(text) { if (onTask) setPlace(lookToo(["stop"]), {line:text}, text.trim() ? "Your place is saved." : "Saved without a line.", "undo-place") }
     function saveLine(text) {
         if (asking === "stop") stopTask(text);
-        else if (placeTask) setPlace(["line", placeTask.id], {line:text}, "Your line is changed.", true);
+        else if (placeTask) setPlace(["line", placeTask.id], {line:text}, "Your line is changed.", "undo-place");
     }
-    function finishTask() { if (onTask) setPlace(lookToo(["finish"]), null, onTask.repeats ? "Good. It repeats, so tick it in TaskNotes too." : "Good. The evening close will have it marked as done.", true) }
+    // For a task that is over, only what its project should open is still worth asking.
+    function finishTask() { if (onTask) { setPlace(onTask.scope ? lookToo(["finish"]) : ["finish"], null, "", onTask.repeats ? "" : "undo-change") } }
     // What START opens (change 0024). Options are "app:ID", "page:URL" or "step:N" of what is remembered already.
     readonly property string learnTitle: !learning ? "" : learning.edit ? "What should open for “" + learning.title + "”?" : "Open these next time?"
     function learnFrom(task, apps) {
@@ -235,7 +275,7 @@ ShellRoot {
         callHome(["remember", l.id], {keep:l.keep, all:l.all, workspace:l.workspace}, "Couldn't save that. Try again.", r => {
             learnBusy = false;
             if (!r.ok) { learnSay = r.error; return }
-            learning = null; placeUndo = false;
+            learning = null; placeUndo = "";
             placeSay = "START will open " + (listOf(r.opens) || "nothing") + (l.all ? " for " + l.scope : " for this task") + (l.workspace ? ", on workspace " + l.workspace : "") + ".";
             if (!shown) showCoach("done");
             refresh();
@@ -312,7 +352,7 @@ ShellRoot {
     // Something to say (change 0027).
     function speakable() { return !!onTask && !!onTask.prepare && !!onTask.prepare.set && putAwayId !== onTask.id }  // not a property: it would lag behind onTask
     function readyMark(row) { return !row.prepare ? "" : row.prepare.ready ? "◆ ready" : preparing === row.id ? "◇ preparing…" : "" }
-    function readyLine(row) { return !row.prepare || row.finished ? "" : row.prepare.ready ? "◆ READY  a question, a few words and a way to begin" : preparing === row.id ? "◇ preparing something to say…" : "" }
+    function readyLine(row) { return !row.prepare ? "" : row.prepare.ready ? "◆ READY  a question, a few words and a way to begin" : preparing === row.id ? "◇ preparing something to say…" : "" }
     function prepareRows(ids) { toPrepare = toPrepare.concat(ids.filter(id => !toPrepare.includes(id) && id !== preparing)); prepareNext() }
     // One at a time, in the background. The first failure ends the queue: the next would fail the same way.
     function prepareNext() {
@@ -459,7 +499,7 @@ ShellRoot {
     // For dev/panel-check.sh only (change 0025): whether anything is still under way, and where something is on the screen.
     IpcHandler {
         target: "perseverance-check"
-        enabled: Quickshell.env("PERSEVERANCE_CHECK") === "1"
+        enabled: root.checked
         function idle(): bool {
             return !root.reading && !root.refreshPending && root.working === 0 && Object.keys(root.inflight).length === 0 && caughtRoom.idle && !momentsProcess.running;
         }
@@ -498,7 +538,7 @@ ShellRoot {
             try {
                 if (code !== 0 || status !== 0) throw new Error("engine failed");
                 let v = JSON.parse(line);
-                if (v.version !== 1 || !Array.isArray(v.now) || !v.today || !v.loose || !v.goals || !v.resume) throw new Error("invalid view");
+                if (v.version !== 1 || !Array.isArray(v.now) || !v.today || !Array.isArray(v.loose) || !Array.isArray(v.ahead) || !v.goals || !v.resume) throw new Error("invalid view");
                 root.viewData = v; root.viewReadAt = Date.now(); root.crashed = false; phoneSoon.restart();
                 if (root.askOnRead) { root.askOnRead = false; if (root.onTask) root.stopHere() }
             } catch (e) { root.crashed = true }
@@ -606,7 +646,7 @@ ShellRoot {
                 if (arrow) { let d = root.beside.find(d => d.side.x === arrow[0] && d.side.y === arrow[1]); next = d ? d.room : null }
                 else if (event.text !== "") next = root.doors[digit] || root.rooms.find(r => r.hotkey === event.text) || null;
                 if (event.key === Qt.Key_Escape) { if (root.page === nowView) root.hidePanel(); else nowView.enter() }
-                else if (event.text === "u" && root.undoRow) root.action("undo-let-go", root.undoRow);
+                else if (event.text === "u" && root.takeBack) root.takeBack();
                 else if (next) next.enter();
                 else return;
                 event.accepted = true;
@@ -641,7 +681,7 @@ ShellRoot {
                     id: said
                     visible: root.toast !== ""; height: 26; anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 44; rightMargin: 44; bottomMargin: 34 }
                     Glow { Layout.fillWidth: true; text: root.toast; elide: Text.ElideRight; size: 22; color: Theme.p.hi }
-                    Key { visible: root.undoRow !== null; label: "UNDO"; onPressed: root.action("undo-let-go", root.undoRow) }
+                    Key { visible: root.takeBack !== null; label: "UNDO"; letter: "u"; onPressed: root.takeBack() }
                 }
                 Repeater {
                     model: root.beside

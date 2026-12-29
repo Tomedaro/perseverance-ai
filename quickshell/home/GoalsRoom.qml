@@ -13,6 +13,7 @@ Room {
         id: section
         panel: view.panel; Layout.fillWidth: true; undo: view.conversation.lastReached
         onTalk: goal => view.conversation.open(goal)
+        onLacking: (goal, what) => view.conversation.find(goal, what)
         onReached: (goal, milestone) => view.conversation.reached(goal, milestone)
         onTakenBack: view.conversation.takeBack(view.conversation.lastReached)
     }

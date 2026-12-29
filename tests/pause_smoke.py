@@ -52,14 +52,12 @@ def test_a_task_that_opens_the_site_is_not_interrupted():
         assert ask(folder, known=page) == [] and len(ask(folder, known=page, site="Comics")) == 1
 
 
-def test_a_started_task_is_gone_back_to_and_a_finished_one_is_not_offered():
+def test_a_started_task_is_gone_back_to():
     with tempfile.TemporaryDirectory() as folder:
         resume.begin(Path(folder), ID, NOW)
         assert ask(folder, session="one")[0]["verb"] == "start"  # it has no workspace to go back to
         resume.set_workspace(Path(folder), ID, "7", "one")
         assert ask(folder, session="one")[0]["verb"] == "back" and ask(folder, session="two")[0]["verb"] == "start"
-        resume.finish(Path(folder), NOW, repeats=False)
-        assert ask(folder) == []
 
 
 def test_start_makes_a_task_one_for_now():
@@ -137,10 +135,6 @@ def test_the_phone_gets_what_has_a_time_and_only_when_it_changed():
         page = {"french": kits.Kit(("French",), (kits.Step("link", "https://m.youtube.com/", "youtube.com"),))}
         tell(snapshot(), known=page)
         assert told()["things"][0]["own"] == ["PipePipe"]
-        resume.begin(folder, ID, NOW)
-        resume.finish(folder, NOW, repeats=False)
-        tell(snapshot())
-        assert told()["things"] == []
 
 
 def main():

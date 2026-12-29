@@ -29,6 +29,6 @@ Rectangle {
             Key { label: "SHOW ME ONE FIRST"; onPressed: ask.panel.showOne(ask.row) }
             Key { label: "NO"; onPressed: ask.panel.allowPreparing(ask.language, false, "") }
         }
-        Small { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "“Show me one” prepares one for “" + ask.row.title + "” and starts it. You can change your answer under “details” at any time." }
+        Small { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "“Show me one” prepares one for “" + ask.row.title + "” and starts it. You can change your answer under “more” at any time." }
     }
 }

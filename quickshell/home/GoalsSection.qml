@@ -14,6 +14,7 @@ ColumnLayout {
     property string listed: ""      // the goal whose open tasks are shown
     property var undo: null         // the milestone marked last, while that can be taken back
     property string reaching: ""    // the goal whose next milestone was pressed
+    signal lacking(string goal, string what)  // "milestones" or "step"
     signal talk(string goal)  // about this goal, or "" for all
     signal reached(string goal, string milestone)
     signal takenBack()
@@ -73,13 +74,13 @@ ColumnLayout {
                         Key { filled: true; label: "REACHED"; onPressed: { view.reaching = ""; view.reached(goal.modelData.name, goal.modelData.milestones[goal.nextIndex].text) } }
                         Key { label: "NOT YET"; onPressed: view.reaching = "" }
                     }
-                    Key { visible: goal.modelData.milestones.length === 0; label: "+ ADD MILESTONES"; onPressed: panel.action("open-goals", {id:goal.modelData.name}) }
+                    Key { visible: goal.modelData.milestones.length === 0; label: "+ ADD MILESTONES"; onPressed: view.lacking(goal.modelData.name, "milestones") }
                     Small { visible: !goal.modelData.matched && goal.modelData.projects.length > 0; width: parent.width; elide: Text.ElideRight; text: "no tasks in this project yet" }
                 }
                 Column { id: nextColumn; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: Math.max(100, parent.width - 535); spacing: 4
                     Small { text: "NEXT STEP" }
                     Glow { visible: goal.modelData.next !== null; width: parent.width; text: goal.modelData.next ? goal.modelData.next.title + (goal.modelData.next.when ? " · " + goal.modelData.next.when : "") : ""; elide: Text.ElideRight; size: 22 }
-                    Row { visible: goal.modelData.next === null; spacing: 8; Small { text: "no next step"; anchors.verticalCenter: parent.verticalCenter } Key { label: "PLAN"; onPressed: panel.plan() } }
+                    Row { visible: goal.modelData.next === null; spacing: 8; Small { text: "no next step"; anchors.verticalCenter: parent.verticalCenter } Key { label: "FIND ONE"; onPressed: view.lacking(goal.modelData.name, "step") } }
                 }
             }
             RowLayout {  // at most one goal at a time: a milestone was reached, or nothing was finished for three weeks
@@ -106,11 +107,11 @@ ColumnLayout {
                             id: taskKeys; anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter } spacing: 5
                             Small { visible: !taskHover.hovered; text: task.modelData.when || "no day" }
                             Key { visible: taskHover.hovered; label: "START"; onPressed: panel.action("start", task.modelData) }
+                            Key { visible: taskHover.hovered && panel.canChange(task.modelData); label: "DONE"; onPressed: panel.change(task.modelData, "done") }
                             Key { visible: taskHover.hovered; label: "NOTE"; onPressed: panel.action("open", task.modelData) }
                         }
                     }
                 }
-                Small { visible: goalRow.modelData.open > goalRow.modelData.tasks.length; Layout.leftMargin: 10; text: (goalRow.modelData.open - goalRow.modelData.tasks.length) + " more" }
             }
             Flow {
                 visible: view.opened === goalRow.modelData.name; Layout.fillWidth: true; Layout.bottomMargin: 12; spacing: 6

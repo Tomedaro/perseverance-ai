@@ -5,6 +5,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import sys
 import time
 from unittest import mock
@@ -65,6 +66,7 @@ class Model:
         label = "S1" if "S1 |" in prompt else "L1"
         return {"say": "After 18:30 then. The church stays: that one is yours." if evening else
                 "One small thing after the church. Move it, leave it out, or tell me what's different.",
+                "finished": re.findall(r"- (L\d+) \| Sort the photos", prompt) if "photos are sorted" in prompt else [],
                 "suggestions": [{"ref": label, "title": "", "project": "", "at": "18:30" if evening else "17:00", "minutes": 5,
                                  "why": "French has been quiet for 12 days, and this takes five minutes."}]}
 

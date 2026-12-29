@@ -14,24 +14,23 @@ Room {
     property string busy: ""     // what is running: "reading", "closing"
     property bool failed: false
     property bool adding: false
+    property bool all: false     // more than the first loose ends are shown
     property int turns: 0
     property var lines: ({})     // lines typed in the closing view, by task
     readonly property int now: day ? (day.after_midnight ? 1440 : panel.clockAfter(day.now, readAt)) : panel.homeNow
     readonly property var loose: day ? day.loose.filter(r => !items.some(i => i.id === r.id)) : []
     function open() {
         panel.showing = name;
-        day = null; items = []; lines = {}; picked = ""; adding = false; failed = false; say = ""; busy = "reading";
+        day = null; items = []; lines = {}; picked = ""; adding = false; all = false; failed = false; say = ""; busy = "reading";
         let turn = ++turns;
         panel.callDay(["evening"], null, "Couldn't read your tasks.", r => {
             if (turn !== turns) return;
             busy = "";
             if (!r.ok) { failed = true; say = r.error; return }
             day = r; readAt = Date.now();
-            // What was called finished during the day comes marked, also when it was not planned.
-            items = r.items.map(i => Object.assign({}, i, {choice:i.finished && !i.done && !i.fixed ? "done" : ""}))
-                .concat(r.loose.filter(i => i.finished).map(i => Object.assign({}, i, {at:"", done:false, added:true, choice:"done"})));
-            let open = items.filter(i => !i.done && !i.fixed), first = open.find(i => i.choice === "") || open[0];
-            picked = first ? first.id : "";
+            items = r.items.map(i => Object.assign({}, i, {choice:""}));
+            let open = items.filter(i => !i.done && !i.fixed);
+            picked = open.length ? open[0].id : "";
             adding = open.length === 0 && r.loose.length > 0;
             say = open.length ? "What you don't mark stays as it is." : items.some(i => i.done) ? "Everything you planned is finished." : "Nothing was planned. Did you finish something anyway?";
         });
@@ -143,7 +142,7 @@ Room {
         visible: view.adding; Layout.fillWidth: true; spacing: 2
         Kicker { label: "ALSO DONE?"; side: "your loose ends" }
         Repeater {
-            model: view.loose.slice(0, 10)
+            model: view.all ? view.loose : view.loose.slice(0, 10)
             Rectangle {
                 id: alsoRow; required property var modelData; Layout.fillWidth: true; implicitHeight: 32; color: alsoMouse.containsMouse ? Theme.p.selected : "transparent"
                 RowLayout { anchors { fill: parent; leftMargin: 10; rightMargin: 10 } spacing: 10
@@ -155,7 +154,10 @@ Room {
             }
         }
         Small { visible: view.loose.length === 0; text: "No loose ends." }
-        Small { visible: view.loose.length > 10; Layout.leftMargin: 10; text: (view.loose.length - 10) + " more in TaskNotes" }
+        Small {
+            visible: view.loose.length > 10; Layout.leftMargin: 10; Layout.topMargin: 3; text: view.all ? "fewer ▴" : (view.loose.length - 10) + " more ▸"
+            MouseArea { anchors.fill: parent; anchors.margins: -5; cursorShape: Qt.PointingHandCursor; onClicked: { view.all = !view.all; panel.focusKeys() } }
+        }
     }
     Text {
         Layout.fillWidth: true; Layout.topMargin: 4; wrapMode: Text.Wrap; textFormat: Text.PlainText; font.family: Theme.mono; font.pixelSize: 13; color: Theme.p.read

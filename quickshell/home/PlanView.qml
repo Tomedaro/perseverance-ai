@@ -17,6 +17,9 @@ Room {
     property bool all: false      // more than the first rows are shown
     property var leftOut: []      // suggestions the user refused, not offered again
     property var removed: []      // his own things that go back to the loose ends
+    property var over: []         // what he told the Council is done: a press on DONE makes it so
+    property var settled: []      // done or let go from here: a draft on its way must not bring it back
+    property var before: null     // the draft as it was before that, for UNDO
     property int turns: 0         // an answer to an older question is ignored
     readonly property int shownRows: 8
     readonly property int now: day ? panel.clockAfter(day.now, readAt) : panel.hours.first
@@ -35,7 +38,7 @@ Room {
         panel.showing = name;
         // A draft that was left is still there for half an hour.
         if (day && day.tomorrow === tomorrow && day.day === Days.iso(Days.dayAt(tomorrow ? 1 : 0)) && Date.now() - readAt < 1800000) return;
-        day = null; items = []; order = []; leftOut = []; removed = []; all = false; failed = false; say = ""; busy = "reading";
+        day = null; items = []; order = []; leftOut = []; removed = []; all = false; over = []; settled = []; before = null; failed = false; say = ""; busy = "reading";
         let turn = ++turns;
         panel.callDay(tomorrow ? ["view", "--tomorrow"] : ["view"], null, "Couldn't read your tasks.", r => {
             if (turn !== turns) return;
@@ -61,8 +64,8 @@ Room {
             if (!r.ok) { say = r.error; return }
             // What the user did meanwhile wins.
             let mine = items.filter(i => i.mine), room = day.most - mine.filter(i => !i.fixed).length;
-            arrange(mine.concat(r.suggestions.filter(s => !mine.some(i => i.id === s.id) && !leftOut.some(i => i.id === s.id)).slice(0, Math.max(0, room)))); line();
-            say = r.say;
+            arrange(mine.concat(r.suggestions.filter(s => !mine.some(i => i.id === s.id) && !leftOut.some(i => i.id === s.id) && !settled.includes(s.id)).slice(0, Math.max(0, room)))); line();
+            say = r.say; over = r.finished; if (over.length) all = true;
             if (!order.includes(picked)) picked = order.length ? order[0] : "";
         });
     }
@@ -96,8 +99,25 @@ Room {
             say = item.dur ? "" : "How long would it take, roughly? Press “how long?”.";
         }
     }
-    readonly property var lengths: [5, 15, 30, 60, 90]
-    function longer(item) { change(item.id, {dur:lengths.find(l => l > (item.dur || 0)) || lengths[0]}) }
+    function longer(item) { change(item.id, {dur:Days.lengths.find(l => l > (item.dur || 0)) || Days.lengths[0]}) }
+    // Done and let go are written at once, as in every room; the rest of the draft stays.
+    function settle(row, what) {
+        if (!day || busy === "keeping") return;
+        panel.change(row, what, r => {
+            if (!r.ok || !day) return;
+            before = {day:day, items:items, order:order, removed:removed, leftOut:leftOut, over:over, settled:settled, picked:picked};
+            let stays = i => i.id !== row.id, k = rows.findIndex(i => i.id === row.id);
+            picked = (rows[k + 1] || rows[k - 1] || {id:""}).id;
+            settled = settled.concat([row.id]);
+            day = Object.assign({}, day, {items:day.items.filter(stays), loose:day.loose.filter(stays)});
+            items = items.filter(stays); removed = removed.filter(stays); leftOut = leftOut.filter(stays); order = order.filter(id => id !== row.id);
+        });
+    }
+    function takenBack() {
+        if (day && before) { for (let part in before) view[part] = before[part]; before = null }
+        else { let tomorrow = !!day && day.tomorrow; day = null; if (here) open(tomorrow) }
+    }
+    function canSettle(row) { return !!row && row.id.startsWith("task:") && !row.fixed }
     function keep() {
         if (!day || busy === "keeping") return;
         if (!items.length && !removed.length) { say = "Nothing to keep yet."; return }
@@ -118,6 +138,9 @@ Room {
         if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) { if (rows.length) picked = rows[Math.max(0, Math.min(rows.length - 1, i + (event.key === Qt.Key_Down ? 1 : -1)))].id }
         else if (aside && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) shift(picked, event.key === Qt.Key_Right ? 1 : -1);
         else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) { if (i >= 0) toggle(rows[i]) }
+        else if (event.text === "d" && i >= 0 && canSettle(rows[i])) settle(rows[i], "done");
+        else if (event.text === "l" && i >= 0 && canSettle(rows[i])) settle(rows[i], "let-go");
+        else if (event.text === "o" && i >= 0 && picked.startsWith("task:")) panel.action("open", rows[i]);
         else if (event.text === "n") { if (item) startNow(item) }
         else if (event.text === "w") words.start();
         else if (event.text === "k") keep();
@@ -158,6 +181,11 @@ Room {
                     }
                     Glow { Layout.maximumWidth: planRow.width * 0.62; text: planRow.modelData.title; elide: Text.ElideRight; size: 22; color: planRow.item ? Theme.p.hi : Theme.p.text }
                     Small { Layout.fillWidth: true; elide: Text.ElideRight; text: planRow.item && planRow.item.fixed ? "repeats" : planRow.modelData.why || (planRow.modelData.since ? "from " + planRow.modelData.since : planRow.modelData.id.startsWith("caught:") ? "caught" : planRow.modelData.project || ""); color: planRow.item && planRow.item.why ? Theme.p.read : Theme.p.muted }
+                    Key {
+                        readonly property bool told: view.over.includes(planRow.modelData.id)
+                        visible: (planRow.picked || hover.hovered || told) && view.canSettle(planRow.modelData); filled: told; label: "DONE"; letter: planRow.picked ? "d" : ""
+                        onPressed: view.settle(planRow.modelData, "done")
+                    }
                     Key { visible: planRow.picked && !!planRow.item && !planRow.item.fixed && view.canStartNow; label: "RIGHT NOW"; picked: !!planRow.item && planRow.item.at === Days.clockOf(view.now); onPressed: view.startNow(planRow.item) }
                     Small { visible: planRow.item !== null; Layout.preferredWidth: 38; font.pixelSize: 13; color: Theme.p.read; text: planRow.item ? planRow.item.at || "—" : "" }
                     Small {
@@ -179,7 +207,7 @@ Room {
     }
     CardField {
         id: words
-        Layout.fillWidth: true; implicitHeight: 34; eager: false; maximumLength: 500; hint: "Tell the Council what is different, such as: I'm tired, or only an hour"
+        Layout.fillWidth: true; implicitHeight: 34; eager: false; maximumLength: 500; hint: "Tell the Council what is different, such as: only an hour, or the shopping is done"
         onEntered: if (text.trim() !== "" && view.busy === "" && view.day) { view.draft(text.trim()); text = ""; view.panel.focusKeys() }
         onLeave: view.panel.focusKeys()
     }

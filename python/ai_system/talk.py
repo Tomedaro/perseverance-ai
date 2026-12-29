@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import goals, resume, tasks
-from .daybook import State, ask, read_rows
+from .daybook import State, ask, read_rows, without_labels
 from .files import Refused, Told, one_line, read_json, replace_file
 from .goals import DIRECTION, GOALS_NOTE
 from .model import COUNCIL, Question
@@ -600,7 +600,7 @@ def check(raw: Any, asked: Mapping[str, Any], known: Mapping[str, Any], now: dat
         except (ValueError, KeyError, TypeError, AttributeError):
             missed += 1
             continue
-        change["why"] = _without_labels(change["why"], called)
+        change["why"] = without_labels(change["why"], called)
         if any(_same(change, other) for other in changes):
             continue
         # A card that is worked on stays where it is. There is only one for what he understood, and for each whole goal
@@ -611,13 +611,7 @@ def check(raw: Any, asked: Mapping[str, Any], known: Mapping[str, Any], now: dat
             continue
         changes.append({**change, "instead": old["id"] if old else ""})
     left_out = "" if not missed else "One change didn’t fit your notes, so I left it out." if missed == 1 else f"{missed} changes didn’t fit your notes, so I left them out."
-    return {"ok": True, "say": one_line(_without_labels(raw["say"], called), MAX_SAY), "changes": changes, "drop": drop, "left_out": left_out}
-
-
-def _without_labels(text: str, called: Mapping[str, str]) -> str:
-    """The labels are the prompt's, and other ones in the next prompt. A model was seen to write them to him all the same."""
-    text = re.sub(r"\s*\(([TP]\d+(?:[\s,;/]+[TP]\d+)*)\)", lambda m: "" if set(re.findall(r"[TP]\d+", m[1])) <= set(called) else m[0], text)
-    return re.sub(r"\b[TP]\d+\b", lambda m: f"“{called[m[0]]}”" if m[0] in called else m[0], text)
+    return {"ok": True, "say": one_line(without_labels(raw["say"], called), MAX_SAY), "changes": changes, "drop": drop, "left_out": left_out}
 
 
 def _same(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:

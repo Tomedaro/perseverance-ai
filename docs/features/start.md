@@ -10,7 +10,7 @@
 ## Coming back
 
 - STOP HERE keeps one line in the user's words, for each task. A new line replaces the old one. Home shows the last place first, with CONTINUE, unless something is planned for now.
-- FINISHED only prepares the evening close. Marking a task done stays there.
+- DONE, on the card or in NOW, marks the task done at once and forgets its place; UNDO brings back both.
 - **The lines are private:** not in the vault, not on the phone, in no prompt. [ADR 0017](../adr/0017-return-points.md)
 
 ## The Coach card
@@ -26,7 +26,7 @@
 - **A set belongs to one task as it was when he asked:** its language, name and creation date. When one of them changes, or the task is over, the set is not shown. Another day or length changes nothing. A new text under the goal does not either: ANOTHER QUESTION uses it.
 - **A NO also counts for what is on its way:** each request has a key, and an answer without a wanted key is dropped. The same for a newer request. What was sent cannot be called back.
 - A missing word goes along with every request until he used a set that had it. Only the whole word or its whole English hint counts, so a word that came back in other words stays; the oldest of twelve goes first.
-- The languages are a list in `prepare.py`. Switched off or on under `d`, details, on a task.
+- The languages are a list in `prepare.py`. Switched off or on under `m`, more, on a task.
 
 ## On trial until 10 January 2027
 

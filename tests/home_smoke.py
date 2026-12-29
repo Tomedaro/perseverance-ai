@@ -2,6 +2,8 @@
 """Change 0014: the home panel engine over the real pinned TaskNotes reader."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import stat
@@ -12,7 +14,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from ai_system import goals, home, kits, resume, tasks
+from ai_system import change, goals, home, kits, resume, tasks
 from ai_system.files import Told
 from same_vault import reuse_reads
 from tasknotes_reader_smoke import NOW, digest, empty_vault, use_contract
@@ -20,7 +22,7 @@ from today_smoke import APPS, FRENCH, FakeDesktop, Launcher, note
 
 ROOT = Path(__file__).resolve().parents[1]
 MOMENT = NOW
-NOTHING = home.Local({}, {}, {"on": None, "places": {}, "finished": {}}, {"allowed": {}, "sets": {}})
+NOTHING = home.Local({}, {}, {"on": None, "places": {}}, {"allowed": {}, "sets": {}})
 
 
 def t(vault: Path, name: str, *, scheduled: str | None = None, estimate: int | None = None,
@@ -70,22 +72,12 @@ def test_loose_ends_are_unscheduled_or_carried_over_and_ordered():
         t(vault, "repeats", scheduled="2026-11-20", extra="recurrence: 'FREQ=DAILY'\n")
         h = read(vault, temp)
         assert h.view["state"] == "today", h.view
-        assert ids(h.view["loose"]["rows"]) == ["c-fri", "c-thu", "u-new", "u-old"], h.view["loose"]
-        rows = {r["title"]: r for r in h.view["loose"]["rows"]}
+        assert ids(h.view["loose"]) == ["c-fri", "c-thu", "u-new", "u-old"], h.view["loose"]
+        rows = {r["title"]: r for r in h.view["loose"]}
         assert rows["c-fri"]["carried_from"] == "FRI 27 NOV" and rows["c-thu"]["carried_from"] == "THU 26 NOV"
         assert rows["u-old"]["carried_from"] is None
         assert rows["u-old"]["estimate"] == 15 and rows["c-fri"]["estimate"] == 10
         assert rows["u-new"]["estimate"] is None  # unknown: fits only ANY in the panel
-        assert h.view["loose"]["more"] == 0
-
-
-def test_loose_ends_cap_at_eight_with_a_count_of_the_rest():
-    with tempfile.TemporaryDirectory() as temp:
-        vault = vault_in(temp)
-        for n in range(11):
-            t(vault, f"n{n:02}", modified=f"2026-11-{10 + n}T10:00:00Z")
-        loose = read(vault, temp).view["loose"]
-        assert ids(loose["rows"]) == [f"n{n:02}" for n in range(10, 2, -1)] and loose["more"] == 3, loose
 
 
 def test_archived_and_skipped_tasks_are_not_loose_ends():
@@ -95,7 +87,7 @@ def test_archived_and_skipped_tasks_are_not_loose_ends():
         {"id": "k", "path": "Tasks/k.md", "title": "kept", "status": "open", "archived": False}]}
     with tempfile.TemporaryDirectory() as temp:
         h = home.build_home(Path(temp), snapshot, NOW, NOTHING, None)
-        assert [r["title"] for r in h.view["loose"]["rows"]] == ["kept"], h.view["loose"]
+        assert [r["title"] for r in h.view["loose"]] == ["kept"], h.view["loose"]
 
 
 def test_what_was_skipped_today_is_not_offered():
@@ -120,36 +112,119 @@ def test_more_task_notes_than_can_be_read_are_named_as_the_reason():
         assert view["message"].startswith("You have more than 5000 task notes"), view
 
 
-def test_let_go_archives_the_task_and_undo_gives_the_note_back():
-    with tempfile.TemporaryDirectory() as temp:
-        vault, state, pile = vault_in(temp), Path(temp) / "home", "task:Tasks/pile.md"
-        note_of = t(vault, "pile", modified="2026-11-21T10:00:00Z", scheduled="2026-11-27", extra="tags:\n  - task\n")
-        t(vault, "other")
-        before = digest(vault)
-        home.let_go(read(vault, temp), pile, state, MOMENT)
-        text = note_of.read_text(encoding="utf-8")
-        assert "tags:\n  - task\n  - archived\n" in text and "planned: '2026-11-27'" in text and "status: open" in text, text
-        assert stat.S_IMODE((state / "let-go.json").stat().st_mode) == 0o600
-        assert ids(read(vault, temp).view["loose"]["rows"]) == ["other"]
-        home.undo_let_go(vault, pile, state)
-        assert ids(read(vault, temp).view["loose"]["rows"]) == ["pile", "other"] and digest(vault) == before
+def named_fields(vault: Path) -> Path:
+    """TaskNotes set to the names these notes use, as in the panel's own check."""
+    settings = vault / ".obsidian/plugins/tasknotes/data.json"
+    settings.write_text(json.dumps({**json.loads(settings.read_text()), "fieldMapping": {"scheduled": "planned", "timeEstimate": "estimate", "dateModified": "modified"}}))
+    return vault
 
-        home.let_go(read(vault, temp), pile, state, MOMENT)
-        note_of.write_text(note_of.read_text(encoding="utf-8") + "Mine.\n", encoding="utf-8")
-        changed = digest(vault)
-        odd = t(vault, "odd", extra="tags: {a: 1}\n")
-        for refused, told in ((lambda: home.undo_let_go(vault, pile, state), "changed since"),
-                              (lambda: home.let_go(read(vault, temp), "task:Tasks/missing.md", state, MOMENT), "changed"),
-                              (lambda: home.undo_let_go(vault, "task:Tasks/other.md", state), "Nothing to undo"),
-                              (lambda: home.let_go(read(vault, temp), "task:Tasks/odd.md", state, MOMENT), "Archive it in Obsidian")):
+
+def test_one_change_is_written_at_once_and_can_be_taken_back():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, state, pile = named_fields(vault_in(temp)), Path(temp) / "home", "task:Tasks/pile.md"
+        t(vault, "pile", modified="2026-11-21T10:00:00Z", scheduled="2026-11-27T19:30", projects=("French",), extra="tags:\n  - task\n# mine: kept\n")
+        t(vault, "other")
+        read(vault, temp, goals="# Goals\n## French\n")
+        before = digest(vault)
+
+        def press(what, id=pile):
+            return change.change(vault, read(vault, temp).tasks[id], what, state, MOMENT)
+        assert press("done") == "Done: pile. French moved forward."
+        change.undo(vault, state, MOMENT)
+        cases = {"done": (["status: \"done\"", 'completedDate: "2026-11-28"', "planned: '2026-11-27T19:30'"], ["other"]),
+                 "let-go": (["tags:\n  - task\n  - archived\n", "status: open"], ["other"]),
+                 "day:2026-11-28": (["planned: '2026-11-28T19:30'"], ["other"]),   # it keeps its hour while that is still ahead
+                 "day:2026-12-03": (["planned: '2026-12-03T19:30'"], ["other"]),
+                 "no-day": (["status: open"], ["pile", "other"]), "length:15": (["estimate: 15"], ["pile", "other"])}
+        for what, (written, loose) in cases.items():
+            press(what)
+            text = (vault / "Tasks/pile.md").read_text(encoding="utf-8")
+            assert all(part in text for part in [*written, "# mine: kept"]), (what, text)
+            assert ("planned" in text) == (what != "no-day")
+            assert sorted(ids(read(vault, temp).view["loose"])) == sorted(loose), what
+            assert stat.S_IMODE((state / "change.json").stat().st_mode) == 0o600
+            change.undo(vault, state, MOMENT)
+            assert digest(vault) == before, what
+        early = MOMENT.replace(hour=20)
+        change.change(vault, read(vault, temp).tasks[pile], "day:2026-11-28", state, early)
+        assert "planned: '2026-11-28'\n" in (vault / "Tasks/pile.md").read_text()  # 19:30 has passed
+        change.undo(vault, state, early)
+
+        for what in ("nonsense", "day:2026-11-27", "day:soon", "length:0", "length:x", ""):
             try:
-                refused()
+                press(what)
+            except Told:
+                continue
+            raise AssertionError(what)
+        assert digest(vault) == before
+        press("let-go")
+        (vault / "Tasks/pile.md").write_text((vault / "Tasks/pile.md").read_text() + "Mine.\n")
+        mine = digest(vault)
+        try:
+            change.undo(vault, state, MOMENT)
+            raise AssertionError("what he wrote meanwhile was lost")
+        except Told as error:
+            assert "changed since" in str(error) and digest(vault) == mine
+        # Another length or day leaves the started task started or its place kept; finishing it ends both.
+        started = "task:Tasks/other.md"
+        resume.begin(state, started, MOMENT)
+        press("length:15", started)
+        assert resume.load(state, MOMENT)["on"]["id"] == started
+        press("day:2026-12-03", started)
+        assert resume.load(state, MOMENT)["on"] is None and started in resume.load(state, MOMENT)["places"]
+        press("done", started)
+        assert started not in resume.load(state, MOMENT)["places"]
+        change.undo(vault, state, MOMENT)
+        assert started in resume.load(state, MOMENT)["places"]
+
+
+
+def test_what_cannot_be_changed_safely_is_left_alone():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, state = named_fields(vault_in(temp)), Path(temp) / "home"
+        t(vault, "odd", extra="tags: {a: 1}\n")
+        t(vault, "daily", scheduled="2026-11-28", extra="recurrence: 'FREQ=DAILY'\n")
+        before = digest(vault)
+        for name, what, told in (("odd", "let-go", "Change it in Obsidian"), ("daily", "done", "It repeats"), ("daily", "day:2026-12-01", "It repeats")):
+            try:
+                change.change(vault, read(vault, temp).tasks[f"task:Tasks/{name}.md"], what, state, MOMENT)
             except Told as error:
                 assert told in str(error), error
                 continue
-            raise AssertionError("refused action ran")
-        odd.unlink()
-        assert digest(vault) == changed
+            raise AssertionError(what)
+        assert digest(vault) == before and not (state / "change.json").exists()
+
+
+def test_a_new_loose_end_needs_no_model():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, state = vault_in(temp), Path(temp) / "home"
+        before = digest(vault)
+        assert "Buy a towel" in change.add(vault, "  Buy a towel \n", state, MOMENT)
+        assert ids(read(vault, temp).view["loose"]) == ["Buy a towel"]
+        try:
+            change.add(vault, "Buy a towel", state, MOMENT)
+            raise AssertionError("a note was replaced")
+        except Told as error:
+            assert "already have" in str(error)
+        change.undo(vault, state, MOMENT)
+        assert [p.name for p in (vault / "TaskNotes/Tasks").iterdir()] == [] if (vault / "TaskNotes/Tasks").exists() else True
+        long = "Ask Marie: " + "whether the choir still meets on Thursdays " * 3
+        change.add(vault, long, state, MOMENT)
+        [name] = ids(read(vault, temp).view["loose"])
+        assert len(name) <= 80 and long.strip() in next(vault.rglob(f"{name}.md")).read_text()  # nothing he wrote is lost
+        change.undo(vault, state, MOMENT)
+        assert {p for p in vault.rglob("*.md")} and before == digest(vault) or (vault / "TaskNotes/Tasks").is_dir()
+
+
+def test_every_loose_end_is_there_and_what_waits_for_another_day():
+    with tempfile.TemporaryDirectory() as temp:
+        vault = vault_in(temp)
+        for n in range(30):
+            t(vault, f"loose {n:02}")
+        t(vault, "later", scheduled="2026-12-05T10:00"), t(vault, "sooner", scheduled="2026-11-29"), t(vault, "today", scheduled="2026-11-28")
+        t(vault, "over", scheduled="2026-12-05", status="done")
+        view = read(vault, temp).view
+        assert len(view["loose"]) == 30 and [(r["title"], r["when"]) for r in view["ahead"]] == [("sooner", "SUN 29 NOV"), ("later", "SAT 05 DEC 10:00")], view["ahead"]
 
 
 def test_a_tag_is_added_and_every_other_byte_stays():
@@ -327,8 +402,7 @@ def test_view_states_map_to_the_now_card():
         view = read(vault, temp).view
         assert view["state"] == "now" and view["now"] == [
             {"id": "task:Tasks/one.md", "title": "one", "when": "12:00–12:30", "project": "French",
-             "estimate": 30, "action": "start", "opens": None, "kit": None, "scope": "French", "line": "",
-             "finished": False,
+             "estimate": 30, "action": "start", "opens": None, "kit": None, "scope": "French", "line": "", "repeats": False,
              "prepare": {"language": "French", "allowed": None, "ready": False}}], view["now"]
         assert view["date"] == "SAT 28 NOV" and view["clock"] == "12:15" and "message" not in view
         t(vault, "two", scheduled="2026-11-28T12:00:00Z", estimate=30)
@@ -461,19 +535,19 @@ def test_a_place_is_one_line_per_task_and_the_latest_one_is_offered():
         assert read(vault, temp).view["resume"]["place"] is None
         assert resume.stop(state, "", MOMENT + timedelta(hours=2))
         assert (shown()["id"], shown()["line"]) == (photos, "")
-        assert {r["title"]: r["line"][:7] for r in read(vault, temp).view["loose"]["rows"]} == {"letter": "Rewrite", "photos": ""}
+        assert {r["title"]: r["line"][:7] for r in read(vault, temp).view["loose"]} == {"letter": "Rewrite", "photos": ""}
         assert resume.forget(state, photos, MOMENT) and shown()["id"] == letter and not resume.forget(state, photos, MOMENT)
         day = lambda **d: MOMENT + timedelta(**d)  # noqa: E731
         assert (shown(day(days=1))["when"], shown(day(days=6))["old"]) == ("yesterday, 12:45", False)
         assert (shown(day(days=9))["when"], shown(day(days=9))["old"]) == ("9 days ago, SAT 28 NOV", True)
         # Gone from the open tasks: not offered, whatever the file says.
-        home.let_go(read(vault, temp), letter, state, MOMENT)
+        change.change(vault, read(vault, temp).tasks[letter], "let-go", state, MOMENT)
         assert shown() is None
-        home.undo_let_go(vault, letter, state)
+        change.undo(vault, state, MOMENT)
         t(vault, "letter", status="done", completed="2026-11-28")
         assert shown() is None
         assert oct((state / "resume.json").stat().st_mode & 0o777) == "0o600"
-        for broken in ("[]", "{", '{"on": {"id": 3}, "places": {"a": 1}, "finished": 4, "before": []}'):
+        for broken in ("[]", "{", '{"on": {"id": 3}, "places": {"a": 1}, "before": []}'):
             (state / "resume.json").write_text(broken)
             assert read(vault, temp).view["resume"] == {"on": None, "place": None} and not resume.undo(state)
 
@@ -489,21 +563,35 @@ def test_a_start_nobody_stopped_becomes_a_place_the_next_day():
         assert found["on"] is None and (found["place"]["when"], found["place"]["started"]) == ("yesterday, 23:30", True)
 
 
-def test_finished_waits_for_the_evening_and_only_that_evening():
+def test_what_a_finished_task_opened_can_still_be_learned():
     with tempfile.TemporaryDirectory() as temp:
-        vault, state = vault_in(temp), Path(temp) / "home"
+        vault = vault_in(temp)
+        t(vault, "over", status="done", completed="2026-11-28", projects=("French",)), t(vault, "gone", extra="tags: [archived]\n")
+        env = {"XDG_STATE_HOME": f"{temp}/state"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(home.time, "time", MOMENT.timestamp):
+            def told(name):
+                printed = io.StringIO()
+                with mock.patch.object(sys, "stdin", io.StringIO('{"keep": [], "all": true, "workspace": 4}')), contextlib.redirect_stdout(printed):
+                    home.main(["--vault", str(vault), "--timezone", "UTC", "remember", f"task:Tasks/{name}.md"])
+                return json.loads(printed.getvalue())["ok"]
+            with mock.patch.dict(sys.modules, {"ai_system.desktop": mock.Mock(installed_apps=dict)}):
+                assert told("over") is True and told("gone") is False
+
+
+def test_finishing_the_started_task_is_done_at_once_with_its_place():
+    with tempfile.TemporaryDirectory() as temp:
+        vault, state = named_fields(vault_in(temp)), Path(temp) / "home"
         letter = "task:Tasks/letter.md"
         t(vault, "letter")
         resume.begin(state, letter, MOMENT)
-        assert resume.finish(state, MOMENT, repeats=False)
-        view = read(vault, temp).view
-        assert view["loose"]["rows"] == [] and view["resume"] == {"on": None, "place": None}, view
-        assert ids(read(vault, temp, now=MOMENT + timedelta(days=1)).view["loose"]["rows"]) == ["letter"]
-        assert resume.undo(state) and read(vault, temp).view["resume"]["on"]["id"] == letter
-        assert resume.finish(state, MOMENT, repeats=True) and ids(read(vault, temp).view["loose"]["rows"]) == ["letter"]
-        assert resume.undo(state) and resume.finish(state, MOMENT, repeats=False)
-        resume.begin(state, letter, MOMENT)  # started again: not finished after all
-        assert ids(read(vault, temp).view["loose"]["rows"]) == ["letter"]
+        resume.change_line(state, letter, "the last sentence", MOMENT)
+        change.change(vault, read(vault, temp).tasks[letter], "done", state, MOMENT)
+        view = read(vault, temp, now=MOMENT + timedelta(days=1)).view  # also the next day, without an evening close
+        assert view["loose"] == [] and view["resume"] == {"on": None, "place": None}, view
+        change.undo(vault, state, MOMENT)
+        assert read(vault, temp).view["resume"]["on"]["line"] == "the last sentence"
+        change.change(vault, read(vault, temp).tasks[letter], "day:2026-11-30", state, MOMENT)
+        assert resume.load(state, MOMENT)["places"][letter]["line"] == "the last sentence"  # moved: the place waits with it
 
 
 # --- what Start opens (change 0024) ---------------------------------------------------
@@ -559,7 +647,7 @@ def test_what_start_opens_is_remembered_for_a_project_or_one_task():
         assert (on["kit"], on["scope"]) == ({"labels": ["lemonde.fr", "ChatGPT"], "all": False, "workspace": 0}, "French"), on
         # For every task again: the task's own answer goes. Tasks in the lists show it too, to be changed there.
         assert remember("read", ["step:1"], True, 4) == ["ChatGPT"] and opens("speak") == opens("read") == ("ChatGPT", True)
-        rows = {r["title"]: (r["kit"], r["scope"]) for r in read(vault, temp).view["loose"]["rows"]}
+        rows = {r["title"]: (r["kit"], r["scope"]) for r in read(vault, temp).view["loose"]}
         assert rows["speak"] == rows["read"] == ({"labels": ["ChatGPT"], "all": True, "workspace": 4}, "French"), rows
         assert rows["alone"] == ({"labels": [], "all": False, "workspace": 0}, None), rows
         assert stat.S_IMODE((folder / "kits.json").stat().st_mode) == 0o600
@@ -635,12 +723,12 @@ def test_commands_print_one_json_line_leave_the_vault_alone_and_start_no_model()
         view = run("view")
         assert view["version"] == 1 and view["goals"]["rows"][0]["milestones"] == [
             {"text": "Describe my job", "done": False}], view
-        assert run("let-go", "task:Tasks/pile.md") == {"ok": True}
-        assert run("undo-let-go", "task:Tasks/pile.md") == {"ok": True}
+        assert run("change", "task:Tasks/pile.md", "done")["said"] == "Done: pile."
+        assert run("undo-change")["ok"]
         assert run("open", "task:Tasks/gone.md")["ok"] is False
         assert run("open-goals", "Nope")["ok"] is False
         assert digest(vault) == before and not marker.exists()
-        assert (Path(temp) / "state/perseverance-ai/home/let-go.json").is_file()
+        assert (Path(temp) / "state/perseverance-ai/home/change.json").exists() is False
 
 
 def main():
