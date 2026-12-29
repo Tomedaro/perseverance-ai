@@ -6,6 +6,21 @@ import sys
 import time
 
 args = sys.argv[1:]
+
+
+def view(state):
+    """today.json is the view of a day with one thing ahead; the other states are made from it."""
+    today = json.loads((pathlib.Path(__file__).parent / 'today.json').read_text())
+    second = {'id': 'task:open', 'title': 'Outline the chapter 2 intro', 'when': 'NEXT 21:00', 'project': 'Thesis', 'estimate': 25, 'action': 'open',
+              'opens': None, 'line': '', 'kit': None, 'scope': 'Thesis', 'repeats': False}
+    loose = {row['id'] for row in today['loose']}
+    return {**today, 'state': state, **{
+        'today': {}, 'now': {}, 'choose': {'now': [*today['now'], second]},
+        'empty': {'now': [], 'today': [row for row in today['today'] if row['status'] == 'done'], 'small': [row for row in today['small'] if row['id'] in loose],
+                  'goals': {'note': False, 'rows': [], 'projects': [], 'not_goals': []}},
+        'incomplete': {'now': [], 'small': [], 'message': "Couldn't read the full plan."}}[state]}
+
+
 if args == ['tell-phone']:  # it follows every read; what it writes is checked with the real engine
     sys.exit(0)
 if os.environ.get('FAKE_LOG'):
@@ -15,7 +30,7 @@ state = os.environ.get('FAKE_STATE', 'today')
 state_file = pathlib.Path(os.environ['FAKE_STATE_FILE']) if os.environ.get('FAKE_STATE_FILE') else None
 hidden = set(json.loads(state_file.read_text())) if state_file and state_file.exists() else set()
 if args[0] in ('start', 'retry', 'open', 'change'):
-    fixture = json.loads((pathlib.Path(__file__).parent / ('today.json' if state == 'crash' else state + '.json')).read_text())
+    fixture = view('today' if state == 'crash' else state)
     rows = fixture['now'] + fixture['today'] + fixture['loose']
     if len(args) < 2 or not any(row['id'] == args[1] for row in rows):
         print('{"ok":false,"error":"Unknown or stale row"}', flush=True)
@@ -23,7 +38,7 @@ if args[0] in ('start', 'retry', 'open', 'change'):
 if args[0] == 'view':
     if state == 'crash':
         sys.exit(1)
-    fixture = json.loads((pathlib.Path(__file__).parent / (state + '.json')).read_text())
+    fixture = view(state)
     fixture['loose'] = [row for row in fixture['loose'] if row['id'] not in hidden]
     print(json.dumps(fixture, ensure_ascii=False), flush=True)
 elif args[0] in ('start', 'retry'):

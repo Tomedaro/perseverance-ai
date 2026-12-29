@@ -7,7 +7,7 @@ A home panel on the user's laptop, with a small phone part: catch a thought, sta
 |Purpose|Command|
 |---|---|
 |Between edits|`bash dev/quick.sh [SECTION…]`: tests that use a changed file, and these sections of the panel check (all, if the panel changed and none is named)|
-|Before a commit|`bash dev/quick.sh --all`: every test, the document links, Qt's QML checker and the whole panel check, in about a minute|
+|Before a commit|`bash dev/quick.sh --all`: every test, the document links, the QML checkers and the whole panel check, in two to three minutes|
 |One test file|`nix develop -c python3 dev/run_tests.py tests/day_smoke.py`|
 |Try the panel|`bash dev/preview.sh`: beside the installed one, on the user's real plan. Its actions are real|
 |Ask the user|`python3 dev/board.py FOLDER`|
@@ -19,7 +19,7 @@ A home panel on the user's laptop, with a small phone part: catch a thought, sta
 |Feature|Page|Engine (`python/ai_system/`)|Panel section|
 |---|---|---|---|
 |The rooms, NOW, goals, rest|[home](docs/features/home.md)|`home.py`, `today.py` (what is planned for now), `goals.py`, `change.py` (one change to one task)|`states walk between tired goals`|
-|The list of tasks, suggestions|[tasks](docs/features/tasks.md)|`change.py`, `day.py` (what a model is asked)|`tasks`|
+|The list of tasks, suggestions|[tasks](docs/features/tasks.md)|`change.py`, `day.py` (what a model is asked)|`tasks times suggest everywhere`|
 |START, what it opens, coming back, the Coach card|[start](docs/features/start.md)|`start.py`, `kits.py` (what it opens), `desktop.py`, `resume.py`, `stuck.py`, `prepare.py`, `aloud.py` (hearing him speak)|`resume coach prepare aloud`|
 |Thoughts and answers|[catch](docs/features/catch.md)|`catch.py`, `phone-catch/`|`catch field`|
 |The attic: finding again, the evening round, page titles|[attic](docs/features/attic.md)|`attic.py`, `titles.py`|`attic`|

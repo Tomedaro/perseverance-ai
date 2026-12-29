@@ -6,7 +6,7 @@
 # way, and `click` finds a button by its label. Fixed waits are only for what the panel cannot know about.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-sections=(states walk between tasks tired listen catch field attic goals talk direction past resume coach prepare aloud pause phone)
+sections=(states walk between tasks times suggest everywhere tired listen catch field attic goals talk direction past resume coach prepare aloud pause phone)
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
   # From this repository's pinned nixpkgs, so that the panel runs in the Quickshell and Qt it is installed with.
@@ -167,15 +167,20 @@ section_between() {  # what one part leaves behind for the next: faults that no 
   [[ $(grep -c '"change"' "$FAKE_LOG") == 3 ]] || fail "a press was dropped"
 }
 
-section_tasks() {  # one list: a tick for the day, its time and length, done, let go, a new one, suggestions; each taken back
+# What the sections about tasks share: the three of the scratch vault, and what became of one.
+task_vault() {  # [keep]: the vault is there already
+  [[ ${1:-} == keep ]] || day_vault
+  photos="$DAY_VAULT/Tasks/Sort the photos.md" weekend="$DAY_VAULT/Tasks/Describe your weekend aloud.md" church="$DAY_VAULT/Tasks/Go to the Chinese church.md"
+  real_home '# Goals\n## French\n'
+}
+finished() { grep -q '^status: "\?done' "$1" && grep -qF 'completedDate: "2026-12-15"' "$1" || fail "$2 is not done"; }
+planned() { grep -q "^planned: ['\"]$2['\"]" "$1" || fail "$1 is not on $2: $(grep planned "$1" || echo 'no day')"; }
+back() { keys u; where 'Taken back' >/dev/null; unchanged; }
+section_tasks() {  # one list: what is folded, a tick for the day, done, another day; each taken back
   day_vault
   extra() { printf -- "---\nmdbase_type: task\nid: %s\ntitle: %s\nstatus: open\n%smodified: '2026-11-%02dT10:00:00Z'\ndateCreated: '2026-11-01T09:00:00Z'\n---\n" "$1" "$1" "$2" "$3" >"$DAY_VAULT/Tasks/$1.md"; }
   for n in {1..15}; do extra "Errand $n" '' "$n"; done; extra 'Pay the rent' $'planned: \'2026-12-20\'\n' 20
-  real_home '# Goals\n## French\n'
-  photos="$DAY_VAULT/Tasks/Sort the photos.md" weekend="$DAY_VAULT/Tasks/Describe your weekend aloud.md" church="$DAY_VAULT/Tasks/Go to the Chinese church.md"
-  finished() { grep -q '^status: "\?done' "$1" && grep -qF 'completedDate: "2026-12-15"' "$1" || fail "$2 is not done"; }
-  planned() { grep -q "^planned: ['\"]$2['\"]" "$1" || fail "$1 is not on $2: $(grep planned "$1" || echo 'no day')"; }
-  back() { keys u; where 'Taken back' >/dev/null; unchanged; }
+  task_vault keep
   open_at tasks planOn; shot tasks; [[ -z $(ask find 'Errand 2' 1) ]] || fail "nothing is folded"; [[ ! -s $DAY_LOG ]] || fail "a model was asked by itself"
   click '2 more ▸'; where 'Errand 2' >/dev/null; [[ -z $(ask find 'Pay the rent' 1) ]] || fail "a later task is loose"
   click '▸ 1 planned for later'; where 'Pay the rent' >/dev/null; shot tasks-all
@@ -183,30 +188,38 @@ section_tasks() {  # one list: a tick for the day, its time and length, done, le
   back; [[ -z $(ask find '✓ done today' 1) ]] || fail "it is still told as done"
   click 'Sort the photos'; keys -k space; planned "$photos" 2026-12-15T09:00; shot tasks-ticked; keys -k space; ! grep -q planned "$photos" || fail "the tick stays"
   keys m; shot tasks-more; click TOMORROW; planned "$photos" 2026-12-16; keys u; settled
+}
+section_times() {  # its time by keys, by hand and by choice, its length; and late in the evening, when the day is tomorrow
+  task_vault; open_at times planOn
   click 'Go to the Chinese church'; keys -M shift -k Right -m shift; where 10:45 >/dev/null; sleep .8; settled; planned "$church" 2026-12-15T10:45; keys u; settled; planned "$church" 2026-12-15T10:30
-  stop_panel; open_at tasks-drag planOn
+  stop_panel; open_at times-drag planOn
   read -r x y <<<"$(where 10)"; read -r x2 _ <<<"$(where 12)"; hour=$(((x2 - x) / 2))     # its flag, from 10:30 to 12:30
-  point "$((x + hour / 2 + 9)) $((y - 78)) $((x + hour * 5 / 2 + 9)) $((y - 78))"; settled; planned "$church" 2026-12-15T12:30; shot tasks-dragged; keys u; settled; planned "$church" 2026-12-15T10:30
+  point "$((x + hour / 2 + 9)) $((y - 78)) $((x + hour * 5 / 2 + 9)) $((y - 78))"; settled; planned "$church" 2026-12-15T12:30; shot times-dragged; keys u; settled; planned "$church" 2026-12-15T10:30
   click 'Go to the Chinese church'; keys m; click EVENING; planned "$church" 2026-12-15T19:00; click 'NO TIME'; planned "$church" 2026-12-15; keys u; settled; click 'RIGHT NOW'; planned "$church" 2026-12-15T08:30
   click 15m; grep -qx 'estimate: 15' "$church" || fail "it has no length"
-  stop_panel; day_vault; real_home '# Goals\n## French\n'         # from here on, one step back is all it takes
-  open_at tasks-suggest planOn; keys s; where 'THE COUNCIL SUGGESTS' >/dev/null; where 17:00 >/dev/null; shot tasks-suggested; unchanged
+  stop_panel; task_vault
+  export FAKE_NOW=2026-12-15T21:10                                # late: the day is tomorrow, and what is left of today goes there with one key
+  open_at times-late planOn; where 'What would make tomorrow good' >/dev/null; where 'STILL TODAY' >/dev/null; shot times-late
+  click 'Go to the Chinese church'; keys -k space; grep -q "^planned: ['\"]2026-12-16T" "$church" || fail "it did not go to tomorrow"; where TOMORROW >/dev/null; [[ -z $(ask find 'STILL TODAY' 1) ]] || fail "it is still today's"; back
+}
+section_suggest() {  # what the Council suggests: asked for, taken, refused, and what it was told is done
+  task_vault
+  open_at suggest planOn; keys s; where 'THE COUNCIL SUGGESTS' >/dev/null; where 17:00 >/dev/null; shot suggest; unchanged
   keys w -s 100 'only the evening' -s 100 -k Return; where 18:30 >/dev/null; unchanged
-  keys -k Return; planned "$weekend" 2026-12-15T18:30; grep -qx 'estimate: 5' "$weekend" || fail "it lost its length"; [[ -z $(ask find 'THE COUNCIL SUGGESTS' 1) ]] || fail "it is still offered"; shot tasks-taken; back
+  keys -k Return; planned "$weekend" 2026-12-15T18:30; grep -qx 'estimate: 5' "$weekend" || fail "it lost its length"; [[ -z $(ask find 'THE COUNCIL SUGGESTS' 1) ]] || fail "it is still offered"; shot suggest-taken; back
   click SUGGEST; where 'THE COUNCIL SUGGESTS' >/dev/null; keys x; [[ -z $(ask find 'THE COUNCIL SUGGESTS' 1) ]] || fail "what he refused is still offered"; unchanged
-  keys w -s 100 'the photos are sorted' -s 100 -k Return; shot tasks-told; unchanged
+  keys w -s 100 'the photos are sorted' -s 100 -k Return; shot suggest-told; unchanged
   click DONE 2; finished "$photos" 'what he told the Council'; back
   printf '["draft", ""]\n["draft", "only the evening"]\n["draft", ""]\n["draft", "the photos are sorted"]\n' >"$tmp/expected"; same "$tmp/expected" "$DAY_LOG" "questions to the Council"
-  stop_panel; day_vault; real_home '# Goals\n## French\n'
-  open_at tasks-rooms; keys c; keys c -s 100 'Buy a lamp: 3 € / m' -s 100; click '+ TASK'; [[ $(notes | wc -l) == $(($(wc -l <"$tmp/notes-before") + 1)) ]] || fail "no task was made"
+}
+section_everywhere() {  # the same keys for a task in every other room
+  task_vault
+  open_at everywhere; keys c; keys c -s 100 'Buy a lamp: 3 € / m' -s 100; click '+ TASK'; [[ $(notes | wc -l) == $(($(wc -l <"$tmp/notes-before") + 1)) ]] || fail "no task was made"
   grep -rlqF 'Buy a lamp: 3 € / m' "$DAY_VAULT/Tasks" || fail "its words are lost"; back
   keys -k Escape; keys d; where 'Done: Go to the Chinese church.' >/dev/null; finished "$church" 'what NOW shows'; back
-  keys m; shot tasks-now; click 'NO DAY'; back
-  keys g; click '▸ 1 open task'; point "$(where 'Describe your weekend aloud' 2) move"; shot tasks-goal; click DONE
-  where 'Done: Describe your weekend aloud. French moved forward' >/dev/null; back; stop_panel
-  export FAKE_NOW=2026-12-15T21:10                                # late: the day is tomorrow, and what is left of today goes there with one key
-  open_at tasks-late planOn; where 'What would make tomorrow good' >/dev/null; where 'STILL TODAY' >/dev/null; shot tasks-late
-  click 'Go to the Chinese church'; keys -k space; grep -q "^planned: ['\"]2026-12-16T" "$church" || fail "it did not go to tomorrow"; where TOMORROW >/dev/null; [[ -z $(ask find 'STILL TODAY' 1) ]] || fail "it is still today's"; back
+  keys m; shot everywhere-now; click 'NO DAY'; back
+  keys g; click '▸ 1 open task'; point "$(where 'Describe your weekend aloud' 2) move"; shot everywhere-goal; click DONE
+  where 'Done: Describe your weekend aloud. French moved forward' >/dev/null; back
 }
 
 section_tired() {  # nothing planned: one small thing, or rest; both are good answers

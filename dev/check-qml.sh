@@ -14,3 +14,4 @@ found=$($QMLLINT --unqualified disable --uncreatable-type disable --unused-impor
   | grep -E '\]$' | grep -vE 'property "(left|right|top|bottom)"' || true)
 [[ -z $found ]] || { head -30 <<<"$found"; echo "[fail] the QML checker found something"; exit 1; }
 echo "[ok] QML checker"
+python3 "$root/dev/check-names.py" "$root/quickshell/home"
