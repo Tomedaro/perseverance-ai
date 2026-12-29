@@ -4,7 +4,7 @@
 set -euo pipefail
 if [[ -z ${SIGN_IN_NIX:-} ]]; then SIGN_IN_NIX=1 exec nix shell nixpkgs#web-ext -c bash "$0" "$@"; fi
 here=$(cd "$(dirname "$0")" && pwd)
-to=${1:-$HOME/Sync/Perseverance.Gu/AI/tasker/import}
+to=${1:-$HOME/Sync/Perseverance.Gu/Workshop/Phone setup}
 [[ -d $to ]] || { echo "There is no folder $to" >&2; exit 1; }
 echo "The two values are on https://addons.mozilla.org/developers/addon/api/key/"
 read -rp "JWT issuer: " WEB_EXT_API_KEY

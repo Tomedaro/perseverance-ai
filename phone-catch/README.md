@@ -15,7 +15,7 @@ Needs Tasker 6.7.8 or later, with file access.
 2. Add a home-screen shortcut to **PAI Catch**.
 3. Import `PerseverancePause.prj.xml` as a project. Allow Tasker to display over other apps, to see which app is in front (usage access or its accessibility service), and to lock the screen (device administrator).
 4. Run **PAI Pause Try**: the sunset with two samples, which counts nothing.
-5. For AsuraScans, the add-on. On <https://addons.mozilla.org/developers/addon/api/key/> make a key (a free account is needed) and run `bash phone-catch/sign-addon.sh`. In Fennec open *Settings → About*, tap the logo five times, go back, and choose *Install extension from file*: `AI/tasker/import/PerseverancePause.xpi` in the vault.
+5. For AsuraScans, the add-on. On <https://addons.mozilla.org/developers/addon/api/key/> make a key (a free account is needed) and run `bash phone-catch/sign-addon.sh`. In Fennec open *Settings → About*, tap the logo five times, go back, and choose *Install extension from file*: `Workshop/Phone setup/PerseverancePause.xpi` in the vault.
 
 To update one, delete that project in Tasker with its contents and import the new file. Setup and counts are remembered.
 
