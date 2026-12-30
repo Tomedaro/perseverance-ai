@@ -28,12 +28,13 @@
 - A missing word goes along with every request until he used a set that had it. Only the whole word or its whole English hint counts, so a word that came back in other words stays; the oldest of twelve goes first.
 - **SPEAK records him,** turns it into text on this computer and, if he agreed to that, asks ChatGPT for one thing to say better. Every press of SPEAK is needed; closing the card throws the recording away. PRACTISE THE BETTER ONE saves it as a missing word. The first recording of a month that is long enough stays, under [looking back](past.md). [ADR 0026](../adr/0026-what-he-says-aloud.md)
 - **Sent for the correction:** the language, the question and the text of what he said.
+- **He is heard in stretches of at most 28 seconds,** cut at quiet moments. His dictation (Parakeet v3, on this laptop) cannot be told the language; from 30 seconds on it cuts the sound at every pause and guesses anew, and on 31 December half of his first real answer came out as English. A stretch it makes nothing of shows as "…".
 - The languages are a list in `prepare.py`; those that can be heard, in `aloud.py`. Switched off or on under `m`, more, on a task.
 
 ## On trial until 10 January 2027
 
 It has failed if places are saved but not continued, if he still opens the same applications by hand after START, or if he closes the card because it is in the way. Something to say has failed if he puts it away more often than he uses it, two weeks after its install. Speaking has failed if by 12 January he used SPEAK on fewer than four days, or if the corrections are mostly about what the program misheard.
 
-The panel check uses stand-ins for the microphone and the dictation. The real `pw-record` and his dictation were tried together with synthetic French on 29 December 2026, over a virtual microphone; his own voice was not.
+The panel check uses stand-ins for the microphone and the dictation. The real `pw-record` and his dictation were tried together with synthetic French on 29 December 2026, over a virtual microphone; his own voice followed on 31 December. With the stretches the same recording came out in French, his mistakes included. Whisper large-v3-turbo and Canary 1B v2, told that it is French, were no better: Whisper took ten times as long and could correct him silently.
 
 Hyprland cannot run inside the panel check, so window moves are tested against a stand-in `hyprctl`. After changing them, try the real one: `~/NixOS/modules/desktop/hyprland/tests/centered-layout.nix` shows how to start his version in a virtual machine.

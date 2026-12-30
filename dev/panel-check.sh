@@ -383,7 +383,8 @@ section_attic() {  # the things and the curtain; the detective and the case; the
   keys -k Return; where 'bicycle lock' >/dev/null; shot attic-unlocked
   keys -k Tab; keys 'Write it down here' -k Return; where '“Write it down here” is caught' >/dev/null; shot attic-write
   rm "$(grep -rl 'Write it down here' "$caught/thoughts")"; keys -k Escape -k Escape -k Escape; keys a
-  keys y; where '8 of 19' >/dev/null; shot attic-yes; keys -k BackSpace; keys -k Escape
+  keys y; left=; for n in {5..14}; do [[ -z $(ask find "$n of 19" 1) ]] || left=$n; done  # how many depends on the weekday
+  [[ -n $left ]] || fail "an answer to the detective does not halve what is left"; shot attic-yes; keys -k BackSpace; keys -k Escape
   keys / 'cafe'; where 'Nothing fits all that' >/dev/null; keys -k Escape -k BackSpace; click 'begin again'
   keys / 'pourquoi' -k BackSpace -k BackSpace -k BackSpace -k BackSpace -k BackSpace -k BackSpace -k BackSpace -k BackSpace 'ПОЧЕМУ'; where 'It was this one' >/dev/null; click 'Почему'; where 'I KNOW IT NOW' >/dev/null; shot attic-found; keys -k Escape -k Escape
   click 'begin again'; keys -k Escape -k Return; where 'back inside' >/dev/null; shot attic-sky; keys -k Escape
@@ -575,7 +576,7 @@ import sys, wave
 with wave.open(sys.argv[1], "wb") as f: f.setnchannels(1), f.setsampwidth(2), f.setframerate(16000), f.writeframes(b"\x00\x40\x00\xc0" * 160000)' "$tmp/sample.wav"
   printf '#!%s\nimport shutil, signal, sys\nprint("on", file=open("%s", "a"))\nsignal.signal(signal.SIGINT, lambda *_: None)\nsignal.pause()\nshutil.copy("%s", sys.argv[-1])\n' "$(command -v python3)" "$tmp/recorded" "$tmp/sample.wav" >"$tmp/bin/pw-record"  # like the real one it takes an interrupt that its parent ignores
   printf '#!%s\necho "$2" >>"%s"; exec sleep 30\n' "$(command -v bash)" "$tmp/played" >"$tmp/bin/pw-play"; sed -i 's/\$2/$1/' "$tmp/bin/pw-play"
-  printf '#!%s\necho "Dimanche je suis mangé dehors parce qu’il faisait beau."\n' "$(command -v bash)" >"$tmp/bin/ear"; chmod +x "$tmp"/bin/*
+  printf '#!%s\necho "Dimanche je suis mangé dehors parce qu’il faisait beau. $(printf "Et puis je suis rentré chez moi. %%.0s" {1..20})"\n' "$(command -v bash)" >"$tmp/bin/ear"; chmod +x "$tmp"/bin/*
   echo "{\"ear\": [\"$tmp/bin/ear\"]}" >"$tmp/settings.json"; export PERSEVERANCE_SETTINGS="$tmp/settings.json" PATH="$tmp/bin:$PATH"
   echo '{"allowed": {"French": true}}' >"$state/home/prepared.json"
   open_at aloud; keys x -k Return; where '● SPEAK' >/dev/null; shot aloud

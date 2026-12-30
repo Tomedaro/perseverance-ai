@@ -94,7 +94,7 @@ class Aloud(unittest.TestCase):
         self.assertEqual({k: answer[k] for k in GOOD}, GOOD)
         self.assertEqual(stages, ["recording", "hearing", "reading"])
         self.assertEqual(asked, [f"The spoken language: French\nThe question: Racontez votre week-end.\n\n## What the program heard\n{TEXT}"])
-        self.assertTrue((self.tmp / "heard").read_text().splitlines()[0].endswith("now.wav --lang fr"))
+        self.assertTrue((self.tmp / "heard").read_text().splitlines()[0].endswith("piece.wav --lang fr"))
         self.assertEqual(stat.S_IMODE((self.folder / "choice.json").stat().st_mode), 0o600)
 
     def test_only_the_first_long_enough_one_of_a_month_is_kept(self):
@@ -134,6 +134,35 @@ class Aloud(unittest.TestCase):
         with self.assertRaisesRegex(Told, "cannot write down Chinese"):
             self.speak(exercise={**EXERCISE, "language": "Chinese"})
         self.assertEqual(self.left(), [])
+
+    def test_a_long_one_is_heard_in_whole_stretches(self):
+        """His dictation cuts 30 seconds and more at every pause, and then takes the scraps for English."""
+        rate, path = 16000, self.tmp / "long.wav"
+        for seconds in (1, 24, 24.5, 61, 90.3, 300):
+            samples = aloud.array.array("h", [9000, -9000] * int(seconds * rate / 2))
+            found = aloud.pieces(samples, rate)
+            self.assertEqual(sum(found, aloud.array.array("h")), samples)  # nothing is lost or said twice
+            self.assertTrue(all(min(len(samples), 10 * rate) <= len(p) < 29 * rate for p in found), seconds)
+        samples = aloud.array.array("h", [9000, -9000] * (24 * rate))
+        samples[25 * rate:25 * rate + rate // 2] = aloud.array.array("h", [0] * (rate // 2))  # he breathes at 25 s
+        first, second = aloud.pieces(samples, rate)
+        self.assertTrue(25 * rate <= len(first) <= 25.5 * rate)
+
+        def heard(*says):
+            count = self.tmp / "count"
+            count.write_text("")
+            cases = "".join(f"{n}) {say};; " for n, say in enumerate(says, 1))
+            self.tool("ear", f"echo >>{count}; case $(wc -l <{count}) in {cases} esac")
+            return aloud.hear(path, "French"), count.read_text().count("\n")
+        sound(path, 70)
+        self.assertEqual(heard("echo un", "echo deux", "echo trois"), ("un deux trois", 3))
+        self.assertEqual(heard("echo un", "exit 1", "echo trois"), ("un … trois", 3))  # he sees that something is missing
+        with aloud.wave.open(str(path), "wb") as file:  # he said nothing in the last third
+            file.setnchannels(1), file.setsampwidth(2), file.setframerate(rate)
+            file.writeframes(aloud.array.array("h", [9000, -9000] * (23 * rate) + [3] * (24 * rate)).tobytes())
+        self.assertEqual(heard("echo un", "echo deux"), ("un deux", 2))
+        with self.assertRaisesRegex(Told, "made no text"):
+            heard("exit 1", "exit 1")
 
     def test_a_failed_question_keeps_his_text(self):
         aloud.allow(self.folder, True)

@@ -54,7 +54,11 @@ ColumnLayout {
     ColumnLayout {
         visible: speaking.said && !!speaking.ear.text; Layout.fillWidth: true; spacing: 7
         Head { text: "YOU SAID" }
-        Told { text: speaking.ear.text || ""; maximumLineCount: 7; elide: Text.ElideRight }
+        Flickable {  // all of it: only he can tell what was misheard
+            id: heard; Layout.fillWidth: true; implicitHeight: Math.min(words.implicitHeight, 130); contentHeight: words.implicitHeight; clip: true; boundsBehavior: Flickable.StopAtBounds
+            Text { id: words; width: heard.width - 10; wrapMode: Text.Wrap; textFormat: Text.PlainText; font.family: Theme.mono; font.pixelSize: 13; color: Theme.p.read; text: speaking.ear.text || "" }
+            Rectangle { visible: heard.contentHeight > heard.height; parent: heard; x: heard.width - 3; width: 3; color: Theme.p.control; height: heard.height * heard.visibleArea.heightRatio; y: heard.height * heard.visibleArea.yPosition }
+        }
         Small { visible: speaking.ear.stage === "reading"; text: "The Council is reading it…" }
         Head { visible: !!speaking.ear.better; text: "ONE THING TO SAY BETTER" }
         Small { visible: !!speaking.ear.better; Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 13; text: "« " + speaking.ear.said + " »" }
