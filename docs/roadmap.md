@@ -21,7 +21,7 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 |[The house in Obsidian](features/house.md)|asked for by him on 29 December; on trial until 19 January|
 |[The attic](features/attic.md)|asked for by him on 29 December; on trial until 19 January|
 |[Letters](features/letters.md)|what he expects and how sure he is, sealed until its day; chosen by him on 31 December and installed the same day; on trial until 19 January|
-|[The lab](features/lab.md)|questions about himself that he answers by trying; chosen by him on 31 December, not installed yet; on trial until 19 January|
+|[The lab](features/lab.md)|questions about himself that he answers by trying; chosen by him on 31 December; on trial until 19 January|
 
 ## Next, in this order
 
