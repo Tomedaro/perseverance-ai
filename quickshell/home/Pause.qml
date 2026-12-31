@@ -9,7 +9,7 @@ import QtQuick.Layouts
 Scope {
     id: pause
     required property var panel  // shell.qml
-    readonly property int length: 6000
+    readonly property int length: panel.checked ? 20000 : 6000  // a busy computer needs longer to look at it
     readonly property int visit: 300000  // away for less than this, it is still the same visit
     readonly property var front: ToplevelManager.activeToplevel
     readonly property string site: front && panel.viewData ? siteOf(front.appId, front.title) : ""

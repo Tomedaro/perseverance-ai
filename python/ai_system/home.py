@@ -115,7 +115,7 @@ def _goal_rows(text: str, links: Mapping[str, list[str] | None], snapshot: Mappi
         level, days, label = goals.recency(tasks.last_completion(snapshot["tasks"], wanted, now.date()), now.date())
         under = [{"id": tasks.row_id(t), "title": t["title"], "repeats": bool(t.get("recurrence")), "when": " ".join(filter(None, (tasks.short_day(when[0]), when[1]))) if when else ""}
                  for when, t in open_tasks if wanted & tasks.names_of(t)]
-        rows.append({"name": goal.name, "tasks": under[:MAX_ROWS], "open": len(under), "recency": level, "days": days, "label": label,
+        rows.append({"name": goal.name, "words": goals.own_words(text, goal.name), "tasks": under[:MAX_ROWS], "open": len(under), "recency": level, "days": days, "label": label,
                      "projects": goals.shown_projects(goal.name, links, in_use), "matched": bool(wanted & everywhere),
                      "milestones": [{"text": words, "done": done} for words, done in goal.milestones], "next": next_step(wanted)})
     return rows
@@ -434,7 +434,7 @@ def _remember(c: Command) -> dict[str, Any]:
 
 def _look_back(c: Command) -> dict[str, Any]:
     snapshot = read_whole(c.vault, c.now, c.state_dir)
-    caught = ((thought.at.astimezone(c.now.tzinfo).date(), thought.text) for thought in catch.Store(c.vault).thoughts())
+    caught = ((thought.at.astimezone(c.now.tzinfo).date(), thought.id, thought.text) for thought in catch.Store(c.vault).thoughts())
     return {"ok": True, **past.look_back(snapshot, goals.read_goals_note(c.vault)[0] or "", goals.load_links(c.state_dir),
                                          planned_days(c.state_dir.parent), caught, c.now.date(), goals.DIRECTION)}
 

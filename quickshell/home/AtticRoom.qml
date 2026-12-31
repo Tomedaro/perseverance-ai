@@ -39,6 +39,8 @@ Room {
     function called(r) { return r.kind === "private" && r.text === "" ? "a private thought" : r.words || r.title || r.address.replace(/^https?:\/\/(www\.)?/i, "") }  // his own words first
     function inCorner(c) { return view.rows.filter(r => r.kind === c && !r.settled) }
     function enter() { panel.showing = name; read() }
+    // From another room: this thought, in full. He pressed its words there, so the box is no secret now.
+    function show(id) { if (walking) endRound(); outside = false; corner = ""; panel.showing = name; read(() => { let row = view.rows.find(r => r.id === id); if (row) { open(row); if (row.kind === "private") turnKey() } else told = "That thought is gone." }) }
     function read(then) {
         panel.call([panel.catcher, "attic"], Object.assign({box:unlocked}, walking ? {papers:queue.filter(q => q.path).map(q => q.path)} : {}), "Couldn't look into the attic. Try again.", r => {
             unread = false;

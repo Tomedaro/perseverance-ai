@@ -27,8 +27,8 @@ def _glow(finished: set[date], days: Sequence[date]) -> list[int]:
 
 
 def look_back(snapshot: Mapping[str, Any], note: str, links: Mapping[str, list[str] | None], planned: Iterable[str],
-              caught: Iterable[tuple[date, str]], today: date, direction: str) -> dict[str, Any]:
-    """`planned`: the days something was put on. `caught`: thoughts, by day. `direction`: the heading below which
+              caught: Iterable[tuple[date, str, str]], today: date, direction: str) -> dict[str, Any]:
+    """`planned`: the days something was put on. `caught`: thoughts, by day, each with its ID. `direction`: the heading below which
     the user has written where he is going."""
     days = [today - timedelta(days=back) for back in range(SPANS[-1][1] - 1, -1, -1)]
     found = goals.own_goals(note, links)
@@ -50,10 +50,10 @@ def look_back(snapshot: Mapping[str, Any], note: str, links: Mapping[str, list[s
             if not mine:
                 others.add(day)
             if day >= days[0]:
-                on(day)["done"].append({"title": task["title"], "goals": mine})
-    for day, text in caught:
+                on(day)["done"].append({"title": task["title"], "path": task["path"], "goals": mine})
+    for day, id, text in caught:
         if days[0] <= day <= today:
-            on(day)["caught"].append(tasks.one_line(text, MAX_TEXT))
+            on(day)["caught"].append({"id": id, "text": tasks.one_line(text, MAX_TEXT)})
     for day in map(tasks.parse_day, planned):
         if day and days[0] <= day <= today:
             on(day)["planned"] = True

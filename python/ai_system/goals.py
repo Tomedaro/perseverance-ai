@@ -13,7 +13,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
 
-from .files import read_json, write_state
+from .files import one_line, read_json, write_state
 from .notes import outline
 
 GOALS_NOTE = "Perseverance/Goals.md"
@@ -25,6 +25,7 @@ MAX_MILESTONE_TEXT = 120
 _MILESTONE = re.compile(r" {0,3}[-*+][ \t]+\[([ xX])\][ \t]+(.+?)[ \t]*\Z")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 MAX_GOAL = 1500
+MAX_WORDS = 280  # of a goal's own text, on the panel
 DIRECTION = "Where I am going"  # below the goals: what he accepted as understood in the conversation
 QUIET_DAYS = 21  # without a finished task, before home asks once whether the goal is still right
 
@@ -80,6 +81,13 @@ def parse_goals(text: str) -> list[Goal]:
             milestones = [(words, item[1] != " ") for item in items if (words := _text(item[2], MAX_MILESTONE_TEXT))]
             goals.append(Goal(name, tuple(milestones[:MAX_MILESTONES])))
     return goals[:MAX_GOALS]
+
+
+def own_words(note: str, goal: str) -> str:
+    """What he wrote right under a goal, without its milestones, for the panel."""
+    own = (itertools.takewhile(lambda line: line[1] <= 0, lines) for name, lines in _sections(note) if name == goal)
+    words = " ".join(line.strip() for line, level in next(own, ()) if level == 0 and not _MILESTONE.fullmatch(line))
+    return one_line(words, MAX_WORDS + 1) if len(words) <= MAX_WORDS else one_line(words, MAX_WORDS).rpartition(" ")[0] + "…"
 
 
 def goal_text(note: str, goals: Sequence[str]) -> str:

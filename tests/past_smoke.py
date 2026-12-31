@@ -41,11 +41,12 @@ def test_days_hold_what_was_finished_caught_and_planned_but_nothing_from_outside
     found = back([task("spoke", "2026-11-27", projects=("French",)), task("old", "2025-01-01"), task("claim", "2026-12-30"),
                   task("drill", complete_instances=["2026-11-26", "2026-11-27", "soon"]), task("open")],
                  planned=["2026-11-27", "2026-11-29", "nonsense"],
-                 caught=[(TODAY, "Why is\nglass clear? " + "x" * 300), (TODAY + timedelta(days=1), "tomorrow")])
+                 caught=[(TODAY, "id1", "Why is\nglass clear? " + "x" * 300), (TODAY + timedelta(days=1), "id2", "tomorrow")])
     assert set(found["days"]) == {"2026-11-26", "2026-11-27", "2026-11-28"}, found["days"]
-    assert found["days"]["2026-11-27"] == {"done": [{"title": "spoke", "goals": ["French"]}, {"title": "drill", "goals": []}],
+    assert found["days"]["2026-11-27"] == {"done": [{"title": "spoke", "path": "spoke.md", "goals": ["French"]}, {"title": "drill", "path": "drill.md", "goals": []}],
                                            "caught": [], "planned": True}
-    assert not found["days"]["2026-11-26"]["planned"] and len(found["days"]["2026-11-28"]["caught"][0]) <= past.MAX_TEXT
+    [star] = found["days"]["2026-11-28"]["caught"]
+    assert not found["days"]["2026-11-26"]["planned"] and star["id"] == "id1" and len(star["text"]) <= past.MAX_TEXT
     assert back([])["lanes"][-1]["name"] == "Rest"  # nothing else was finished: no lane for it
 
 

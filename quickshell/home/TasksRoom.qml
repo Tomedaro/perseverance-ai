@@ -51,6 +51,11 @@ Room {
         picked = row.id; at = next;
     }
     function enter() { panel.showing = name; if (picked === "") go(0) }
+    // From another room: this one, also when it is folded away.
+    function show(id) {
+        if (loose.some(r => r.id === id)) all = true; else if (ahead.some(r => r.id === id)) aheadShown = true;
+        panel.showing = name; select(id);
+    }
     function reset() {
         all = false; aheadShown = false; more = false; picked = ""; at = 0; say = "";
         if (Date.now() - draftedAt > 1800000) { drafted = []; leftOut = []; over = [] }

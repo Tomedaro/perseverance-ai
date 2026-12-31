@@ -7,11 +7,14 @@ import QtQuick.Layouts
 Room {
     id: view
     signal talk()
+    signal thought(string id)  // one that was caught, to be shown in full
     name: "past"; door: "LOOK BACK"; hotkey: "b"; place: Qt.point(0, 1); fills: true
     property var past: null       // as the engine gives it; null = not read yet
     property string say: ""
     property int step: 0          // which of the engine's spans is in sight
     property string picked: ""
+    property bool whole: false    // everything the day held, not only the first few
+    onPickedChanged: whole = false
     property int turns: 0
     readonly property var spans: past ? past.spans : []
     readonly property var held: past ? past.days : ({})
@@ -146,11 +149,20 @@ Room {
             Small { text: view.shown.planned ? "planned" : "" }
         }
         Repeater {
-            model: view.shown.done.slice(0, 5)
-            RowLayout { id: done; required property var modelData; Layout.fillWidth: true; spacing: 10; Glow { text: "✓ " + done.modelData.title; size: 21; elide: Text.ElideRight; Layout.maximumWidth: view.width - 220 } Small { text: done.modelData.goals.join(", ") } }
+            model: view.shown.done.slice(0, view.whole ? undefined : 5)
+            RowLayout { id: done; required property var modelData; Layout.fillWidth: true; spacing: 10; Glow { text: "✓ " + done.modelData.title; size: 21; elide: Text.ElideRight; Layout.maximumWidth: view.width - 220; color: doneMouse.containsMouse ? Theme.p.hi : Theme.p.text
+                MouseArea { id: doneMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { view.panel.focusKeys(); view.panel.bring({note:done.modelData.path}) } } } Small { text: done.modelData.goals.join(", ") } }
         }
-        Repeater { model: view.shown.caught.slice(0, 3); Small { required property string modelData; Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 13; color: Theme.p.read; text: "✦ " + modelData } }
-        Small { readonly property int more: Math.max(0, view.shown.done.length - 5) + Math.max(0, view.shown.caught.length - 3); visible: more > 0; text: more + " more" }
+        Repeater {
+            model: view.shown.caught.slice(0, view.whole ? undefined : 3)
+            Small {
+                id: star; required property var modelData
+                Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 13; color: starMouse.containsMouse ? Theme.p.hi : Theme.p.read; text: "✦ " + modelData.text
+                MouseArea { id: starMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { view.panel.focusKeys(); view.thought(star.modelData.id) } }
+            }
+        }
+        Small { readonly property int more: Math.max(0, view.shown.done.length - 5) + Math.max(0, view.shown.caught.length - 3); visible: more > 0; color: restMouse.containsMouse ? Theme.p.hi : Theme.p.muted; text: view.whole ? "fewer ▴" : more + " more ▸"
+            MouseArea { id: restMouse; anchors.fill: parent; anchors.margins: -5; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { view.panel.focusKeys(); view.whole = !view.whole } } }
         Small { visible: view.shown.done.length + view.shown.caught.length === 0; font.pixelSize: 13; text: "Nothing was marked finished on this day." }
     }
     Item { Layout.fillHeight: true }

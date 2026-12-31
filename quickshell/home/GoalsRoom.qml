@@ -5,6 +5,7 @@ import QtQuick.Layouts
 Room {
     id: view
     required property var conversation  // TalkView.qml, which marks milestones and can take that back
+    signal step(string id)
     name: "goals"; door: "GOALS"; hotkey: "g"; place: Qt.point(0, -1)
     badge: section.goals.some(g => g.ask) ? "?" : ""
     function reset() { section.opened = "" }
@@ -15,6 +16,7 @@ Room {
         onTalk: goal => view.conversation.open(goal)
         onLacking: (goal, what) => view.conversation.find(goal, what)
         onReached: (goal, milestone) => view.conversation.reached(goal, milestone)
+        onStep: id => view.step(id)
         onTakenBack: view.conversation.takeBack(view.conversation.lastReached)
     }
 }

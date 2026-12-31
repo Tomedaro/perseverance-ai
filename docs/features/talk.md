@@ -19,6 +19,6 @@ A whole goal is written as its `##` heading, why, `There when: …` and `- [ ]` 
 
 ## The line under a goal
 
-GOALS asks about one goal at a time. A milestone that was marked since he last answered comes first, also when it was marked in Obsidian. Otherwise "Still right?" after three weeks without a finished task, counted from the last one, his last answer, or the day the panel first showed the goal. Kept in `~/.local/state/perseverance-ai/home/goal-asked.json`. No model.
+GOALS asks about one goal at a time. A milestone that was marked since he last answered comes first, also when it was marked in Obsidian. Otherwise "Still right?" after three weeks without a finished task, counted from the last one, his last answer, or the day the panel first showed the goal; what he wrote under the goal stands above it. Kept in `~/.local/state/perseverance-ai/home/goal-asked.json`. No model.
 
 Tried on 2026-12-28 with three made-up people and Claude Sonnet, not through this switch but with the same words: the questions grew out of the answers, and a new conversation went on from the note alone. The packaged engine got a fitting answer from Claude the same day. Not seen yet: an answer from ChatGPT.

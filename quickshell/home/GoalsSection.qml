@@ -18,6 +18,7 @@ ColumnLayout {
     signal talk(string goal)  // about this goal, or "" for all
     signal reached(string goal, string milestone)
     signal takenBack()
+    signal step(string id)  // the next step was pressed
     spacing: 15
     Kicker { label: "GOALS"; side: "glow = recent progress · track = your milestones" }
     Key { visible: view.goals.length > 0; label: "TALK ABOUT YOUR GOALS"; onPressed: view.talk("") }
@@ -79,10 +80,13 @@ ColumnLayout {
                 }
                 Column { id: nextColumn; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: Math.max(100, parent.width - 535); spacing: 4
                     Small { text: "NEXT STEP" }
-                    Glow { visible: goal.modelData.next !== null; width: parent.width; text: goal.modelData.next ? goal.modelData.next.title + (goal.modelData.next.when ? " · " + goal.modelData.next.when : "") : ""; elide: Text.ElideRight; size: 22 }
+                    Glow { visible: goal.modelData.next !== null; width: parent.width; text: goal.modelData.next ? goal.modelData.next.title + (goal.modelData.next.when ? " · " + goal.modelData.next.when : "") : ""; elide: Text.ElideRight; size: 22; color: stepMouse.containsMouse ? Theme.p.hi : Theme.p.text
+                        MouseArea { id: stepMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { panel.focusKeys(); view.step(goal.modelData.next.id) } } }
                     Row { visible: goal.modelData.next === null; spacing: 8; Small { text: "no next step"; anchors.verticalCenter: parent.verticalCenter } Key { label: "FIND ONE"; onPressed: view.lacking(goal.modelData.name, "step") } }
                 }
             }
+            // Whether it is still right cannot be told from its name.
+            Line { visible: question.ask !== null && question.ask.why === "quiet" && goalRow.modelData.words !== ""; Layout.fillHeight: false; Layout.bottomMargin: 6; text: goalRow.modelData.words || "" }
             RowLayout {  // at most one goal at a time: a milestone was reached, or nothing was finished for three weeks
                 id: question
                 readonly property var ask: goalRow.modelData.ask || null

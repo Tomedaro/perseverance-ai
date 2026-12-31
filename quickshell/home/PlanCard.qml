@@ -5,6 +5,9 @@ Column {
     id: card
     required property var section  // CaughtSection.qml, which holds the choice
     property var row
+    // The open task that has this name already: he can only tell whether it is the same one if he sees it.
+    readonly property var twin: { let v = section.panel.viewData, name = card.row.clash.toLowerCase(); return name === "" || !v ? null : v.today.concat(v.loose, v.ahead).find(r => r.title.toLowerCase() === name && r.status !== "done") || null }
+    readonly property string twinWhen: !twin ? "" : twin.day ? "on " + Days.longWhen(twin.day) : twin.time ? "today" + (twin.time === "—" ? "" : " at " + twin.time) : "among your loose ends"
     readonly property bool dated: section.planDay.length === 10
     width: parent ? parent.width : 0; spacing: 9
     Glow { width: parent.width; wrapMode: Text.Wrap; text: card.row.plan.title; size: 26; color: Theme.p.hi }
@@ -48,6 +51,7 @@ Column {
             }
         }
     }
-    Small { visible: card.row.clash !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.p.read; text: "You already have a task called “" + card.row.clash + "”. Add this one with its date in the name?" }
+    Small { visible: card.row.clash !== ""; width: parent.width; wrapMode: Text.Wrap; color: Theme.p.read; text: "You already have a task called “" + card.row.clash + "”" + (card.twin ? ", " + card.twinWhen : "") + ". Add this one with its date in the name?" }
+    Key { visible: card.twin !== null; label: "OPEN THAT ONE"; onPressed: section.panel.action("open", card.twin) }
     Small { text: "← → day   t time   a add" }
 }

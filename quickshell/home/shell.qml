@@ -119,20 +119,24 @@ ShellRoot {
     }
     function showPanel(monitor, workspace) {
         screenTarget = screenForFocus(monitor); homeWorkspace = workspace || ""; shown = true; problems = null;
-        showing = "now"; if (atticRoom.away) atticRoom.returned();  // the round waits where he left it
+        let back = Date.now() - leftAt < 600000; leftAt = 0;
+        if (!back) { showing = "now"; nowView.reset(); tasksRoom.reset(); caughtRoom.reset(); goalsRoom.reset() }
+        if (atticRoom.away) atticRoom.returned();  // the round waits where he left it
         placeSay = ""; prepareSay = ""; asking = ""; askOnRead = false; time = Date.now();
         if (coach !== "learn") learning = null;
         stopEar(false); showCoach(onTask ? "small" : "");
         if (!momentsProcess.running) momentsProcess.running = true;
-        nowView.reset(); tasksRoom.reset(); caughtRoom.reset(); goalsRoom.reset(); readCaught();
-        refresh(); Qt.callLater(() => root.focusKeys());
+        readCaught(); refresh(); Qt.callLater(() => root.focusKeys());
     }
     function hidePanel() {
         if (shown) learning = null;
         shown = false; asking = ""; problems = null; stopListening();
     }
+    // He goes to a note or a page. For ten minutes the panel opens again where he was, with the same thing picked.
+    property double leftAt: 0
+    function leave() { leftAt = Date.now(); hidePanel() }
     // Opens a note or a page where it belongs, goes there, and is out of the way. `then`: only when it did.
-    function bring(what, then) { callHome(["show"], what, "Couldn't open that.", r => { if (!r.ok) { say(r.error); return } if (then) then(); hidePanel() }) }
+    function bring(what, then) { callHome(["show"], what, "Couldn't open that.", r => { if (!r.ok) { say(r.error); return } if (then) then(); leave() }) }
     // Scrolls a selected row into view, once the rows have their places.
     function reveal(row) {
         Qt.callLater(() => {
@@ -167,10 +171,10 @@ ShellRoot {
             startedId = proc.rowId;
             if (fiveId === proc.rowId) fiveTimer.restart();
             fiveId = "";
-            if ((result.failed && result.failed.length) || result.workspace_failed) { problems = result; problemId = proc.rowId; showing = "now" }  // NOW tells what did not open
+            if ((result.failed && result.failed.length) || result.workspace_failed) { problems = Object.assign({title:proc.row && proc.row.title || (problems ? problems.title : "")}, result); problemId = proc.rowId; showing = "now" }  // NOW tells what did not open
             else hidePanel();
             refresh();
-        } else hidePanel();
+        } else if (proc.verb === "back") hidePanel(); else leave();
     }
     // One change to one task (ADR 0024), the same from every room: written at once, told, and UNDO beside it.
     function canChange(row) { return !!row && row.id.startsWith("task:") && !row.repeats }
@@ -528,9 +532,9 @@ ShellRoot {
         function toggleOn(monitor: string, workspace: string): void { if (root.shown) root.hidePanel(); else root.showPanel(monitor, workspace) }
         function show(): void { root.showPanel() }
         // The morning reminder opens TASKS directly.
-        function planOn(monitor: string, workspace: string): void { root.showPanel(monitor, workspace); tasksRoom.enter() }
+        function planOn(monitor: string, workspace: string): void { root.leftAt = 0; root.showPanel(monitor, workspace); tasksRoom.enter() }
         // Its own shortcut: stop the task that was started, else show home with the last place first.
-        function resumeOn(monitor: string, workspace: string): void { root.showPanel(monitor, workspace); root.askOnRead = true }
+        function resumeOn(monitor: string, workspace: string): void { root.leftAt = 0; root.showPanel(monitor, workspace); root.askOnRead = true }
         // The same shortcut from any workspace, while a task is started: its card, then where to stop. False: show home.
         function card(): bool { return root.cardKey() }
         // One line over whatever is there; with the panel open, its own line.
@@ -737,10 +741,10 @@ ShellRoot {
                     NowView { id: nowView; panel: root }
                     TasksRoom { id: tasksRoom; panel: root }
                     CaughtRoom { id: caughtRoom; panel: root }
-                    GoalsRoom { id: goalsRoom; panel: root; conversation: talkView }
+                    GoalsRoom { id: goalsRoom; onStep: id => tasksRoom.show(id); panel: root; conversation: talkView }
                     TalkView { id: talkView; panel: root }
                     AtticRoom { id: atticRoom; panel: root }
-                    PastView { id: pastView; panel: root; onTalk: talkView.open("") }
+                    PastView { id: pastView; panel: root; onTalk: talkView.open(""); onThought: id => atticRoom.show(id) }
                 }
                 RowLayout {
                     id: said

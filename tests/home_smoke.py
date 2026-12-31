@@ -419,6 +419,9 @@ def test_the_projects_of_a_goal_are_the_users_choice():
 def test_what_a_model_is_told_about_a_goal_is_that_goal_and_nothing_else():
     text = "# Goals\n## French\nB1\n### Later\nC1\n~~~\n```\n~~~\n## Learn C#\nloops\n# Around\n## French\nPRIVATE background\n"
     assert goals.goal_text(text, ["French"]) == "B1\n### Later\nC1\n~~~\n```\n~~~"
+    his = "# Goals\n## French\nGood enough\nto get hired.\n\n- [x] B2\n- [ ] Interview\nFirst.\n### Later\nC1\n## Long\n" + "word " * 90 + "\n## Bare\n"
+    assert goals.own_words(his, "French") == "Good enough to get hired. First." and goals.own_words(his, "Bare") == goals.own_words(his, "Gone") == ""
+    assert goals.own_words(his, "Long").endswith("word…") and len(goals.own_words(his, "Long")) <= goals.MAX_WORDS
     assert goals.goal_text(text, ["Learn C#"]) == "loops" and goals.goal_text(text, []) == goals.goal_text(text, ["Around"]) == ""
 
 

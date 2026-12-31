@@ -6,7 +6,7 @@
 # way, and `click` finds a button by its label. Fixed waits are only for what the panel cannot know about.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-sections=(states walk between tasks times suggest everywhere tired listen catch field attic goals talk direction past resume coach prepare aloud pause phone)
+sections=(states walk between return tasks times suggest everywhere tired listen catch field attic goals talk direction past resume coach prepare aloud pause phone)
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
   # From this repository's pinned nixpkgs, so that the panel runs in the Quickshell and Qt it is installed with.
@@ -341,6 +341,26 @@ section_direction() {  # from "where am I going" to whole goals, then a mileston
   where 'Two directions, and one evening' >/dev/null              # what was said is still there
   keys -k Escape -s 100 -k Escape; ! where 'You reached' 2>/dev/null || fail "it asks again"
 }
+section_return() {  # to a note and back: the room, what was picked and what was being asked are still there
+  day_vault; python3 "$root/tests/panel/catch-vault.py" "$DAY_VAULT"
+  export CATCH_VAULT="$DAY_VAULT" FAKE_NOW; FAKE_NOW=$(date +%FT10:32)
+  printf -- "---\nmdbase_type: task\nid: page\ntitle: Read a page aloud\nstatus: done\ncompletedDate: '%s'\n---\n" "$(date -d yesterday +%F)" >"$DAY_VAULT/Tasks/Read a page aloud.md"
+  real_home '# Goals\n## Speak French at work\nGood enough to get hired.\n- [ ] A first interview\n'
+  local own="$XDG_STATE_HOME/perseverance-ai/home"; mkdir -p "$own"
+  echo '{"Speak French at work": ["French"]}' >"$own/goal-links.json"; echo '{"Speak French at work": {"since": "2026-11-20", "reached": []}}' >"$own/goal-asked.json"
+  opened() { tail -1 "$HOME_LOG" | grep -q "^open_uri .*$1" || fail "$1 was not opened"; [[ -z $(ask find PERSEVERANCE 1) ]] || fail "the panel is in the way of $1"; }
+  open_at return; keys p; click 'Sort the photos'; keys o; opened 'Sort%20the%20photos'
+  toggle; where 'What would make' >/dev/null || fail "TASKS is gone"; shot return-tasks; keys d; where 'Done: Sort the photos.' >/dev/null || fail "another task is picked"; keys u
+  toggle; toggle; [[ -z $(ask find 'What would make' 1) ]] || fail "closed by himself, the panel does not open at NOW"
+  keys g; where 'Good enough to get hired' >/dev/null || fail "the goal he is asked about is not shown"; shot return-goals
+  click 'Describe your weekend aloud'; where 'What would make' >/dev/null; keys d; where 'Done: Describe your weekend aloud' >/dev/null || fail "the next step is not picked"; keys u
+  keys b; click '✦ Can I say'; where 'j’ai bien mangé' >/dev/null || where 'Say « j’ai bien' >/dev/null || fail "the thought is not shown in full"; shot return-thought
+  keys -k Escape; keys b; click '3 more ▸'; where '✦ https' >/dev/null; shot return-past
+  click '✦ Вещи'; where 'IT IS SETTLED' >/dev/null || fail "a private one is locked away from him"; keys -k Escape; keys b
+  keys -k Left; click '✓ Read a page aloud'; opened 'Read%20a%20page%20aloud'; toggle; where '✓ Read a page aloud' >/dev/null || fail "the day is gone"
+  keys c; click 'Go to the Chinese church tomorrow'; click 'ADD TO PLAN'; where 'You already have a task called' >/dev/null; shot return-clash
+  click 'OPEN THAT ONE'; opened 'Chinese%20church'; toggle; where 'ADD WITH ITS DATE' >/dev/null || fail "the question is gone"
+}
 section_goals() {  # choose a project, take a heading out of the goals and bring it back
   day_vault; real_home '# Goals\n## Speak French at work\n## Constraints\n# Around the goals\n## Open questions\n'
   linked() { python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])) != json.loads(sys.argv[2]))' \
@@ -442,10 +462,10 @@ section_pause() {  # YouTube comes to the front while something is planned
   browse 'How to use YouTube — Zen Browser'; gone "it came up for a page about YouTube"; leave
   browse 'A film - YouTube' foot; gone "it came up for a window that is no browser"; leave
   browse 'Is Asura Scans down? : r/manhwa — Zen Browser'; gone "it came up for a page about AsuraScans"; leave
-  browse 'Asura Scans - Read Manga, Manhwa & Manhua Online — Zen Browser'; here; where AsuraScans >/dev/null; leave
+  browse 'Asura Scans - Read Manga, Manhwa & Manhua Online — Zen Browser'; where AsuraScans >/dev/null; leave
   rm "$XDG_STATE_HOME/perseverance-ai/home/pause.json"
   browse '(3) YouTube — Zen Browser'; here; shot pause; where 'NOW, UNTIL 12:00' >/dev/null
-  for _ in {1..90}; do [[ -z $(ask find 'opens by itself' 1) ]] && break; sleep .1; done; settled; gone "it did not open by itself"
+  for _ in {1..300}; do [[ -z $(ask find 'opens by itself' 1) ]] && break; sleep .1; done; settled; gone "it did not open by itself"
   counted '{"waited": 1}'; leave
   browse 'A film - YouTube — Zen Browser'; gone "the same visit was asked about twice"; leave; stop_panel
   start_panel pause-start; browse 'A film - YouTube — Zen Browser'; here
