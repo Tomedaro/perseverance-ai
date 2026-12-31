@@ -35,7 +35,7 @@ ShellRoot {
     property string listenNext: ""   // pressed while another clip was still stopping
     property var listenLast: ({})    // last clip ID per moment, for rotation
     // The rooms (docs/features/home.md). Where they lie, what their doors say and which key leads there is written in each of them.
-    readonly property var rooms: [nowView, tasksRoom, caughtRoom, goalsRoom, talkView, pastView, atticRoom, lettersRoom]
+    readonly property var rooms: [nowView, tasksRoom, caughtRoom, goalsRoom, talkView, pastView, atticRoom, lettersRoom, labRoom]
     readonly property var doors: rooms.filter(r => r.door !== "")
     property string showing: "now"
     readonly property var page: rooms.find(r => r.name === showing) || nowView
@@ -738,13 +738,14 @@ ShellRoot {
                     anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom; leftMargin: 44; rightMargin: 44; topMargin: 42; bottomMargin: panel.chrome - 42 }
                     transform: Translate { id: slide }
                     contentHeight: root.page.height; clip: true; boundsBehavior: Flickable.StopAtBounds
-                    NowView { id: nowView; panel: root }
+                    NowView { id: nowView; panel: root; onTest: labRoom.begin("week") }
                     TasksRoom { id: tasksRoom; panel: root }
                     CaughtRoom { id: caughtRoom; panel: root }
                     GoalsRoom { id: goalsRoom; onStep: id => tasksRoom.show(id); panel: root; conversation: talkView }
                     TalkView { id: talkView; panel: root }
                     AtticRoom { id: atticRoom; panel: root }
                     LettersRoom { id: lettersRoom; panel: root }
+                    LabRoom { id: labRoom; panel: root }
                     PastView { id: pastView; panel: root; onTalk: talkView.open(""); onThought: id => atticRoom.show(id) }
                 }
                 RowLayout {

@@ -30,6 +30,7 @@ A home panel on the user's laptop, with a small phone part: catch a thought, sta
 |Today on the phone: one card, moves of the hand|[phone](docs/features/phone.md)|`phone.py`, `phone-catch/today.*`|`phone`|
 |Looking back|[past](docs/features/past.md)|`past.py`|`past`|
 |Letters: what he expects, sealed until its day; his guess before an answer|[letters](docs/features/letters.md)|`letters.py`, `catch.py`|`letters catch`|
+|The lab: questions about himself, answered by trying, and what each changes|[lab](docs/features/lab.md)|`lab.py`, `prepare.py`, `talk.py`|`lab`|
 |The house in Obsidian, the signs of the rooms|[house](docs/features/house.md)|`obsidian/`, no Python|`bash dev/house-check.sh /tmp/house`|
 |Reminders|[reminders](docs/features/reminders.md)|`reminders.py`|none|
 

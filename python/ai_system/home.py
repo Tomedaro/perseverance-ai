@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from . import aloud, catch, change, cli, goals, kits, letters, model, past, pause, phone, prepare, resume, settings, tasks, today
+from . import aloud, catch, change, cli, goals, kits, lab, letters, model, past, pause, phone, prepare, resume, settings, tasks, today
 from .files import Told, read_json, write_state
 from .notes import Target, note_headings, resolve_note, target_uri, vault_uri
 from .reminders import planned_days
@@ -186,6 +186,7 @@ def read_home(vault: Path, now: datetime, *, kit_dir: Path, state_dir: Path) -> 
     home.view["talk_with"] = talk_with(state_dir)
     home.view["aloud"] = aloud.view(state_dir.parent / "aloud")
     home.view["letters"] = letters.view(state_dir, now.date())
+    home.view["lab"] = lab.view(state_dir, now.date())
     home.view["resting"] = resume.resting(state_dir, now)
     home.view["paused"] = pause.question(state_dir, resume.closing_day(now), vault)
     return home
@@ -462,6 +463,12 @@ ANSWERS: dict[str, Callable[[Command], dict[str, Any]]] = {
     "letter-seal": lambda c: {"ok": True, **letters.seal(c.state_dir, c.said(), c.now.date())},
     "letter-turn": lambda c: {"ok": True, "said": letters.turn(c.state_dir, c.args.letter, c.args.end, c.now.date())},
     "letter-undo": lambda c: {"ok": True, **letters.undo(c.state_dir)},
+    "lab-begin": lambda c: {"ok": True, **lab.begin(c.state_dir, c.args.experiment, c.now.date())},
+    "lab-try": lambda c: {"ok": True, **lab.attempt(c.said())},
+    "lab-plant": lambda c: {"ok": True, "said": lab.plant(c.state_dir, c.said(), c.now.date())},
+    "lab-finish": lambda c: {"ok": True, "found": lab.finish(c.state_dir, c.args.experiment, c.said(), c.now.date())},
+    "lab-change": lambda c: {"ok": True, "said": lab.switch(c.state_dir, c.args.experiment, c.args.answer == "yes", c.now.date())},
+    "lab-forget": lambda c: {"ok": True, "said": lab.forget(c.state_dir, c.args.experiment)},
     "put-away": lambda c: {"ok": True, "times": _held(prepare.put_away(c.state_dir, c.row, c.args.key))},
 }
 # These only do something.
@@ -479,6 +486,7 @@ DOES: dict[str, Callable[[Command], Any]] = {
     "forget": lambda c: _held(resume.forget(c.state_dir, c.row, c.now)),
     "undo-place": lambda c: _held(resume.undo(c.state_dir)),
     "said": lambda c: _held(prepare.said(c.state_dir, c.row, c.args.key, c.said()["missing"])),
+    "lab-back": lambda c: lab.said_back(c.state_dir, c.args.thought, c.args.how),
     "allow": lambda c: _held(prepare.allow(c.state_dir, c.args.language, c.args.answer == "yes")),
 }
 
@@ -487,8 +495,8 @@ def _parser() -> argparse.ArgumentParser:
     parser = cli.parser("perseverance-home", "Home panel engine")
     sub = parser.add_subparsers(dest="command", required=True)
     # On standard input: `add` reads {"text": …} and maybe a day, length and project, `stop` and `line` {"line": …}, `remember` {"keep": […], "all": …}, `said` {"missing": …},
-    # `show` {"note": …} or {"address": …}, `letter-seal` {"text": …, "sure": …, "day": …}.
-    for name in ("view", "back", "rest", "wake", "stop", "finish", "undo-place", "undo-change", "add", "apps", "tell-phone", "look-back", "show", "letters", "letter-seal", "letter-undo"):
+    # `show` {"note": …} or {"address": …}, `letter-seal` {"text": …, "sure": …, "day": …}, and the lab what lab.py checks there.
+    for name in ("view", "back", "rest", "wake", "stop", "finish", "undo-place", "undo-change", "add", "apps", "tell-phone", "look-back", "show", "letters", "letter-seal", "letter-undo", "lab-try", "lab-plant"):
         sub.add_parser(name)
     for name in ("start", "retry", "open", "line", "forget", "remember", "said", "put-away"):
         sub.add_parser(name).add_argument("row_id")
@@ -506,6 +514,12 @@ def _parser() -> argparse.ArgumentParser:
     letter = sub.add_parser("letter-turn", help="how it turned out")
     letter.add_argument("letter")
     letter.add_argument("end", choices=(*letters.ENDS, "early", "never"))
+    for name in ("lab-begin", "lab-finish", "lab-change", "lab-forget"):
+        sub.add_parser(name).add_argument("experiment", choices=lab.ORDER)
+    sub.choices["lab-change"].add_argument("answer", choices=("yes", "no"))
+    back = sub.add_parser("lab-back", help="how well he could say an answer in his own words")
+    back.add_argument("thought")
+    back.add_argument("how", choices=lab.BACKS)
     sub.add_parser("open-goals").add_argument("name", nargs="?")
     sub.add_parser("goal-answered").add_argument("goal")
     sub.add_parser("pause").add_argument("site")

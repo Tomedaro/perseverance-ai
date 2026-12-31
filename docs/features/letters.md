@@ -5,6 +5,7 @@ What he expects, sealed until its day (`i`, or down from CAUGHT). He says how su
 He chose the letter on 31 December 2026 from three versions, over a line in the list of tasks and a landscape.
 
 - **Writing one:** a sentence, one of four seals, and a day: tomorrow, in a week, in a month, or a day more or less. The seals stand for *a coin toss*, *rather*, *quite sure* and *certain*; the larger, the surer. No number is shown.
+- **What could come between?** is asked once before the largest seal, only after he said yes to that in the [lab](lab.md). It may stay empty.
 - **Until its day he sees only the envelope.** The engine does not give the panel the words before.
 - **On its day it lies on NOW,** under the one task. Not while he works, rests or asked for something small, and nothing calls him to it. A day he did not look is not lost: it waits, and does not get louder.
 - **It happened, it didn't, too early, never mind.** Too early asks again in a week; never mind takes the letter away, and it counts for nothing. Each can be taken back (`u`).

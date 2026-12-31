@@ -6,7 +6,7 @@
 # way, and `click` finds a button by its label. Fixed waits are only for what the panel cannot know about.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-sections=(states walk between return tasks times suggest everywhere tired listen catch field attic goals talk direction past resume coach prepare aloud pause phone letters)
+sections=(states walk between return tasks times suggest everywhere tired listen catch field attic goals talk direction past resume coach prepare aloud pause phone letters lab)
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
   # From this repository's pinned nixpkgs, so that the panel runs in the Quickshell and Qt it is installed with.
@@ -676,6 +676,46 @@ json.dump({"undo": None, "letters": sealed + [{"id": str(n), "text": f"The guess
   open_at letters-after; keys i; where 'and 2 more, for later days' >/dev/null; shot letters-shelf; keys o; where 'When you were “quite sure”, 5 of 8 came true.' >/dev/null; where 'That is closer to “rather”.' >/dev/null; shot letters-after
   click 'a coin toss'; where 'When you said “a coin toss”, 3 of 5 came true.' >/dev/null; keys 4; where 'When you were “certain”, 4 of 5' >/dev/null; keys -k Escape; where 'I expect that' >/dev/null
   echo '{half' >"$letters"; stop_panel; open_at letters-broken; keys i; where 'Your letters can’t be read.' >/dev/null; [[ $(<"$letters") == '{half' ]] || fail "his letters were written over"
+}
+
+section_lab() {  # the four experiments, each to its end; what each changes, where he meets it; and that a change goes with its result
+  day_vault; python3 "$root/tests/panel/catch-vault.py" "$DAY_VAULT"; export CATCH_VAULT="$DAY_VAULT"; real_home '# Goals\n## French\nAround B1.\n'
+  state="$XDG_STATE_HOME/perseverance-ai/home"; mkdir -p "$state"; echo '{"allowed": {"French": true}}' >"$state/prepared.json"
+  gone() { [[ -z $(ask find "$1" 1) ]] || fail "“$1” is still there"; }
+  export FAKE_NOW=2026-12-15T10:32
+  open_at lab; keys f; where 'How do you test an idea' >/dev/null; gone 'When you are 90%'; gone 'Do you know how'; shot lab
+  keys -k Return; gone 'SEAL IT, AND BEGIN'; keys y; shot lab-rule; keys -k Return -s 100 8 -k Return -s 100 10 -k Return -s 100 12 -k Return -s 100 y; where '✓ follows' >/dev/null
+  keys 1 -k Tab -s 100 2 -k Tab -s 100 2 -k Escape; click 'I THINK IT FOLLOWS'; where '✗ does not · a surprise' >/dev/null; shot lab-tries
+  keys x -k Tab -s 100 2 -k Tab -s 100 2 -k Return -s 100 n; where 'Three numbers, please.' >/dev/null
+  keys -k Up; where 'What would make' >/dev/null; keys f; where '✓ follows' >/dev/null || fail "looking elsewhere lost what he tried"
+  click 'I KNOW THE RULE'; keys 'two more each time' -k Return; where 'By your rule' >/dev/null; keys y n n n; gone 'BREAK THE SEAL'; keys n; shot lab-checks; click 'BREAK THE SEAL'
+  where 'Another rule' >/dev/null; where 'The rule was: any three numbers that go up.' >/dev/null; shot lab-rule-found
+  click 'YES, DO THAT'; where '✓ It does that now.' >/dev/null; keys -k Return
+  where 'When you are 90%' >/dev/null; click 'LIFT THE GLASS'; keys 7 -k Return
+  for range in '300 350' '1700 1800' '1000 2000' '150 200' '1 2' '206 206' '1904 1950'; do read -r low high <<<"$range"; keys "$low" -k Return -s 100 "$high" -k Return; done
+  where '8 OF 8' >/dev/null; keys 1900 -k Return -s 100 1800; where 'The first number is the lower one.' >/dev/null; gone 'BREAK THE SEAL'; shot lab-sure
+  keys -k Tab -s 100 "1 800" -k Return -s 100 1875 -k Return; where 'A little too sure' >/dev/null; where '384400' >/dev/null; shot lab-sure-found; keys y; keys -k Return
+  where 'How much of it is left' >/dev/null; keys -k Return; where 'un délai' >/dev/null; shot lab-words; keys -k Return; gone 'un délai'; keys 6; shot lab-week; click 'SEAL IT'
+  where 'Sealed until 22 December.' >/dev/null; where 'asks back on 22 December' >/dev/null; where 'Do you know how a bicycle' >/dev/null; gone '1'; shot lab-planted
+  keys -k Return; keys 6 -k Return; where 'Draw what is missing' >/dev/null; gone 'IT IS DRAWN'
+  point 1100 560 960 420; settled; point 960 420 820 560; settled; where 'IT IS DRAWN' >/dev/null; shot lab-drawing; keys -k Return; where 'The bright one' >/dev/null
+  click 'MINE TOO'; click 'NOT QUITE' 2; click 'MINE TOO' 3; click 3; shot lab-judged; click 'BREAK THE SEAL'; where 'One part would not work.' >/dev/null; shot lab-bike-found; click 'YES, DO THAT'
+  keys k; where 'Of eight ranges you were 90%' >/dev/null; shot lab-known; keys w; where 'BEFORE A DECISION' >/dev/null; where 'SAY IT BACK' >/dev/null; shot lab-changed
+  # what they changed, where he works
+  keys i; keys i -s 100 'The parcel comes' -k Return; keys 4; click 'SEAL IT'; where 'What could come between?' >/dev/null; keys 'a strike' -s 100; shot lab-letter; keys -k Return; where 'Sealed until' >/dev/null
+  grep -qF '"between": "a strike"' "$state/letters.json" || fail "what could come between is not kept"
+  keys c; click 'How does a heat pump'; click 'JUST SHOW ME'; click 'SAY IT BACK'; where 'The answer is away' >/dev/null; gone 'Cold air still'; shot lab-away
+  keys 'Outside is still warmer than the fluid' -k Return; where 'Cold air still' >/dev/null; shot lab-back; click 'I HAD IT'; where 'Noted.' >/dev/null; gone 'I HAD IT'; ! grep -rq 'Outside is still' "$state" "$DAY_VAULT" || fail "his own words are kept"; notes >"$tmp/notes-before"  # what he read is marked in the vault
+  keys g g; keys w -s 100 'Yes, that is it' -k Return; grep -qF 'what would show them that they are wrong' "$DAY_LOG.prompts" || fail "the Council was not told"; unchanged
+  # a week later
+  stop_panel; export FAKE_NOW=2026-12-22T10:32; open_at lab-week; where 'A letter from you' >/dev/null; gone 'Eight French words'
+  keys i; where 'What could come between: a strike' >/dev/null; keys y; where 'Eight French words ask' >/dev/null; keys r; gone 'Eight French words'; keys r; where 'Eight French words ask' >/dev/null; shot lab-now; keys f; where '1 OF 8' >/dev/null; gone 'un délai'
+  for word in 'délai' "joindre quelqu'un" 'justificatif' 'par contre' '' 'relancer' 'le point'; do [[ -z $word ]] || keys "$word"; keys -k Return; done
+  where 'BREAK THE SEAL' >/dev/null; keys 'un acompte' -k Return; where '5 of 8' >/dev/null; where 'Missing: en revanche · un préavis · faire le point' >/dev/null; shot lab-week-found
+  click 'YES, DO THAT'; keys -k Return; where 'All four are open.' >/dev/null; shot lab-all; grep -qF '"un préavis": ["2026-12-23", "2026-12-25", "2026-12-29"]' "$state/prepared.json" || fail "the words do not come back"
+  keys k; click delete 3; click 'really delete it, and what it changed?'; where 'Gone, and with it' >/dev/null; ! grep -q 'préavis' "$state/prepared.json" "$state/lab.json" || fail "something of it is left"
+  keys w; gone 'WORDS THAT WENT'; click 'switch off'; gone 'BEFORE A DECISION'; unchanged; stop_panel
+  echo '{half' >"$state/lab.json"; open_at lab-broken; keys f; where 'What you found in the lab can’t be read.' >/dev/null; [[ $(<"$state/lab.json") == '{half' ]] || fail "it was written over"
 }
 
 "section_$PANEL_SECTION"

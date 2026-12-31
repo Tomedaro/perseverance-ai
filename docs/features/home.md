@@ -11,8 +11,9 @@ What the panel shows on Super+I. Looking around changes nothing; what a press wr
 |ATTIC `a`|above CAUGHT, beside GOALS|[Everything caught, found again; the evening round](attic.md)|
 |LOOK BACK `b`|below, a step away|[What was, and the trend](past.md)|
 |LETTERS `i`|below CAUGHT, beside LOOK BACK|[What he expects, sealed until its day](letters.md)|
+|LAB `f`|below TASKS, beside LOOK BACK|[Questions about himself, answered by trying](lab.md)|
 
-He chose this on 28 December 2026 from three versions, over tabs and one long page. The names stand in the frame on the side where the room lies; the arrow keys, the letters and 1 to 7 lead there, Esc leads to NOW and from NOW closes the panel.
+He chose this on 28 December 2026 from three versions, over tabs and one long page. The names stand in the frame on the side where the room lies; the arrow keys, the letters and 1 to 8 lead there, Esc leads to NOW and from NOW closes the panel.
 
 - **A room says where it lies** (`Room.qml`: name, door, letter, place). The frame, the arrows, the numbers and the way a room slides in follow from that. A new one is a file and an entry in `rooms` of `shell.qml`. Two views may share a place, such as the goals and the conversation about them; the one without a door is entered from inside.
 - **One subject, one filled button and at most one text field for each room.** Home had grown to nine subjects on 1,500 pixels, and he called it a mess. What does not fit goes into another room, not onto NOW. The attic has a button for each thing in it; there the things themselves are the subject.
@@ -37,6 +38,7 @@ He put it this way on 31 December 2026, about a paper he should decide on withou
 |Where was that thing I caught?|ATTIC|
 |What was?|LOOK BACK|
 |What do I expect, and how sure am I?|LETTERS|
+|How do I judge, learn and understand?|LAB|
 
 **What can be done with a task depends on the task, not on the room** ([ADR 0024](../adr/0024-one-change-to-one-task.md), `change.py`). A room shows first what its question needs, and the rest under MORE. The letters mean the same everywhere:
 
@@ -56,7 +58,7 @@ A new thing to do with a task goes into `change.py` and `TaskMore.qml`, then eve
 - It offers, in this order: the task that was started or left, what is planned around now, the next thing today, the loose ends. `x` offers the next one. With two tasks at the same time it asks and picks none.
 - **With nothing planned that is fine.** ONE SMALL THING (`↵`, and `e` at any time) offers what is known to take fifteen minutes or less, else five minutes of something that serves a goal; `x` the next one. The Coach says when five minutes are over.
 - **RESTING** (`r`) is as large as that, because it is as good an answer. Until 04:00 nothing is offered and no pause comes up; starting something ends it. [ADR 0025](../adr/0025-one-list.md)
-- **A [letter](letters.md) whose day has come** lies under the task (`i` opens it), not while he works or rests.
+- **A [letter](letters.md) whose day has come** lies under the task (`i` opens it), not while he works or rests. After the letters, and under the same conditions, the words he planted in the [lab](lab.md) ask back (`f`).
 
 ## What is shown
 

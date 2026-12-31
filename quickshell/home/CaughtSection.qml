@@ -15,6 +15,9 @@ ColumnLayout {
     property string opened: ""    // the thought shown in full
     property string deleting: ""      // DELETE was pressed once
     property bool earlierShown: false
+    property string backing: ""       // the answer he says back: it goes away until he has (lab.py)
+    property string backed: ""        // his own words for it, only here
+    readonly property bool backs: !!panel.viewData && !!panel.viewData.lab && panel.viewData.lab.on.includes("bike")
     property string guessing: ""      // what he is typing before he sees an answer; the rows may be rebuilt meanwhile
     // The open plan card (change 0019). planDay: "" = no day, "?" = its day has passed and a new one is needed.
     property string planFor: ""       // a remark whose ADD TO PLAN was pressed
@@ -25,13 +28,16 @@ ColumnLayout {
     // An answer that was just opened counts as read at once, but keeps its place while it is open.
     readonly property var rows: !thoughts ? [] : thoughts.rows.concat(thoughts.earlier.filter(r => r.id === opened))
         .sort((a, b) => b.at - a.at).concat(earlierShown ? thoughts.earlier.filter(r => r.id !== opened) : [])
-    function reset() { opened = ""; deleting = ""; earlierShown = false }
+    function sayBack(row, how) {
+        panel.callHome(["lab-back", "--", row.id, how], null, "Couldn't save that. Try again.", r => { if (!r.ok) { panel.say(r.error); return } backing = ""; panel.say("Noted."); panel.refresh() });
+    }
+    function reset() { backing = ""; opened = ""; deleting = ""; earlierShown = false }
     function read() {
         if (caughtProcess.running) { unread = true; return }
         caughtProcess.running = true;
     }
     function toggle(row) {
-        deleting = ""; planFor = ""; guessing = "";
+        deleting = ""; planFor = ""; guessing = ""; backing = "";
         opened = opened === row.id ? "" : row.id;
         if (row.plan) draftPlan(row);
         if ((row.state === "ready" && !row.asks) || (row.state === "plan" && opened === row.id)) act(["read", row.id]);
@@ -119,6 +125,8 @@ ColumnLayout {
             // One address and nothing else: it can be opened, by him.
             readonly property string address: /^https?:\/\/\S+$/i.test(modelData.text.trim()) ? modelData.text.trim() : ""
             readonly property bool compared: !!modelData.guess && modelData.lead !== ""
+            readonly property bool backing: view.backing === modelData.id
+            readonly property bool hidden: backing && view.backed === ""
             readonly property bool planned: modelData.state === "adding" || modelData.state === "added"
             Layout.fillWidth: true; implicitHeight: thoughtColumn.implicitHeight
             color: open || thoughtHover.hovered || list.isSelected(modelData.id) ? Theme.p.selected : "transparent"
@@ -153,8 +161,26 @@ ColumnLayout {
                             Row { spacing: 8; Key { label: "SEAL MY GUESS"; filled: view.guessing.trim() !== ""; onPressed: view.guess(thought.modelData, guessed.text) } Key { label: "JUST SHOW ME"; onPressed: view.act(["read", thought.modelData.id]) } }
                         } }
                     }
+                    Loader {  // the answer is away, and he says it in his own words
+                        active: thought.open && thought.hidden; visible: active; width: parent.width
+                        sourceComponent: Component { Column {
+                            spacing: 8
+                            Glow { text: "The answer is away. Say it in your own words."; size: 22; color: Theme.p.hi }
+                            CardField { id: own; width: parent.width; hint: "As you would tell a friend"; onEntered: view.backed = text.trim(); onLeave: panel.focusKeys() }
+                            Row { spacing: 8; Key { label: "THAT IS IT"; filled: own.text.trim() !== ""; onPressed: view.backed = own.text.trim() } Key { label: "BACK TO THE ANSWER"; onPressed: view.backing = "" } }
+                        } }
+                    }
+                    Loader {
+                        active: thought.open && thought.backing && !thought.hidden; visible: active; width: parent.width
+                        sourceComponent: Component { Column {
+                            spacing: 8
+                            Small { text: "IN YOUR WORDS" }
+                            Glow { width: parent.width; wrapMode: Text.Wrap; text: view.backed; size: 22 }
+                            Row { spacing: 8; Repeater { model: [["I HAD IT", "had"], ["ONLY PARTLY", "partly"], ["NOT YET", "not"]]; Key { required property var modelData; label: modelData[0]; onPressed: view.sayBack(thought.modelData, modelData[1]) } } }
+                        } }
+                    }
                     Loader {  // what he thought, beside the answer
-                        active: thought.open && thought.compared && !thought.choosing && !thought.planned; visible: active; width: parent.width
+                        active: thought.open && !thought.hidden && thought.compared && !thought.choosing && !thought.planned; visible: active; width: parent.width
                         sourceComponent: Component { Column {
                             spacing: 12
                             Row {
@@ -170,9 +196,9 @@ ColumnLayout {
                             Row { spacing: 8; Repeater { model: [["I KNEW IT", "knew"], ["PARTLY", "partly"], ["NEW TO ME", "new"]]; Key { required property var modelData; label: modelData[0]; picked: thought.modelData.guess.turned === modelData[1]; onPressed: view.act(["turned", thought.modelData.id, modelData[1]]) } } }
                         } }
                     }
-                    Glow { visible: thought.modelData.lead !== "" && !thought.compared && !thought.choosing && !thought.planned; width: parent.width; wrapMode: Text.Wrap; text: thought.modelData.lead; size: 26; color: Theme.p.hi }
+                    Glow { visible: thought.modelData.lead !== "" && !thought.hidden && !thought.compared && !thought.choosing && !thought.planned; width: parent.width; wrapMode: Text.Wrap; text: thought.modelData.lead; size: 26; color: Theme.p.hi }
                     Text {
-                        width: Math.min(parent.width, 640); wrapMode: Text.Wrap; textFormat: Text.PlainText; font.family: Theme.mono; font.pixelSize: 13; lineHeight: 1.35; color: Theme.p.read; visible: text !== "" && !thought.compared && !thought.choosing
+                        width: Math.min(parent.width, 640); wrapMode: Text.Wrap; textFormat: Text.PlainText; font.family: Theme.mono; font.pixelSize: 13; lineHeight: 1.35; color: Theme.p.read; visible: text !== "" && !thought.hidden && !thought.compared && !thought.choosing
                         text: ({waiting: "Not answered yet.", failed: "The Council couldn't answer this one. Your thought is safe.", private: "Private. No model has seen this. It is on your laptop and your phone.", link: "Kept as you wrote it. No model has seen it.", adding: "Being added to your plan.", added: thought.modelData.task ? "Task: " + thought.modelData.task.title : ""})[thought.modelData.state] || thought.modelData.why
                     }
                     Small { visible: thought.address !== "" && thought.modelData.lead !== ""; text: "A guess from the address: ChatGPT did not open the page." }
@@ -181,6 +207,7 @@ ColumnLayout {
                         Key { visible: thought.address !== ""; label: "OPEN THE PAGE"; onPressed: panel.bring({address:thought.address}) }
                         Key { visible: thought.modelData.state === "link"; label: "ASK CHATGPT ABOUT IT"; onPressed: view.act(["ask", thought.modelData.id]) }
                         Key { visible: ["ready", "read", "added"].includes(thought.modelData.state) && !thought.modelData.asks && !thought.choosing; label: "GOT IT"; onPressed: view.toggle(thought.modelData) }
+                        Key { visible: view.backs && !thought.backing && ["ready", "read"].includes(thought.modelData.state) && thought.modelData.lead !== "" && !thought.modelData.asks && !thought.choosing && thought.address === ""; label: "SAY IT BACK"; onPressed: { view.backed = ""; view.backing = thought.modelData.id } }
                         Key { visible: !!thought.modelData.plan && ["ready", "read"].includes(thought.modelData.state) && !thought.choosing; label: "ADD TO PLAN"; onPressed: { view.draftPlan(thought.modelData); view.planFor = thought.modelData.id } }
                         Key { visible: view.canBeTask(thought.modelData); label: "MAKE IT A TASK"; onPressed: view.makeTask(thought.modelData) }
                         Key { visible: !!thought.modelData.task && thought.modelData.task.uri !== ""; label: "OPEN TASK"; onPressed: panel.bring({address:thought.modelData.task.uri}) }

@@ -34,6 +34,9 @@ Room {
     // A letter whose day has come. Not while he works, rests or is tired: it waits.
     readonly property var due: home && home.letters && !trouble && !panel.problems && !panel.onTask && !panel.atRest && !small ? home.letters.due : []
     property string unsealed: ""   // the letter he opened
+    // The words he planted in the lab ask back: under the same conditions, and after the letters.
+    readonly property bool tested: !!home && !!home.lab && home.lab.test && !due.length && !trouble && !panel.problems && !panel.onTask && !panel.atRest && !small
+    signal test()
     readonly property bool reads: due.length > 0 && unsealed === due[0].id
     property string turning: ""    // the one being written; a second press would be about the next
     function turn(end) {
@@ -57,6 +60,7 @@ Room {
         }
         else if (typed === "i" && due.length && !reads) unsealed = due[0].id;
         else if (reads && (typed === "y" || typed === "n")) turn(typed === "y" ? "yes" : "no");
+        else if (typed === "f" && tested) test();
         else if (typed === "x" && !panel.atRest) another();
         else if (typed === "e" && !panel.onTask && home && home.small.length) oneSmall();
         else if (typed === "r" && !panel.onTask && home) panel.rest(!panel.atRest);
@@ -122,6 +126,12 @@ Room {
     Loader {
         active: view.due.length > 0; visible: active; Layout.fillWidth: true
         sourceComponent: Component { LetterCard { row: view.due[0] || ({id:"", text:"", made:"", size:0, sure:""}); others: view.due.length - 1; open: view.reads; onBroken: view.unsealed = row.id; onTurned: end => view.turn(end) } }
+    }
+    RowLayout {
+        visible: view.tested; Layout.fillWidth: true; spacing: 14
+        Glow { text: "Eight French words ask what you still know."; size: 24; color: Theme.p.hi }
+        Key { label: "TWO MINUTES"; letter: "f"; onPressed: view.test() }
+        Item { Layout.fillWidth: true }
     }
     RowLayout {
         visible: view.panel.placeSay !== ""; Layout.fillWidth: true

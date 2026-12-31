@@ -223,10 +223,10 @@ def smaller(asked: Any, model: Any, state: State) -> dict[str, Any]:
     return {"ok": True, "step": ask(stuck.QUESTION, stuck.build_prompt(asked), stuck.check, model, state)}
 
 
-def _exercise_prompt(vault: Path, task: Mapping[str, Any], name: str, known: Mapping[str, Any], home_dir: Path) -> str:
+def _exercise_prompt(vault: Path, task: Mapping[str, Any], name: str, known: Mapping[str, Any], home_dir: Path, today: date) -> str:
     note, links = goals.read_goals_note(vault)[0] or "", goals.load_links(home_dir)
     mine = [g.name for g in goals.own_goals(note, links) if tasks.names_of(task) & goals.goal_projects(g.name, links)]
-    return prepare.build_prompt(task["title"], name, goals.goal_text(note, mine), known)
+    return prepare.build_prompt(task["title"], name, goals.goal_text(note, mine), known, today)
 
 
 def prepare_for_phone(vault: Path, model: Any, state: State, *, now: datetime, home_dir: Path) -> dict[str, Any]:
@@ -239,7 +239,7 @@ def prepare_for_phone(vault: Path, model: Any, state: State, *, now: datetime, h
     if row_id is None:
         return {"ok": True, "made": False}
     task = everything[row_id]
-    found = ask(prepare.QUESTION, _exercise_prompt(vault, task, prepare.language(tasks.projects_of(task)), known, home_dir), prepare.check, model, state)
+    found = ask(prepare.QUESTION, _exercise_prompt(vault, task, prepare.language(tasks.projects_of(task)), known, home_dir, now.date()), prepare.check, model, state)
     return {"ok": True, "made": prepare.about(read().get(row_id)) == prepare.about(task) and prepare.store_for_phone(home_dir, row_id, task, found)}
 
 
@@ -255,7 +255,7 @@ def prepare_task(vault: Path, row_id: str, model: Any, state: State, *, now: dat
         raise Told(tasks.STALE)
     if (ready := prepare.ready(known, task)) and not another:
         return {"ok": True, "fits": ready["fits"]}
-    prompt = _exercise_prompt(vault, task, name, known, home_dir)
+    prompt = _exercise_prompt(vault, task, name, known, home_dir, now.date())
     key = prepare.begin(home_dir, row_id, name, once=once)
     if key is None:
         raise Told(tasks.STALE)

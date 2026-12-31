@@ -13,23 +13,27 @@ Room {
     property var turned: null    // the opened letters, read only when he asks for them
     property int pile: 0
     property bool busy: false
+    property bool doubting: false  // asked once before the largest seal, when he wanted that in the lab: what could come between?
+    readonly property bool asksFirst: sure === 3 && !!panel.viewData && !!panel.viewData.lab && panel.viewData.lab.on.includes("sure")
+    onSureChanged: doubting = false
     readonly property bool ready: field.text.trim() !== "" && sure >= 0 && day !== ""
     readonly property var shelf: letters.sealed.slice(0, LetterArt.most)
     function enter() { panel.showing = name; last = null; turned = null }
     function another() { last = null; field.start() }
     function seal() {
         if (!ready || busy) return;
+        if (asksFirst && !doubting) { doubting = true; between.resume(); return }
         busy = true;
-        panel.callHome(["letter-seal"], {text:field.text, sure:sure, day:day}, "Couldn't seal that. It is still here.", r => {
+        panel.callHome(["letter-seal"], {text:field.text, sure:sure, day:day, between:asksFirst ? between.text : ""}, "Couldn't seal that. It is still here.", r => {
             busy = false; panel.focusKeys();
             if (!r.ok) { panel.say(r.error); return }
-            last = r; field.text = ""; sure = -1; chosen = ""; panel.refresh();
+            last = r; field.text = ""; between.text = ""; sure = -1; chosen = ""; panel.refresh();
         });
     }
     function unseal() {
         panel.callHome(["letter-undo"], null, "Couldn't take that back.", r => {
             if (!r.ok) { panel.say(r.error); return }
-            last = null; if (r.letter) { field.text = r.letter.text; sure = r.letter.sure; chosen = r.letter.day }
+            last = null; if (r.letter) { field.text = r.letter.text; between.text = r.letter.between || ""; sure = r.letter.sure; chosen = r.letter.day }
             panel.refresh();
         });
     }
@@ -90,6 +94,11 @@ Room {
                 Key { label: "A DAY LATER"; letter: "+"; onPressed: view.later(1) }
             }
         }
+    }
+    ColumnLayout {
+        visible: view.doubting && !view.last && !view.turned; Layout.fillWidth: true; spacing: 6
+        Glow { text: "What could come between?"; size: 22; color: Theme.p.hi }
+        CardField { id: between; Layout.fillWidth: true; eager: false; maximumLength: 200; hint: "You may leave it empty"; onEntered: view.seal(); onLeave: view.panel.focusKeys() }
     }
     RowLayout {
         visible: !view.last && !view.turned; Layout.preferredHeight: 48; spacing: 14

@@ -4,7 +4,7 @@ import QtQuick.Layouts
 // A letter whose day has come (docs/features/letters.md), under the one task of NOW. It asks once how it turned out.
 Loader {
     id: card
-    required property var row    // as the engine gives it: {id, text, made, size, sure}
+    required property var row    // as the engine gives it: {id, text, made, size, sure, between}
     property int others: 0       // more letters that wait to be opened
     property bool open: false
     signal broken()              // OPEN IT was pressed
@@ -36,6 +36,7 @@ Loader {
                     Small { text: (Days.dayMonth(card.row.made) + " · " + card.row.sure).toUpperCase() }
                     Glow { text: "I expect that…"; size: 20; color: Theme.p.hi }
                     Glow { Layout.fillWidth: true; wrapMode: Text.Wrap; text: card.row.text; size: 30; color: Theme.p.hi }
+                    Told { visible: !!card.row.between; text: "What could come between: " + card.row.between }
                     Glow { Layout.topMargin: 6; text: "How did it turn out?"; size: 20; color: Theme.p.hi }
                     RowLayout {
                         spacing: 8

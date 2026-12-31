@@ -3,7 +3,8 @@
 Kept in the panel's private state, `home/letters.json`, and nowhere else: no model gets a letter, and none is logged. Until its
 day the view does not hold its words either. A letter is only his guess; how it turned out is what he said, once.
 
-    letters   [{id, text, sure, made, day, end, ended}]: `sure` is a place in SURE, `end` is "" until he said "yes" or "no"
+    letters   [{id, text, sure, made, day, end, ended}]: `sure` is a place in SURE, `end` is "" until he said "yes" or "no";
+              `between` is there when he wrote what could come between (lab.py)
     undo      the last change: the letter's ID, and the letter as it was before (null = it was not there)
 """
 from __future__ import annotations
@@ -28,7 +29,7 @@ SHOWN = 4  # opened letters of one word
 GONE = "That letter is no longer there."
 
 
-def _spoken(day: date) -> str:
+def spoken(day: date) -> str:
     return f"{day.day} {day:%B}"
 
 
@@ -69,7 +70,8 @@ def view(state_dir: Path, today: date) -> dict[str, Any]:
     return {"sure": [word for word, _, _ in SURE], "problem": problem,
             "days": [["TOMORROW", (today + timedelta(days=1)).isoformat()], ["IN A WEEK", (today + timedelta(days=7)).isoformat()],
                      ["IN A MONTH", _month_later(today).isoformat()]],
-            "due": [{"id": x["id"], "text": x["text"], "made": x["made"], "size": x["sure"], "sure": SURE[x["sure"]][1]} for x in waiting if x["day"] <= now],
+            "due": [{"id": x["id"], "text": x["text"], "made": x["made"], "size": x["sure"], "sure": SURE[x["sure"]][1], "between": x.get("between", "")}
+                    for x in waiting if x["day"] <= now],
             "sealed": [{"id": x["id"], "day": x["day"], "size": x["sure"]} for x in waiting if x["day"] > now]}
 
 
@@ -86,8 +88,10 @@ def seal(state_dir: Path, asked: Mapping[str, Any], today: date) -> dict[str, An
     if not 0 < (day - today).days <= MAX_DAYS:
         raise Told("Choose a day after today, within three years.")
     letter = {"id": uuid.uuid4().hex, "text": text, "sure": sure, "made": today.isoformat(), "day": day.isoformat(), "end": "", "ended": ""}
+    if between := one_line(asked.get("between"), MAX_TEXT):
+        letter["between"] = between
     _change(state_dir, letter["id"], lambda _: letter)
-    return {"said": f"Sealed until {_spoken(day)}.", "size": sure}
+    return {"said": f"Sealed until {spoken(day)}.", "size": sure}
 
 
 def turn(state_dir: Path, id: str, end: str, today: date) -> str:
@@ -104,7 +108,7 @@ def turn(state_dir: Path, id: str, end: str, today: date) -> str:
     after = _change(state_dir, id, ended)
     if end in ENDS and after:
         return f"{ENDS[end]} {SURE[after['sure']][1]}"
-    return f"It asks again on {_spoken(later)}." if end == "early" else "Gone. It counts for nothing."
+    return f"It asks again on {spoken(later)}." if end == "early" else "Gone. It counts for nothing."
 
 
 def undo(state_dir: Path) -> dict[str, Any]:
@@ -117,8 +121,17 @@ def undo(state_dir: Path) -> dict[str, Any]:
         gone = next((x for x in data["letters"] if x["id"] == last["id"]), None)
         rest = [x for x in data["letters"] if x["id"] != last["id"]]
         write_state(state_dir / "letters.json", {"letters": rest + ([last["before"]] if last["before"] else []), "undo": None})
-    fresh = None if last["before"] or not gone else {key: gone[key] for key in ("text", "sure", "day")}
+    fresh = None if last["before"] or not gone else {key: gone[key] for key in ("text", "sure", "day", "between") if key in gone}
     return {"said": "Taken back.", "letter": fresh}
+
+
+def came_true(state_dir: Path, sure: int, since: str) -> tuple[int, int]:
+    """Of the letters with this seal, written since that day and opened: how many came true, and how many there are."""
+    try:
+        ends = [x["end"] for x in _read(state_dir)["letters"] if x["end"] and x["sure"] == sure and x["made"] >= since]
+    except Told:
+        return 0, 0
+    return ends.count("yes"), len(ends)
 
 
 def turned_out(state_dir: Path) -> dict[str, Any]:

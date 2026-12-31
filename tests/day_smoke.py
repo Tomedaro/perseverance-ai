@@ -8,7 +8,7 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 from zoneinfo import ZoneInfo
@@ -311,6 +311,17 @@ class Day(Scratch):
         with self.assertRaises(Told):
             self.prepare(reply=Refused("model_network_error"))
         self.assertEqual(prepare.load(self.home)["missing"], {"French": ["soudain", "To postpone"]})
+
+    def test_a_word_from_the_lab_is_asked_for_on_its_day(self):
+        t(self.vault, "speak", projects=("French",))
+        prepare.allow(self.home, "French", True)
+        today = self.now.date()
+        prepare.bring_back(self.home, "French", {"un préavis": [today.isoformat(), (today + timedelta(days=2)).isoformat()], "relancer": [(today + timedelta(days=1)).isoformat()]})
+        asked = self.prepare(reply={**self.SET, "words": [*self.SET["words"], {"hint": "to give notice", "say": "donner un préavis"}]})[1][0]
+        self.assertIn("- un préavis", asked)
+        self.assertNotIn("relancer", asked)
+        self.used("")
+        self.assertNotIn("préavis", self.prepare()[1][0])
 
     def test_a_late_press_leaves_the_next_set_alone(self):
         t(self.vault, "speak", projects=("French",))

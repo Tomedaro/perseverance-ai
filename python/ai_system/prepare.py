@@ -7,6 +7,7 @@ example that is shown afterwards. `day.prepare_task` makes the call. Everything 
     asking    by task: the request whose answer is still wanted; a NO or a newer request ends it
     ready     by task: what is ready, until it was used; it belongs to that task as it was, not to whatever lies at its path
     missing   by language: words the user said he was missing, until he used a set that had them
+    again     by language: words he did not recall in the lab (lab.py), each with the days on which it is wanted again
     asked     by language: the last questions, so that they are not repeated
     refused   by language: how often in a row a set was put away
     phone     by language: a few more, to say away from the laptop (phone.py, ADR 0027); each names its task
@@ -18,6 +19,7 @@ import hashlib
 import re
 import unicodedata
 import uuid
+from datetime import date
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
 
@@ -32,6 +34,7 @@ LANGUAGES = {name: language for language, names in {
 }.items() for name in names.split()}
 MAX_TASKS, MAX_MISSING, MAX_ASKED = 30, 12, 6
 FOR_PHONE = 3  # for each language
+LATE_DAYS = 14  # a word no exercise had until then is let go
 WORDS = (3, 6)  # how many are accepted; five are asked for
 LONGEST = {"question": 220, "begin": 120, "example": 700}  # beyond what is asked for, it is not shown
 MAX_WORD = 60
@@ -79,6 +82,13 @@ def about(task: Mapping[str, Any] | None) -> str:
 # --- The file ------------------------------------------------------------------------
 
 
+def _day(text: str) -> date | None:
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
 def _whole(found: Any) -> bool:
     try:
         check(found)
@@ -92,10 +102,12 @@ def load(state_dir: Path) -> dict[str, dict[str, Any]]:
     data = read_json(state_dir / "prepared.json")
     fits = {"allowed": lambda v: isinstance(v, bool), "ready": _whole, "missing": lambda v: isinstance(v, list),
             "asking": lambda v: isinstance(v, dict), "asked": lambda v: isinstance(v, list), "refused": lambda v: type(v) is int,
-            "phone": lambda v: isinstance(v, list)}
+            "phone": lambda v: isinstance(v, list), "again": lambda v: isinstance(v, dict)}
     state = {part: {k: v for k, v in found.items() if good(v)} if isinstance(found := data.get(part), dict) else {} for part, good in fits.items()}
     for part in ("missing", "asked"):
         state[part] = {name: [w for w in words if isinstance(w, str)] for name, words in state[part].items()}
+    state["again"] = {name: {word: days for word, days in words.items() if isinstance(days, list) and all(isinstance(d, str) and _day(d) for d in days)}
+                      for name, words in state["again"].items()}
     state["phone"] = {name: [s for s in sets if isinstance(s, dict) and _whole(s) and s["fits"] and isinstance(s.get("id"), str)] for name, sets in state["phone"].items()}
     return state
 
@@ -178,6 +190,21 @@ def _was_used(state: dict[str, dict[str, Any]], used: Mapping[str, Any], missing
     kept = [w for w in state["missing"].get(name, []) if _plain(w) not in given | words.keys()]
     state["missing"][name] = [*kept, *words.values()][-MAX_MISSING:]
     state["refused"].pop(name, None)
+    for word, days in state["again"].get(name, {}).items():  # it had this word, perhaps inside a longer phrase
+        if any(_plain(word) in text for text in given):
+            del days[:1]
+
+
+def bring_back(state_dir: Path, name: str, words: Mapping[str, list[str]]) -> None:
+    """Words that are wanted again on these days, instead of those before; none ends it."""
+    with _change(state_dir) as state:
+        state["again"].pop(name, None)
+        if words:
+            state["again"][name] = {word: list(days) for word, days in words.items()}
+
+
+def due(state: Mapping[str, Any], name: str, today: date) -> list[str]:
+    return [word for word, days in state["again"].get(name, {}).items() if days and _day(days[0]) <= today and (today - _day(days[-1])).days <= LATE_DAYS]
 
 
 def put_away(state_dir: Path, row_id: str, key: str) -> int | None:
@@ -254,10 +281,11 @@ def said_on_phone(state_dir: Path, key: str, missing: Any) -> bool:
 # --- The call ------------------------------------------------------------------------
 
 
-def build_prompt(title: str, name: str, goal: str, state: Mapping[str, Any]) -> str:
+def build_prompt(title: str, name: str, goal: str, state: Mapping[str, Any], today: date) -> str:
+    missing = dict.fromkeys([*state["missing"].get(name, []), *due(state, name, today)])
     lines = [f"The language: {name}", f"The task: {one_line(title, 300)}"]
     for heading, text in (("What they wrote about this goal", goal),
-                          ("Words they were missing", "\n".join(f"- {w}" for w in state["missing"].get(name, []))),
+                          ("Words they were missing", "\n".join(f"- {w}" for w in missing)),
                           ("Questions they already had", "\n".join(f"- {q}" for q in state["asked"].get(name, [])))):
         if text:
             lines += ["", f"## {heading}", text]

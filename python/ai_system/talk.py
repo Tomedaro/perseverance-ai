@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import goals, resume, tasks
+from . import goals, lab, resume, tasks
 from .change import ends, follow, to_prepare
 from .daybook import State, ask, read_rows, without_labels
 from .files import Refused, Told, one_line, read_json, replace_file
@@ -113,6 +113,10 @@ task by its name.
 Tasks that repeat cannot be changed here; say so if they ask. Do not invent appointments, deadlines, opening hours, people, feelings or progress. No blame, no flattery, no counting of missed \
 days, no slogans. Answer in the language they write in; keep the note in its own language. Plain text only. Do not use tools.
 """
+# Only when he said yes to it in the lab (lab.py, ADR 0029).
+DOUBT = """They asked for this: when they are about to decide something that matters, let your one question be, once in this \
+conversation, what would show them that they are wrong. Not when they sort tasks or have asked for something small, and not \
+when it was asked above already."""
 KINDS = ("understood", "whole goal", "add to goal", "milestone", "milestone reached", "change line", "rename goal", "put goal aside",
          "remember", "tasks of goal", "new task", "move task", "rename task", "task done", "let go task")
 _TEXT = {"type": "string"}
@@ -156,7 +160,7 @@ def gather(vault: Path, now: datetime, home_dir: Path) -> dict[str, Any]:
         finished[goal.name] = (now.date() - last).days if last else None
     titles = {t["title"].casefold() for t in snapshot["tasks"]}
     return {"note": note, "tasks": found[:MAX_TASKS], "finished": finished, "links": links, "titles": titles,
-            "projects": tasks.projects_in_use(snapshot["tasks"])}
+            "projects": tasks.projects_in_use(snapshot["tasks"]), "doubt": "rule" in lab.changes(home_dir)}
 
 
 def build_prompt(asked: Mapping[str, Any], known: Mapping[str, Any], now: datetime) -> str:
@@ -178,7 +182,7 @@ def build_prompt(asked: Mapping[str, Any], known: Mapping[str, Any], now: dateti
             lines += ["", f"## {title}"] + [f"- P{n} | {_in_words(c)}" for n, c in enumerate(changes, 1)]
     lines += ["", "## The conversation"]
     lines += [f"{'THEY' if turn.get('me') else 'YOU'}: {one_line(turn['text'], MAX_WORDS)}" for turn in asked["said"][-MAX_SAID:]]
-    return "\n".join([*lines, "", "Answer their last message."])
+    return "\n".join([*lines, "", *([DOUBT, ""] if known["doubt"] else []), "Answer their last message."])
 
 
 def _in_words(change: Mapping[str, Any]) -> str:

@@ -6,7 +6,7 @@ import unittest
 from datetime import timedelta
 
 from ai_system import change as changes
-from ai_system import goals, home, prepare, resume, talk, tasks
+from ai_system import goals, home, lab, prepare, resume, talk, tasks
 from ai_system.files import Refused, Told
 from ai_system.reminders import planned_days
 from day_smoke import Model, Scratch
@@ -81,6 +81,18 @@ class Talk(Scratch):
         t(self.vault, "letter", extra="tags: [task, archived]\n")
         self.answer()
         self.assertNotIn("letter", self.prompt)
+
+    def test_the_question_before_a_decision_is_there_only_after_his_yes(self):
+        asked, today = "what would show them that they are wrong", self.now.date()
+        lab.finish(self.home, "rule", {"expected": True, "tries": [{"numbers": ["1", "2", "3"], "expected": True}], "rule": "up", "says": [True] * 5}, today)
+        self.answer()
+        self.assertNotIn(asked, self.prompt)
+        lab.switch(self.home, "rule", True, today)
+        self.answer()
+        self.assertIn(asked, self.prompt)
+        lab.forget(self.home, "rule")
+        self.answer()
+        self.assertNotIn(asked, self.prompt)
 
     def test_changes_are_shown_as_before_and_after(self):
         self.answer()
