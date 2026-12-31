@@ -71,7 +71,7 @@ Room {
         Glow { text: "STARTED, WITH PROBLEMS"; size: 30; color: Theme.p.hi }
         Repeater { model: view.panel.problems ? view.panel.problems.failed : []; Small { required property var modelData; text: "Couldn't open " + modelData.label } }
         Small { visible: !!view.panel.problems && view.panel.problems.workspace_failed; text: "Couldn't switch the workspace; opened here instead." }
-        RowLayout { spacing: 8; Key { visible: !!view.panel.problems && view.panel.problems.failed.length > 0; label: "RETRY"; onPressed: view.panel.action("retry", {id:view.panel.problemId}, view.panel.problems.failed.map(x => x.index)) } Key { label: "CLOSE"; onPressed: view.panel.hidePanel() } }
+        RowLayout { spacing: 8; Key { visible: !!view.panel.problems && view.panel.problems.failed.length > 0; label: "RETRY"; onPressed: view.panel.action("retry", {id:view.panel.problemId}, view.panel.problems.failed.map(x => x.index)) } Key { label: "GO ON WITHOUT IT"; onPressed: view.panel.hidePanel() } }
     }
     Loader {
         id: card

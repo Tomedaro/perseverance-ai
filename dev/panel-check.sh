@@ -125,6 +125,7 @@ section_states() {
   open_at problems; keys -k Return; shot problems                 # one application did not open: only that one is tried again
   click RETRY
   grep -qxF '["retry","task:kit","1"]' "$FAKE_LOG" || fail "the failed application was not tried again"
+  stop_panel; open_at problems-on; keys -k Return; click 'GO ON WITHOUT IT'; [[ -z $(ask find 'STARTED, WITH' 1) ]] || fail "there is no way on"
 }
 
 section_walk() {  # through the rooms by their doors, the arrows, letters and numbers; then what NOW offers
@@ -588,7 +589,7 @@ with wave.open(sys.argv[1], "wb") as f: f.setnchannels(1), f.setsampwidth(2), f.
   click 'PRACTISE THE BETTER ONE'; click 'SAVE THE WORD'; grep -q 'mangé dehors' "$state/home/prepared.json" || fail "it does not come back"
   click 'ONE MORE'; click '● SPEAK'; where 'Speak. 0:' >/dev/null; toggle; sleep .5; [[ -z $(pgrep -f "$tmp/bin/pw-record" || true) ]] || fail "it goes on recording behind the panel"
   toggle; [[ $(find "$state/aloud" -name '*.wav' | wc -l) == 1 ]] || fail "a recording he left is kept"
-  toggle; keys b; click 'FRENCH · DEC 2026'; sleep .3; grep -q 2026-12-French "$tmp/played" || fail "it is not played"; shot aloud-back
+  toggle; keys b; click 'FRENCH · DEC 2026'; for _ in {1..100}; do grep -qs 2026-12-French "$tmp/played" && break; sleep .05; done; grep -qs 2026-12-French "$tmp/played" || fail "it is not played"; shot aloud-back
   click delete; click 'really delete it?'; [[ -z $(find "$state/aloud" -name '*.wav') ]] || fail "it is not deleted"; [[ -z $(ask find 'HEAR YOURSELF' 1) ]] || fail "it is still offered"
   [[ $(grep -c '^The spoken language' "$DAY_LOG.prompts") == 1 ]] || fail "more than one text was sent"; ! grep -A3 '^The spoken language' "$DAY_LOG.prompts" | grep -q 'weekend aloud' || fail "the name of the task was sent"
   unchanged

@@ -86,9 +86,10 @@ class HyprDesktop:
         """Open windows, the most recently used first."""
         try:
             clients = json.loads(self._hyprctl("clients", "-j"))
-            found = [{"class": str(c["class"]).casefold(), "workspace": str(c["workspace"]["id"]),
+            # The scratchpad has a name and no number.
+            found = [{"class": str(c["class"]).casefold(), "workspace": str(c["workspace"].get("id") or c["workspace"]["name"]),
                       "address": str(c["address"]), "used": int(c.get("focusHistoryID", 0))} for c in clients]
-        except (ValueError, KeyError, TypeError) as error:
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise RuntimeError("bad clients list") from error
         return sorted((c for c in found if re.fullmatch(r"0x[0-9a-f]+", c["address"])), key=lambda c: c["used"])
 
