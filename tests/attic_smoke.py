@@ -154,6 +154,47 @@ class Attic(unittest.TestCase):
         self.attic.decide({"what": "paper-shelf", "id": "Desk/Free.md", "shelf": "Mind"})
         self.assertTrue((self.vault / "Library/Mind/Free.md").is_file())
 
+    def test_a_paper_shows_how_it_begins(self):
+        (self.vault / "Files").mkdir()
+        (self.vault / "Files/A picture.png").write_bytes(b"x")
+        (self.vault.parent / "outside.png").write_bytes(b"x")
+        self.paper("Desk/Cards.md", "---\ntags: [flashcards]\n---\n# Cards\n## Capitals\n\nKenya::Nairobi\n<!--SR:!2022-03-12,3,250-->\n- [ ] **ask** [[People/Ann|Ann]] about [this](https://a.example)\n---\n", days=1757)
+        self.paper("Desk/Chart.md", "![[a picture.png|300]]\n", days=3)
+        self.paper("Desk/Far.md", "![x](../../outside.png)\n", days=2)
+        self.paper("Desk/Blank.md", "", days=0)
+        self.paper("Desk/Long.md", "word \n" * 30_000, days=1)
+        found = {p["title"]: p for p in self.attic.view()["papers"]}
+        self.assertEqual((found["Cards"]["lines"], found["Cards"]["words"]), (["Capitals", "Kenya::Nairobi", "ask Ann about this"], 6))
+        self.assertRegex(found["Cards"]["since"], r"\A[A-Z][a-z]+ 20\d\d\Z")
+        self.assertEqual((found["Chart"]["lines"], found["Chart"]["picture"], found["Chart"]["since"]), ([], str(self.vault / "Files/A picture.png"), "3 days ago"))
+        self.assertEqual((found["Far"]["picture"], found["Blank"]["lines"], found["Blank"]["since"], found["Long"]["since"]), ("", [], "today", "yesterday"))
+        self.assertEqual((len(found["Long"]["lines"]), found["Long"]["whole"], found["Cards"]["whole"]), (attic.LOOK_LINES, False, True))
+        self.assertEqual(attic.begins("---\nno end of it", "x")[0], ["no end of it"])
+
+    def test_a_round_that_waited_knows_what_he_moved_himself(self):
+        for n in range(7):
+            self.paper(f"Desk/{n}.md", days=n + 1)
+        going = [p["path"] for p in self.attic.view()["papers"]]
+        os.rename(self.vault / going[1], self.vault / "Library/Mind/5.md")
+        (self.vault / going[2]).write_text("he worked on it\n")
+        found = self.attic.view(papers=going)["papers"]
+        self.assertEqual({p["path"] for p in found}, {going[0], going[2], going[3], going[4]})
+        self.assertEqual(next(p["since"] for p in found if p["path"] == going[2]), "today")
+        self.assertEqual(self.attic.view(papers=[])["papers"], [])
+
+    def test_a_paper_that_was_open_is_moved_only_after_obsidian_saved_it(self):
+        path = self.paper("Desk/Open.md", "one\n")
+
+        def saved(seconds):
+            self.assertGreater(seconds, 2)  # as late as Obsidian writes
+            path.write_text("one and his last words\n")
+        with mock.patch.object(attic.time, "sleep", saved):
+            self.attic.decide({"what": "paper-shelf", "id": "Desk/Open.md", "shelf": "Mind", "opened": True})
+        self.assertIn("last words", (self.vault / "Library/Mind/Open.md").read_text())
+        self.paper("Desk/Shut.md")
+        with mock.patch.object(attic.time, "sleep", lambda _: self.fail("it was never open")):
+            self.attic.decide({"what": "paper-go", "id": "Desk/Shut.md"})
+
     def test_the_desk_comes_once_a_week_with_the_oldest_papers(self):
         for n in range(8):
             self.paper(f"Desk/{n}.md", days=n + 1)

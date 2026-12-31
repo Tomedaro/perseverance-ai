@@ -790,6 +790,17 @@ def test_open_rows_and_goal_headings():
         assert launcher.uris == ["obsidian://open?vault=My%20Vault&file=Tasks%2Fpile",
                                  "obsidian://open?vault=My%20Vault&file=Perseverance%2FGoals%23French",
                                  "obsidian://open?vault=My%20Vault&file=Perseverance%2FGoals"], launcher.uris
+        launcher.uris.clear()
+        for asked in ({"note": "Tasks/pile.md"}, {"address": "https://a.example/x?y"}, {"address": "obsidian://open?vault=My%20Vault&file=Tasks%2Fpile"}):
+            home.show(vault, asked, launcher)
+        assert launcher.uris == ["obsidian://open?vault=My%20Vault&file=Tasks%2Fpile", "https://a.example/x?y", "obsidian://open?vault=My%20Vault&file=Tasks%2Fpile"], launcher.uris
+        for asked in ({"note": "Tasks/gone.md"}, {"note": "../x.md"}, {"address": "file:///etc/passwd"}, {"address": "obsidian://open?vault=Other&file=x"}, {"address": "obsidian://hook"}, {}):
+            try:
+                home.show(vault, asked, launcher)
+            except Told:
+                continue
+            raise AssertionError(f"opened {asked}")
+        assert len(launcher.uris) == 3
         try:
             home.open_goals(vault, "Thesis", launcher)
         except Told:

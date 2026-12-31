@@ -17,7 +17,7 @@ from typing import Any, Callable, Mapping
 
 from . import aloud, catch, change, cli, goals, kits, model, past, pause, phone, prepare, resume, settings, tasks, today
 from .files import Told, read_json, write_state
-from .notes import Target, note_headings, resolve_note, target_uri
+from .notes import Target, note_headings, resolve_note, target_uri, vault_uri
 from .reminders import planned_days
 from .start import Desktop, Session
 from .tasknotes_reader import named, read_snapshot, read_whole, why_incomplete
@@ -305,6 +305,19 @@ def open_goals(vault: Path, name: str | None, launch: Callable[[str], None]) -> 
     launch(target_uri(vault, Target(goals.GOALS_NOTE, name or None)))
 
 
+def show(vault: Path, asked: Mapping[str, Any], launch: Callable[[str], None]) -> None:
+    """{note}: a note of the vault, in Obsidian; {address}: a page he caught, or a link to a note as an engine gave it."""
+    if isinstance(asked.get("note"), str):
+        if resolve_note(vault, asked["note"]) is None:
+            raise Told("That note is no longer there.")
+        launch(target_uri(vault, Target(asked["note"])))
+        return
+    address = str(asked.get("address", ""))
+    if not address.lower().startswith(("https://", "http://")) and not address.startswith(vault_uri(vault) + "&"):
+        raise Told("That can’t be opened from here.")
+    launch(address)
+
+
 def goal_answered(vault: Path, name: str, state_dir: Path, now: datetime) -> None:
     goal = next((g for g in goals.parse_goals(goals.read_goals_note(vault)[0] or "") if g.name == name), None)
     if goal is None:
@@ -336,8 +349,8 @@ class Command:
         return installed_apps()
 
     def launch(self, uri: str) -> None:
-        from .desktop import launch_uri
-        launch_uri(uri)
+        from .desktop import show_uri
+        show_uri(uri)
 
     def said(self) -> dict[str, Any]:
         return json.loads(sys.stdin.read(64 * 1024))
@@ -453,6 +466,7 @@ DOES: dict[str, Callable[[Command], Any]] = {
     "wake": lambda c: resume.rest(c.state_dir, False, c.now),
     "open": lambda c: open_row(c.home(), c.row, c.launch),
     "open-goals": lambda c: open_goals(c.vault, c.args.name, c.launch),
+    "show": lambda c: show(c.vault, c.said(), c.launch),
     "goal-answered": lambda c: goal_answered(c.vault, c.args.goal, c.state_dir, c.now),
     "paused": lambda c: pause.count(c.state_dir, c.args.site, c.args.choice, c.now),
     "pause-helped": lambda c: pause.answer(c.state_dir, resume.closing_day(c.now), c.args.said),
@@ -467,8 +481,9 @@ DOES: dict[str, Callable[[Command], Any]] = {
 def _parser() -> argparse.ArgumentParser:
     parser = cli.parser("perseverance-home", "Home panel engine")
     sub = parser.add_subparsers(dest="command", required=True)
-    # On standard input: `add` reads {"text": …} and maybe a day, length and project, `stop` and `line` {"line": …}, `remember` {"keep": […], "all": …}, `said` {"missing": …}.
-    for name in ("view", "back", "rest", "wake", "stop", "finish", "undo-place", "undo-change", "add", "apps", "tell-phone", "look-back"):
+    # On standard input: `add` reads {"text": …} and maybe a day, length and project, `stop` and `line` {"line": …}, `remember` {"keep": […], "all": …}, `said` {"missing": …},
+    # `show` {"note": …} or {"address": …}.
+    for name in ("view", "back", "rest", "wake", "stop", "finish", "undo-place", "undo-change", "add", "apps", "tell-phone", "look-back", "show"):
         sub.add_parser(name)
     for name in ("start", "retry", "open", "line", "forget", "remember", "said", "put-away"):
         sub.add_parser(name).add_argument("row_id")

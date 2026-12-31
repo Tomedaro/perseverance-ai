@@ -9,6 +9,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 SCRATCH = tempfile.TemporaryDirectory()
 HOME, SYSTEM = Path(SCRATCH.name) / "home", Path(SCRATCH.name) / "system"
@@ -20,7 +21,7 @@ for entry, lines in {HOME / "anki": "Name=Anki\nStartupWMClass=Anki\nSingleMainW
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"[Desktop Entry]\nType=Application\n{lines}\nExec=sh %U\n[Desktop Action new]\nName=No\nExec=sh\n", encoding="utf-8")
 
-from ai_system import start  # noqa: E402
+from ai_system import desktop, start  # noqa: E402
 from ai_system.desktop import HyprDesktop, installed_apps  # noqa: E402
 from ai_system.kits import DesktopApp, Kit, Step  # noqa: E402
 from today_smoke import FakeDesktop  # noqa: E402
@@ -85,6 +86,19 @@ def test_moves_and_jumps() -> None:
     desktop.move("0xa1", "4")
     assert sent == ['hl.dsp.focus({ workspace = "empty" })', "hl.dsp.focus({ workspace = 4 })", 'hl.dsp.focus({ window = "address:0xa1" })',
                     'hl.dsp.window.move({ workspace = "4", follow = false, window = "address:0xa1" })'], sent
+
+
+def test_a_note_is_opened_and_gone_to() -> None:
+    """Hyprland leaves him where he is when Obsidian opens something on another workspace."""
+    handler = mock.Mock(get_id=lambda: "notes.desktop")
+    for clients, focused in (([client("notes", 6, "0xd1", 1)], ['hl.dsp.focus({ window = "address:0xd1" })']), ([], []), ("broken", [])):
+        stand_in, sent = hyprland({"clients": json.dumps(clients)})
+        opened: list[str] = []
+        with mock.patch.object(desktop, "HyprDesktop", lambda stand_in=stand_in: stand_in), mock.patch.object(desktop, "launch_uri", opened.append), \
+                mock.patch.object(desktop.Gio.AppInfo, "get_default_for_uri_scheme", lambda scheme: handler if scheme == "obsidian" else None):
+            desktop.show_uri("obsidian://open?vault=V&file=N")
+            desktop.show_uri("https://a.example")
+        assert (opened, sent) == (["obsidian://open?vault=V&file=N", "https://a.example"], focused), (opened, sent)
 
 
 def test_refusals_can_be_shown_to_the_user() -> None:

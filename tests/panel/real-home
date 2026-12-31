@@ -29,7 +29,7 @@ class HyprDesktop:
         return record
 
 
-desktop = types.SimpleNamespace(HyprDesktop=HyprDesktop, installed_apps=lambda: APPS, launch_uri=lambda uri: HyprDesktop().open_uri(uri))
+desktop = types.SimpleNamespace(HyprDesktop=HyprDesktop, installed_apps=lambda: APPS, show_uri=lambda uri: HyprDesktop().open_uri(uri))
 with mock.patch.object(home.time, "time", NOW.timestamp), mock.patch.dict(sys.modules, {"ai_system.desktop": desktop}), \
         mock.patch.object(home, "SETTLE_PASSES", 1), \
         mock.patch.object(model.ClaudeModel, "claude_home", pathlib.Path(os.environ["XDG_STATE_HOME"]) / "claude"):

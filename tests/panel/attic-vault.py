@@ -3,7 +3,9 @@ import datetime
 import json
 import os
 import pathlib
+import struct
 import sys
+import zlib
 
 vault = pathlib.Path(sys.argv[1])
 root = vault / "Perseverance/Catch"
@@ -41,6 +43,11 @@ for n, (text, days, hour, private, answer, title) in enumerate(ROWS):
         (root / f"answers/{id}.json").write_text(json.dumps({"schema_version": "catch_answer.v1", "id": id, "lead": answer[0], "why": answer[1], "plan": None}))
     if title:
         (root / f"titles/{id}.json").write_text(json.dumps({"schema_version": "catch_title.v1", "id": id, "title": title}))
-for name, days in (("Silas Marner", 400), ("Services", 90)):
-    (vault / f"Desk/{name}.md").write_text(f"{name}\n")
+# A picture as a note may hold one: bands of colour, 300 by 200.
+rows = b"".join(b"\0" + bytes((40 * (y // 25) % 256, 180, 60 + 20 * (y // 25))) * 300 for y in range(200))
+chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))  # noqa: E731
+(vault / "Desk/chart of levels.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 300, 200, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+for name, days, text in (("Silas Marner", 400, "---\ntags: [book]\n---\n# Silas Marner\nA weaver who lost his friends, and then his gold.\n- What does he find instead?\n- **Eppie** and the [[Hearth]]\n"),
+                         ("Services", 90, "Electricity, water, the phone\n"), ("LEVELS", 70, "![[chart of levels.png]]\n")):
+    (vault / f"Desk/{name}.md").write_text(text)
     os.utime(vault / f"Desk/{name}.md", (now.timestamp() - days * 86400,) * 2)

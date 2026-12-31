@@ -54,7 +54,10 @@ elif args[0] in ('rest', 'wake'):
     print('{"ok":true}', flush=True)
 elif args[0] == 'look-back':
     print('{"ok":true,"spans":[{"name":"A WEEK","days":7}],"today":"2026-12-15","direction":[],"lanes":[],"days":{}}', flush=True)
-elif args[0] in ('open', 'open-goals'):
+elif args[0] in ('open', 'open-goals', 'show'):
+    if args[0] == 'show' and os.environ.get('SHOW_LOG'):
+        with open(os.environ['SHOW_LOG'], 'a', encoding='utf-8') as log:
+            log.write(sys.stdin.read() + '\n')
     print('{"ok":true}', flush=True)
 else:
     print('{"ok":false,"error":"Unknown action"}', flush=True)

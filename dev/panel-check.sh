@@ -376,7 +376,7 @@ section_attic() {  # the things and the curtain; the detective and the case; the
   local caught="$CATCH_VAULT/Perseverance/Catch"
   python3 "$root/tests/panel/attic-vault.py" "$CATCH_VAULT"
   held() { (cd "$CATCH_VAULT" && find . -type f -exec sha256sum {} + | sort); }
-  held >"$tmp/held"
+  held >"$tmp/held"; export SHOW_LOG="$tmp/shown"
   open_at attic; keys a; where 'TAKE THE LAMP: THE EVENING ROUND' >/dev/null; shot attic
   for thing in question link word remark; do keys -k Tab; shot "attic-$thing"; done
   where 'The dentist said' >/dev/null
@@ -395,8 +395,14 @@ section_attic() {  # the things and the curtain; the detective and the case; the
   keys 4; keys 2; shot attic-round-2                              # a question stays open; a letter goes to the Desk
   [[ -f "$CATCH_VAULT/Desk/Tools that work without a connection.md" ]] || fail "the letter is not on the Desk"
   keys 1; keys 1; where 'Something only you know' >/dev/null; keys 2            # known, planned, and what is private stays
-  where 'Silas Marner' >/dev/null; keys 2; shot attic-shelves; click Mind; keys 3; where 'The lamp is out' >/dev/null; shot attic-end
-  [[ -f "$CATCH_VAULT/Library/Mind/Silas Marner.md" && -f "$CATCH_VAULT/.trash/Services.md" ]] || fail "the papers were not put away"
+  where 'A weaver who lost' >/dev/null || fail "the paper does not show itself"; shot attic-paper
+  keys o; where 'THE ROUND WAITS' >/dev/null; shot attic-away; grep -qxF '{"note":"Desk/Silas Marner.md"}' "$SHOW_LOG" || fail "the paper was not opened"; [[ -z $(ask find 'LEAVE THE ROUND' 1) ]] || fail "the room is still in the way"
+  toggle; where 'A weaver who lost' >/dev/null || fail "the round did not wait at the paper"; [[ -z $(ask find 'THE ROUND WAITS' 1) ]] || fail "the corner card stayed"
+  keys o; click 'TO A SHELF…'; shot attic-away-shelf; click Mind; where 'Electricity' >/dev/null || fail "the lamp did not go on after a choice in the corner"
+  [[ -f "$CATCH_VAULT/Library/Mind/Silas Marner.md" ]] || fail "the paper is not on its shelf"
+  keys o; mv "$CATCH_VAULT/Desk/Services.md" "$CATCH_VAULT/Library/Concepts/"; click 'back to the round, leave it for now'; where '“Services” is no longer on the Desk' >/dev/null || fail "it does not see what he moved himself"; [[ -z $(ask find UNDO 1) ]] || fail "UNDO would take back the paper before"
+  where 'Only a picture' >/dev/null; shot attic-picture; keys 2 -s 100 2; keys 3; where 'The lamp is out' >/dev/null; shot attic-end
+  [[ -f "$CATCH_VAULT/.trash/LEVELS.md" ]] || fail "the paper was not put away"
   [[ -f "$CATCH_VAULT/TaskNotes/Tasks/A shelf above the desk would keep the table free for drawing.md" ]] || fail "nothing was planned"
   keys -k Return; keys -k Down; where 'What crossed your mind' >/dev/null || fail "CAUGHT is not below"
 }

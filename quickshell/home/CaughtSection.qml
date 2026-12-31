@@ -149,12 +149,12 @@ ColumnLayout {
                     Small { visible: thought.address !== "" && thought.modelData.lead !== ""; text: "A guess from the address: ChatGPT did not open the page." }
                     Row {
                         spacing: 8; topPadding: 4
-                        Key { visible: thought.address !== ""; label: "OPEN THE PAGE"; onPressed: { Qt.openUrlExternally(thought.address); panel.hidePanel() } }
+                        Key { visible: thought.address !== ""; label: "OPEN THE PAGE"; onPressed: panel.bring({address:thought.address}) }
                         Key { visible: thought.modelData.state === "link"; label: "ASK CHATGPT ABOUT IT"; onPressed: view.act(["ask", thought.modelData.id]) }
                         Key { visible: ["ready", "read", "added"].includes(thought.modelData.state) && !thought.choosing; label: "GOT IT"; onPressed: view.toggle(thought.modelData) }
                         Key { visible: !!thought.modelData.plan && ["ready", "read"].includes(thought.modelData.state) && !thought.choosing; label: "ADD TO PLAN"; onPressed: { view.draftPlan(thought.modelData); view.planFor = thought.modelData.id } }
                         Key { visible: view.canBeTask(thought.modelData); label: "MAKE IT A TASK"; onPressed: view.makeTask(thought.modelData) }
-                        Key { visible: !!thought.modelData.task && thought.modelData.task.uri !== ""; label: "OPEN TASK"; onPressed: { Qt.openUrlExternally(thought.modelData.task.uri); panel.hidePanel() } }
+                        Key { visible: !!thought.modelData.task && thought.modelData.task.uri !== ""; label: "OPEN TASK"; onPressed: panel.bring({address:thought.modelData.task.uri}) }
                         Key { visible: thought.choosing; filled: true; label: thought.modelData.clash ? "ADD WITH ITS DATE" : "ADD TO PLAN"; onPressed: view.addPlan(thought.modelData) }
                         Key { visible: thought.choosing; label: "JUST A THOUGHT"; onPressed: { view.planFor = ""; view.act(["thought", thought.modelData.id]) } }
                         Key { visible: thought.modelData.state === "failed"; label: "TRY AGAIN"; onPressed: view.act(["retry", thought.modelData.id]) }

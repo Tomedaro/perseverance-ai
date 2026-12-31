@@ -27,6 +27,9 @@ Room {
     property int step: -1
     property var done: []
     readonly property bool walking: step >= 0
+    // The round waits while he looks at a paper in Obsidian; its card is in the corner then (shell.qml).
+    property bool away: false
+    property var seen: []           // papers opened there in this round: what he typed has to be saved before one is moved
     readonly property var alive: view.rows.filter(r => asked.every(a => a.yes === null || a.clue[2](r) === a.yes) && Clues.has(r, words) && (month === "" || Qt.formatDate(Clues.date(r), "yyyy-MM") === month))
     readonly property bool few: alive.length <= Clues.few
     readonly property var clue: few ? null : Clues.next(alive, asked)
@@ -37,11 +40,11 @@ Room {
     function inCorner(c) { return view.rows.filter(r => r.kind === c && !r.settled) }
     function enter() { panel.showing = name; read() }
     function read(then) {
-        panel.call([panel.catcher, "attic"], {box:unlocked}, "Couldn't look into the attic. Try again.", r => {
+        panel.call([panel.catcher, "attic"], Object.assign({box:unlocked}, walking ? {papers:queue.filter(q => q.path).map(q => q.path)} : {}), "Couldn't look into the attic. Try again.", r => {
             unread = false;
             if (!r.ok) { told = r.error; return }
             view = r; if (opened) opened = r.rows.find(x => x.id === opened.id) || null;
-            if (walking) queue = queue.map(q => r.rows.find(x => x.id === q.id) || q);
+            if (walking) queue = queue.map(q => q.path ? r.papers.find(p => p.path === q.path) || Object.assign({}, q, {gone:true}) : r.rows.find(x => x.id === q.id) || q);
             if (then) then();
         });
     }
@@ -84,27 +87,38 @@ Room {
         if (choice[1] === "shelf") { shelving = !shelving; return }
         if (choice[1] === "key") { turnKey(); return }
         if (choice[1] === "leave" && !walking) { opened = null; return }
-        if (choice[1] === "page") { Qt.openUrlExternally(row.address); if (row.settled) { panel.hidePanel(); return } }
+        if (choice[1] === "page") { panel.bring({address:row.address}); if (row.settled) return }
         decide(choice[1] === "page" ? "settle" : choice[1], "", choice[2]);
-        if (choice[1] === "page") panel.hidePanel();
     }
     property bool deciding: false  // a second press would be about the thing that is just leaving
     function decide(what, shelf, word) {
         if (deciding) return;
         deciding = true;
         let row = walking ? queue[step] : opened;
-        panel.call([panel.catcher, "decide"], {what:what, id:row.path || row.id, shelf:shelf || ""}, "Couldn't do that. Nothing was changed.", r => {
-            told = r.ok ? r.said : r.error; shelving = false; deciding = false;
+        panel.call([panel.catcher, "decide"], {what:what, id:row.path || row.id, shelf:shelf || "", opened:seen.includes(row.path)}, "Couldn't do that. Nothing was changed.", r => {
+            told = r.ok ? r.said : r.error; decided = r.ok; shelving = false; deciding = false;
             if (!r.ok) return;
             if (what === "plan") panel.refresh();
             panel.readCaught(); opened = null;
             if (walking) {
-                done = done.concat([[row.path ? row.title : row.kind === "private" ? "something only you know" : called(row), shelf || word]]); step++;
-                if (step === queue.length && queue.some(q => q.path)) panel.call([panel.catcher, "decide"], {what:"desk-done"}, "", () => read()); else read();
+                onward(row.path ? row.title : row.kind === "private" ? "something only you know" : called(row), shelf || word);
+                if (away) panel.showPanel();  // back to the round, with the next one
             } else read();
         });
     }
-    readonly property bool canUndo: view.undo && told !== ""  // only what was just told, never an older decision
+    function onward(what, became) {
+        done = done.concat([[what, became]]); step++;
+        if (step === queue.length && queue.some(q => q.path)) panel.call([panel.catcher, "decide"], {what:"desk-done"}, "", () => read()); else read();
+    }
+    // To the paper itself: Obsidian comes to the front with it, and the lamp waits in the corner.
+    function openPaper(row) { panel.bring({note:row.path}, () => { told = ""; seen = seen.concat([row.path]); away = true }) }
+    // Back in the room. He may have moved or deleted the paper himself: then the lamp goes on.
+    function returned() {
+        away = false; panel.showing = name;
+        read(() => { let row = queue[step]; if (row && row.gone) { told = "“" + row.title + "” is no longer on the Desk."; decided = false; onward(row.title, "moved by you") } });
+    }
+    property bool decided: false   // what is told is a decision that was just written
+    readonly property bool canUndo: view.undo && decided && told !== ""  // never an older one
     function undo() {
         panel.call([panel.catcher, "undecide"], null, "Couldn't take that back.", r => {
             told = r.ok ? r.said : r.error; if (!r.ok) return;
@@ -113,16 +127,17 @@ Room {
         });
     }
     function startRound() {
-        opened = null; outside = false; corner = ""; told = ""; unlocked = false; begin(); done = [];
+        opened = null; outside = false; corner = ""; told = ""; unlocked = false; begin(); done = []; seen = []; away = false;
         read(() => { queue = view.round.map(id => view.rows.find(r => r.id === id)).filter(r => r).concat(view.papers); step = 0 });
     }
-    function endRound() { step = -1; queue = []; done = []; shelving = false; told = ""; unlocked = false; read() }
+    function endRound() { away = false; seen = []; step = -1; queue = []; done = []; shelving = false; told = ""; unlocked = false; read() }
 
     function key(event) {
         let enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter, esc = event.key === Qt.Key_Escape, digit = "12345678".indexOf(event.text), row = walking ? queue[step] : opened, t = event.text;
         if (t === "u" && canUndo && !panel.takeBack) undo();
         else if (row && enter && row.kind === "private" && row.text === "") turnKey();
         else if (row && t !== "" && digit >= 0) choose(digit);
+        else if (row && row.path && t === "o") openPaper(row);
         else if (walking) { if (esc || (enter && step >= queue.length)) endRound(); else if (enter) return; else if (!["y", "n", "?", "+", "r", "/", "w"].includes(t)) return }
         else if (opened) { if (esc) opened = null; else return }
         else if (outside) { if (enter || esc) outside = false; else if (t === "/") search.start(); else return }

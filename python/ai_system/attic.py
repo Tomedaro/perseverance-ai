@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from . import settings
 from .files import Told, locked, read_json, replace_file, write_state
@@ -23,6 +24,10 @@ DESK_DAYS = 7      # the Desk joins the round once a week
 MAX_ROWS = 2_000
 MAX_NOTE = 1024 * 1024
 MAX_PAPERS = 5     # of the Desk in one round
+MAX_LOOK = 64 * 1024   # as much of a paper is read to show how it begins
+LOOK_LINES, LOOK_WIDTH = 7, 160
+OBSIDIAN_SAVES = 2.5   # seconds: it writes what he typed up to two seconds later, and loses it when the note has moved by then
+_PICTURE = re.compile(r"!\[\[([^\]|#]+?\.(?:png|jpe?g|webp|gif|bmp))[^\]]*\]\]|!\[[^\]]*\]\(<?([^)>]+?\.(?:png|jpe?g|webp|gif|bmp))>?\)", re.IGNORECASE)
 _ADDRESS = re.compile(r"https?://[^\s<>\"]+", re.IGNORECASE)
 _READ = (".md", ".canvas")
 _RELATIVE = re.compile(r"\[\[\.\.?/|\]\(<?(?![a-z][a-z0-9+.-]*:|#)[^)\s]*/", re.IGNORECASE)
@@ -50,6 +55,19 @@ def kind(thought: Any) -> str:
     if address(text):
         return "link"
     return "word" if len(text.split()) <= 2 and len(text) <= 40 else "remark"
+
+
+def begins(text: str, title: str) -> tuple[list[str], int]:
+    """How a note reads without its markup: the first lines, and how many words it has."""
+    text = re.sub(r"\A---\r?\n.*?\n---[ \t]*(?:\r?\n|\Z)", "", text, count=1, flags=re.S)
+    text = re.sub(r"<!--.*?-->|%%.*?%%", "", text, flags=re.S)
+    text = re.sub(r"!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)", "", text)
+    text = re.sub(r"\[\[(?:[^\]|]*\|)?([^\]|]+)\]\]|\[([^\]]*)\]\([^)]*\)", lambda m: m[1] or m[2] or "", text)
+    lines = [" ".join(re.sub(r"\A(?:[#>*+\-]+[ \t]+|\d+[.)][ \t]+|\[[ xX]\][ \t]+|[ \t]+)+|\*\*|==|`|\A[-*_=|: \t]+\Z", "", line).split()) for line in text.splitlines()]
+    lines = [line for line in lines if line]
+    if lines and lines[0].casefold() == title.casefold():
+        lines = lines[1:]
+    return [line[:LOOK_WIDTH] for line in lines[:LOOK_LINES]], sum(len(line.split()) for line in lines)
 
 
 def _site(page: str) -> str:
@@ -92,8 +110,9 @@ class Attic:
         library = self.vault / settings.ROOMS["library"]
         return sorted((p.name for p in library.iterdir() if p.is_dir() and not p.name.startswith(".")), key=str.casefold) if library.is_dir() else []
 
-    def view(self, *, box: bool = False) -> dict[str, Any]:
-        """Every thought with its corner. What is private is only counted, without a word of it, until he turns the key."""
+    def view(self, *, box: bool = False, papers: Any = None) -> dict[str, Any]:
+        """Every thought with its corner. What is private is only counted, without a word of it, until he turns the key.
+        `papers`: those of the round under way, by path; the ones that are no longer on the Desk are left out."""
         store, marks, own = self.store, self.store.marks(), self._state()
         thoughts, unread = store.read()
         rows, corners = [], {name: [] for name in KINDS}
@@ -111,14 +130,36 @@ class Attic:
                 corners[where].append(entry)
         # One thing for each corner: first what has an answer waiting, then what has waited longest.
         pick = [min(found, key=lambda r: (not r["lead"], r["at"]))["id"] for found in corners.values() if found]
-        papers = [p for p in self.papers() if self._rested(str(p.relative_to(self.vault)), own["left"])]
-        due = own["desk_day"] <= (date.today() - timedelta(days=DESK_DAYS)).isoformat()
+        if isinstance(papers, list):
+            offered = [p for p in self.papers() if str(p.relative_to(self.vault)) in papers]
+        elif own["desk_day"] <= (date.today() - timedelta(days=DESK_DAYS)).isoformat():
+            offered = [p for p in self.papers() if self._rested(str(p.relative_to(self.vault)), own["left"])][:MAX_PAPERS]
+        else:
+            offered = []
         return {"version": 1, "ok": True, "rows": rows[:MAX_ROWS], "more": max(0, len(rows) - MAX_ROWS), "unread": unread, "round": pick,
-                "papers": [self._paper(p) for p in papers[:MAX_PAPERS]] if due else [], "shelves": self.shelves(), "undo": bool(own["undo"])}
+                "papers": [self._paper(p) for p in offered], "shelves": self.shelves(), "undo": bool(own["undo"])}
 
     def _paper(self, path: Path) -> dict[str, Any]:
-        days = (datetime.now() - datetime.fromtimestamp(path.stat().st_mtime)).days
-        return {"path": str(path.relative_to(self.vault)), "title": path.stem, "days": days}
+        """With how it begins, or its picture: a name alone often says nothing any more."""
+        changed = datetime.fromtimestamp(path.stat().st_mtime)
+        days = (date.today() - changed.date()).days
+        since = "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago" if days < 60 else changed.strftime("%B %Y")
+        with path.open("rb") as file:
+            text = file.read(MAX_LOOK).decode("utf-8", "replace")
+        lines, words = begins(text, path.stem)
+        shown = _PICTURE.search(text)
+        return {"path": str(path.relative_to(self.vault)), "title": path.stem, "days": days, "since": since, "lines": lines, "words": words,
+                "whole": path.stat().st_size <= MAX_LOOK, "picture": self._picture(unquote(shown[1] or shown[2])) if shown else ""}
+
+    def _picture(self, name: str) -> str:
+        """Where a picture lies that a note names, by its name alone, as Obsidian finds it. Never one outside the vault."""
+        wanted = name.replace("\\", "/").rsplit("/", 1)[-1].casefold()
+        for folder, folders, names in os.walk(self.vault):
+            folders[:] = [each for each in folders if not each.startswith(".")]
+            for each in names:
+                if each.casefold() == wanted and not Path(folder, each).is_symlink():
+                    return str(Path(folder, each))
+        return ""
 
     # --- What he decides ----------------------------------------------------------------------------------------------
 
@@ -135,6 +176,8 @@ class Attic:
         path = self._on_desk(id)
         if what == "paper-stays":
             return self._leave_key(id, "It stays on the Desk.")
+        if asked.get("opened") is True:  # in Obsidian, during this round
+            time.sleep(OBSIDIAN_SAVES)
         if what == "paper-shelf" and asked.get("shelf") in self.shelves():
             return self._shelve(path, asked["shelf"])
         if what == "paper-go":

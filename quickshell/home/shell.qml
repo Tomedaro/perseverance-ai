@@ -119,7 +119,8 @@ ShellRoot {
     }
     function showPanel(monitor, workspace) {
         screenTarget = screenForFocus(monitor); homeWorkspace = workspace || ""; shown = true; problems = null;
-        showing = "now"; placeSay = ""; prepareSay = ""; asking = ""; askOnRead = false; time = Date.now();
+        showing = "now"; if (atticRoom.away) atticRoom.returned();  // the round waits where he left it
+        placeSay = ""; prepareSay = ""; asking = ""; askOnRead = false; time = Date.now();
         if (coach !== "learn") learning = null;
         stopEar(false); showCoach(onTask ? "small" : "");
         if (!momentsProcess.running) momentsProcess.running = true;
@@ -130,6 +131,8 @@ ShellRoot {
         if (shown) learning = null;
         shown = false; asking = ""; problems = null; stopListening();
     }
+    // Opens a note or a page where it belongs, goes there, and is out of the way. `then`: only when it did.
+    function bring(what, then) { callHome(["show"], what, "Couldn't open that.", r => { if (!r.ok) { say(r.error); return } if (then) then(); hidePanel() }) }
     // Scrolls a selected row into view, once the rows have their places.
     function reveal(row) {
         Qt.callLater(() => {
@@ -544,7 +547,7 @@ ShellRoot {
         // The centre of the NTH (from 1) button with this label, else of the NTH text that starts with it; "" = not there.
         function find(label: string, nth: int): string {
             let keys = [], texts = [], screen = window.screen || quietWindow.screen || askingWindow.screen, full = [window, pauseView.window, quickCatch.window];
-            for (let w of full.concat([quietWindow, askingWindow])) {
+            for (let w of full.concat([quietWindow, askingWindow, lampWindow])) {
                 if (!w.visible) continue;
                 let left = full.includes(w) ? 0 : screen.width - w.margins.right - w.width, top = full.includes(w) ? 0 : screen.height - w.margins.bottom - w.height;
                 let visit = item => {
@@ -673,6 +676,21 @@ ShellRoot {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
         Loader { id: askingCard; anchors.fill: parent; focus: true; active: root.coachOn && root.coachAsks; sourceComponent: Component { CoachCard { panel: root } } }
+    }
+    // The evening round, while he looks at one of its papers in Obsidian: above the card of a started task, on the screen he is on.
+    PanelWindow {
+        id: lampWindow
+        readonly property var below: quietWindow.visible ? quietWindow : askingWindow.visible ? askingWindow : null
+        visible: atticRoom.away && !root.shown
+        screen: root.screenForFocus("") || root.screenTarget
+        anchors { right: true; bottom: true }
+        margins { right: 18; bottom: 18 + (below ? below.implicitHeight + 10 : 0) }
+        implicitWidth: 470; implicitHeight: lampCard.implicitHeight
+        color: "transparent"
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.exclusionMode: ExclusionMode.Normal
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        AtticCard { id: lampCard; width: parent.width; corner: true; attic: atticRoom; row: atticRoom.queue[atticRoom.step] || null; note: (atticRoom.step + 1) + " of " + atticRoom.queue.length }
     }
     PanelWindow {
         id: window

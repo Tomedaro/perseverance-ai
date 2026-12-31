@@ -32,6 +32,9 @@ All of it happens in the panel, from one read of the files. No model, nothing st
 - It starts only when he takes the lamp (`r`). In the evening that button is filled, nothing more.
 - **One thing from each corner:** first what has an answer waiting, then what has waited longest. What stays is not offered again for a week.
 - **Once a week the Desk,** up to five papers, those untouched longest: it stays, goes to a shelf, or into the trash. [ADR 0023](../adr/0023-titles-and-the-round.md) has the limits. Which folders those are is `rooms` in `settings.py`.
+- **A paper shows itself:** its first lines without the markup, or its picture, how many words it has and when it was last changed. "FlashCards, untouched for 1757 days" had told him nothing; he had to go and look (31 December 2026). Only on his screen: no model, nothing kept.
+- **OPEN IT (`o`) goes to it in Obsidian,** and the lamp waits: a small card in the corner has the same choices, without keys, because the keyboard is his there. A choice there, Super+I or "back to the round" leads back to where it was. What he moved or deleted himself in the meantime is passed over.
+- **A paper that was open is moved only after 2.5 seconds.** Obsidian writes what he typed up to two seconds later, and loses it when the note has moved by then (tried with his version).
 - At the end the lamp is out and the list says what became of each.
 
 ## Titles

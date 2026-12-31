@@ -6,6 +6,7 @@ Of a window only its class, workspace and address are used, never its title.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import subprocess
@@ -26,6 +27,20 @@ def launch_uri(uri: str) -> None:
             raise RuntimeError("open failed")
     except GLib.Error as error:
         raise RuntimeError("open failed") from error
+
+
+def show_uri(uri: str) -> None:
+    """Open a URI and go to where it opened. Hyprland leaves him where he is when an application on another workspace shows
+    something, so a press on NOTE seemed to do nothing."""
+    desktop, info = HyprDesktop(), Gio.AppInfo.get_default_for_uri_scheme(uri.partition(":")[0])
+    try:
+        windows = desktop.windows(info.get_id()) if info is not None and info.get_id() else []
+    except RuntimeError:
+        windows = []  # it opens all the same
+    launch_uri(uri)
+    if windows:  # one that starts only now appears here by itself
+        with contextlib.suppress(RuntimeError):
+            desktop.focus(windows[0].address)
 
 
 def installed_apps() -> dict[str, DesktopApp]:

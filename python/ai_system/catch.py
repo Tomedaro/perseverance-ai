@@ -525,7 +525,8 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
     if command in ("attic", "decide", "undecide"):
         attic = Attic(store, state, add_plans)
         if command == "attic":
-            return attic.view(box=asked().get("box") is True)
+            wanted = asked()
+            return attic.view(box=wanted.get("box") is True, papers=wanted.get("papers"))
         return {"ok": True, "said": attic.undo() if command == "undecide" else attic.decide(asked())}
     if command == "answer":
         # The watched folders must exist for the service to notice the first thought.
@@ -565,8 +566,9 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("view", help="thoughts and answers as JSON")
     commands.add_parser("find", help="search everything caught; {words, private, before} as JSON on standard input, so that no "
                                      "word shows in the list of processes")
-    commands.add_parser("attic", help="everything by its corner, and the round; {box} as JSON on standard input: also what is private")
-    commands.add_parser("decide", help="what he decided about one of them; {what, id, shelf} as JSON on standard input")
+    commands.add_parser("attic", help="everything by its corner, and the round; {box, papers} as JSON on standard input: also what is "
+                                      "private; the papers of a round under way")
+    commands.add_parser("decide", help="what he decided about one of them; {what, id, shelf, opened} as JSON on standard input")
     commands.add_parser("undecide", help="take the last decision back")
     commands.add_parser("answer", help="answer the thoughts that are waiting")
     commands.add_parser("add", help="catch the text on standard input").add_argument("--private", action="store_true")
