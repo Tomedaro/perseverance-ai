@@ -25,8 +25,8 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 
 |#|What|Why here|
 |---|---|---|
-|1|**Guess first, and what you know now.** Write what you think before an answer is shown; some evenings see both side by side|One idea in two halves, and it only needs thoughts that are caught already|
-|2|**What it believes about you.** Facts, preferences and guesses on one page, each to correct or delete|Has to exist before the Council may speak first|
+|1|**Guess first, and what you know now.** Write what you expect and how sure you are, before life or an answer tells; later both stand side by side|How sure to be can be trained, and most of what he catches is no question: so it also takes guesses about what will happen|
+|2|**What it believes about you.** Facts, preferences and guesses on one page, each to correct or delete, and each with where it comes from: seen in his records, said by him, said by someone else, or guessed|Has to exist before the Council may speak first|
 |3|**It starts a conversation,** on a morning without a plan or when a goal and the days contradict each other|Needs 2, and what the trials show about interruptions|
 |4|**A map of the goals, and a landscape that grows** with milestones he reached|Both draw the same thing, and need milestones to draw|
 |5|**A sign in the bar,** and a small window that grows|A matter of polish, once it is clear what deserves a sign|
@@ -37,7 +37,7 @@ In January, when there is something to count: **what actually helps**, one page 
 
 Allowed and not built: hearing him speak on the phone.
 
-Later: working without internet through a small local model; other apps and sites for the pause.
+Later: working without internet through a small local model; other apps and sites for the pause; practising biases with feedback, after guessing, because its exercises need answers that are really right.
 
 ## On trial
 
@@ -61,3 +61,4 @@ Later: working without internet through a small local model; other apps and site
 - Planning and closing a day as views with one button: two days planned, none closed. [One list](adr/0025-one-list.md) replaced them.
 - Storing conversations: only what he accepts is kept, as lines in his own note.
 - Streaks, scores, and anything that gets worse while he is away.
+- A map of himself in 27 areas with tests and a weekly round: it would compete with the goals it should serve. A short note in his vault holds what he wants to know, and outside sources count more than his own rating.
