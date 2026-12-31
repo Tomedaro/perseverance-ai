@@ -20,6 +20,7 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 |[Speaking French, and being heard](features/start.md#something-to-say)|moved up on 29 December, because it serves the first goal; on trial until 12 January|
 |[The house in Obsidian](features/house.md)|asked for by him on 29 December; on trial until 19 January|
 |[The attic](features/attic.md)|asked for by him on 29 December; on trial until 19 January|
+|[Letters](features/letters.md)|what he expects and how sure he is, sealed until its day; chosen by him on 31 December and installed the same day; on trial until 19 January|
 
 ## Next, in this order
 
