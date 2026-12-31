@@ -6,6 +6,7 @@ Everything lives in `Perseverance/Catch/` in the synced vault, and every file ha
     answers/<id>.json                             the laptop
     plans/<id>.json                               the laptop: the task made from a thought
     titles/<id>.json                              the laptop: what a caught page calls itself
+    guesses/<id>.json                             the laptop: what he thought before he saw the answer
     marks/<id>.<device>.<read|thought|ask|settled|deleted>  that device; an empty file, its name says it all
     marks/<id>.<device>.plan.<when>[.new]         that device asks for a task: `someday`, a day, or a day and time
 
@@ -27,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from . import cli, settings, titles
-from .attic import Attic, address
+from .attic import Attic, address, kind
 from .files import Refused, Told, locked, one_line, read_json, write_json, write_state
 from .model import COUNCIL, DAILY_CALLS, Question, problem
 from .notes import Target, resolve_note, target_uri
@@ -38,6 +39,8 @@ FOLDER = "Perseverance/Catch"
 DEVICE = "laptop"
 MAX_TEXT = 8_000
 MAX_LEAD, MAX_WHY = 300, 2_000  # an answer beyond these is not shown
+MAX_GUESS = 300
+TURNED = ("knew", "partly", "new")  # what he says about his guess, once he saw the answer
 MAX_FAILURES = 3
 EARLIER_SHOWN = 30
 PAGE = 30  # what one search gives at a time
@@ -218,6 +221,13 @@ class Store:
             return {"lead": value["lead"], "why": value["why"], "plan": value.get("plan")}
         return None
 
+    def guess(self, id: str) -> dict[str, str] | None:
+        value = read_json(self.root / "guesses" / f"{id}.json")
+        return {"text": value["text"], "turned": value.get("turned", "")} if isinstance(value.get("text"), str) else None
+
+    def keep_guess(self, id: str, text: str, turned: str = "") -> None:
+        write_json(self.root / "guesses" / f"{id}.json", {"schema_version": "catch_guess.v1", "id": id, "text": text, "turned": turned})
+
     def record(self, id: str) -> dict[str, Any]:
         """What became of a request: `adding`, `added`, or `exists` when the title was taken; empty without one."""
         return read_json(self.root / "plans" / f"{id}.json")
@@ -238,7 +248,7 @@ class Store:
     def purge(self) -> None:
         """Remove what was deleted on any device, also when a late sync brought it back."""
         for id in self.marks()["deleted"]:
-            for folder in ("thoughts", "answers", "plans", "titles"):
+            for folder in ("thoughts", "answers", "plans", "titles", "guesses"):
                 (self.root / folder / f"{id}.json").unlink(missing_ok=True)
 
 
@@ -474,9 +484,16 @@ def view(store: Store, state: State) -> dict[str, Any]:
     settled = store.marks()["settled"]
     for thought, row in zip(thoughts, _rows(store, state, thoughts), strict=True):
         over = row["state"] in ("private", "read", "added") or row["id"] in settled or (row["state"] == "link" and thought.day != date.today())
+        # The answer to a question of his waits until he has guessed, or asked for it; till then the panel does not have it.
+        row["asks"] = row["state"] == "ready" and kind(thought) == "question"
+        if row["asks"]:
+            row.update(lead="", why="", plan=None)
         (earlier if over else current).append(row)
+    earlier, folded = earlier[:EARLIER_SHOWN], len(earlier)
+    for row in current + earlier:
+        row["guess"] = store.guess(row["id"])
     waiting = any(row["state"] == "waiting" for row in current)
-    return {"version": 1, "rows": current, "earlier": earlier[:EARLIER_SHOWN], "earlier_total": len(earlier),
+    return {"version": 1, "rows": current, "earlier": earlier, "earlier_total": folded,
             "problem": _why_stopped(state.read()["problem"]) if waiting else None}
 
 
@@ -539,6 +556,17 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
         raise Told("That thought is already gone.")
     elif command in ("read", "thought", "ask"):
         store.mark(args.id, command)
+    elif command == "guess":
+        text = one_line(sys.stdin.read(), MAX_GUESS)
+        if not text:
+            raise Told("Write what you think first.")
+        store.keep_guess(args.id, text)
+        store.mark(args.id, "read")
+    elif command == "turned":
+        guess = store.guess(args.id)
+        if guess is None:
+            raise Told("There is no guess of yours.")
+        store.keep_guess(args.id, guess["text"], "" if guess["turned"] == args.turned else args.turned)  # again takes it back
     elif command == "plan":
         scheduled = parse_when(args.when)
         if scheduled and date.fromisoformat(scheduled[:10]) < date.today():
@@ -572,8 +600,9 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("undecide", help="take the last decision back")
     commands.add_parser("answer", help="answer the thoughts that are waiting")
     commands.add_parser("add", help="catch the text on standard input").add_argument("--private", action="store_true")
-    for name in ("read", "thought", "ask", "delete", "retry", "plan"):
+    for name in ("read", "thought", "ask", "delete", "retry", "plan", "guess", "turned"):
         commands.add_parser(name).add_argument("id")
+    commands.choices["turned"].add_argument("turned", choices=TURNED)
     commands.choices["plan"].add_argument("when", help="someday, 2026-12-27 or 2026-12-27T1030")
     commands.choices["plan"].add_argument("--new", action="store_true", help="use another title: this one is taken")
     args = parser.parse_args(argv)

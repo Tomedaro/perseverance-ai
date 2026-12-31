@@ -6,7 +6,7 @@
 # way, and `click` finds a button by its label. Fixed waits are only for what the panel cannot know about.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-sections=(states walk between return tasks times suggest everywhere tired listen catch field attic goals talk direction past resume coach prepare aloud pause phone)
+sections=(states walk between return tasks times suggest everywhere tired listen catch field attic goals talk direction past resume coach prepare aloud pause phone letters)
 if [[ ${PANEL_CHECK_IN_NIX:-} != 1 ]]; then
   export PANEL_CHECK_IN_NIX=1
   # From this repository's pinned nixpkgs, so that the panel runs in the Quickshell and Qt it is installed with.
@@ -255,11 +255,14 @@ section_catch() {  # the real engine on a scratch vault; then the plan card
   export FAKE_STATE=empty
   python3 "$root/tests/panel/catch-vault.py" "$CATCH_VAULT"
   open_at catch; keys -k Left; shot catch
-  keys -k Down -s 100 -k Return; shot catch-open                  # the first thought with an answer
+  keys -k Down -s 100 -k Return; where 'Your answer is here' >/dev/null; [[ -z $(ask find 'Say «' 1) ]] || fail "the answer is there before he guessed"; shot catch-asks
+  keys 'It means drunk' -k Return; where 'YOU THOUGHT' >/dev/null; where 'Say « j’ai bien mangé »' >/dev/null; click PARTLY; shot catch-open
   keys -k Return                                                  # and fold it away
+  click 'How does a heat pump'; click 'JUST SHOW ME'; where 'Cold air still holds heat.' >/dev/null; [[ -z $(ask find 'YOU THOUGHT' 1) ]] || fail "a guess he never made"; click 'GOT IT'
+  keys -k Up -k Up -k Up -k Up -k Up -k Up
   keys -k Down -k c -s 100 'Why is glass clear? cgl' -s 100 -k Escape -s 100 -k c -s 100 -k Return; shot catch-added
   toggle; toggle; keys -k Left
-  keys -k Down -k Down -k Down -s 100 -k Return; shot plan-open
+  keys -k Down -k Down -s 100 -k Return; shot plan-open
   keys -k Right -k t; shot plan-picked
   click '10:30…'; keys '10:45' -k Return; shot plan-typed
   keys -k a; shot plan-added
@@ -269,7 +272,7 @@ section_catch() {  # the real engine on a scratch vault; then the plan card
   [[ $(ls "$CATCH_VAULT/TaskNotes/Tasks") != "$held" ]] || fail "no task was made of it"
   click UNDO; [[ $(ls "$CATCH_VAULT/TaskNotes/Tasks") == "$held" ]] || fail "the task is still there"
   church=00000004-0000-4000-8000-000000000000 day=$(date -d '2 days' +%F)
-  printf 'read 00000001-0000-4000-8000-000000000000\nadd\nread %s\nplan %s %sT1045\nask 00000005-0000-4000-8000-000000000000\ndecide\nundecide\n' $church $church "$day" >"$tmp/expected"
+  printf 'guess 00000001-0000-4000-8000-000000000000\nturned 00000001-0000-4000-8000-000000000000 partly\nread 00000002-0000-4000-8000-000000000000\nadd\nread %s\nplan %s %sT1045\nask 00000005-0000-4000-8000-000000000000\ndecide\nundecide\n' $church $church "$day" >"$tmp/expected"
   same "$tmp/expected" "$CATCH_LOG" "catch calls"
   grep -rqF '"text": "Why is glass clear? cgl"' "$CATCH_VAULT/Perseverance/Catch/thoughts" || fail "typed thought not saved"
   grep -qF "scheduled: \"${day}T10:45\"" "$CATCH_VAULT/TaskNotes/Tasks/Go to the Chinese church.md" || fail "planned task not created"
@@ -637,6 +640,42 @@ phone = pathlib.Path(sys.argv[1]); row = next(r for r in json.load(open(phone / 
   toggle; [[ -z $(ask find 'Go to the Chinese church' 1) ]] || fail "it is still offered"; shot phone
   grep -qF 'completedDate: "2026-12-15"' "$DAY_VAULT/Tasks/Go to the Chinese church.md" || fail "it is not done"
   until_told 'plan["taken"] == ["1797331800000-00aa"] and "church" not in str(plan["rows"])'
+}
+
+section_letters() {  # what he expects, sealed until its day; how it turned out, taken back; and one sentence, once there are enough
+  day_vault; real_home '# Goals\n## French\n'
+  letters="$XDG_STATE_HOME/perseverance-ai/home/letters.json"
+  kept() { python3 -c '
+import json, sys
+found = [[x["text"], x["sure"], x["day"], x["end"]] for x in json.load(open(sys.argv[1]))["letters"]]
+sys.exit(f"{found}" if found != json.loads(sys.argv[2]) else 0)' "$letters" "$1" || fail "the letters are not $1"; }
+  export FAKE_NOW=2026-12-15T10:32
+  open_at letters; keys i; where 'I expect that' >/dev/null; [[ -z $(ask find 'SEAL IT' 1) ]] || fail "an empty letter can be sealed"; shot letters
+  keys i -s 100 'It rains on Sunday' -k Return; where 'How sure are you' >/dev/null; keys 3 t; shot letters-written
+  keys -k Return; where 'Sealed until 16 December.' >/dev/null; [[ -z $(ask find 'It rains' 1) ]] || fail "its words are still there"; shot letters-sealed
+  kept '[["It rains on Sunday", 2, "2026-12-16", ""]]'
+  keys u; where 'It rains on Sunday' >/dev/null || fail "UNDO lost his words"; kept '[]'; click 'SEAL IT'
+  click 'WRITE ANOTHER'; keys 'The train is late' -k Escape; click 'a coin toss'; click 'A DAY LATER'; click 'SEAL IT'; where 'Sealed until 23 December.' >/dev/null
+  keys -k Up; where 'What crossed your mind' >/dev/null || fail "CAUGHT is not above"; click LETTERS; where 'I expect that' >/dev/null
+  stop_panel; export FAKE_NOW=2026-12-16T10:32
+  sed -i 's/2026-12-15/2026-12-16/' "$DAY_VAULT/Tasks/Go to the Chinese church.md"; notes >"$tmp/notes-before"
+  open_at letters-day; where 'A letter from you, 15 December' >/dev/null; [[ -z $(ask find 'It rains' 1) ]] || fail "it is open already"; shot letters-day
+  click 'OPEN IT'; where 'It rains on Sunday' >/dev/null; shot letters-open
+  keys n; where 'It didn’t happen. You were quite sure.' >/dev/null; [[ -z $(ask find 'A letter from you' 1)$(ask find 'How did it' 1) ]] || fail "it asks twice"
+  keys u; where 'How did it turn out' >/dev/null; click 'too early'; where 'It asks again on 23 December.' >/dev/null; keys u; click 'never mind'; where 'Gone.' >/dev/null; keys u; settled
+  toggle; toggle; keys i y; where 'It happened. You were quite sure.' >/dev/null; kept '[["The train is late", 0, "2026-12-23", ""], ["It rains on Sunday", 2, "2026-12-16", "yes"]]'; keys u; settled
+  keys r; where 'Resting.' >/dev/null; [[ -z $(ask find 'A letter from you' 1) ]] || fail "it does not let him rest"; keys r
+  toggle; toggle; keys -k Return; toggle; [[ -z $(ask find 'A letter from you' 1) ]] || fail "it lies in the way of his work"; unchanged
+  keys i -s 100 o; where 'Too few to say anything yet.' >/dev/null; stop_panel
+  python3 -c '
+import json, sys
+made = [(sure, end) for sure, (yes, no) in enumerate(((3, 2), (5, 2), (5, 3), (4, 1))) for end in ["yes"] * yes + ["no"] * no]
+sealed = [{"id": f"s{n}", "text": "x", "sure": n % 4, "made": "2026-12-15", "day": f"2027-01-{n + 10}", "end": "", "ended": ""} for n in range(10)]
+json.dump({"undo": None, "letters": sealed + [{"id": str(n), "text": f"The guess number {n}", "sure": sure, "made": "2026-12-01", "day": "2026-12-05", "end": end, "ended": f"2026-12-{n % 9 + 5:02}"}
+    for n, (sure, end) in enumerate(made)]}, open(sys.argv[1], "w"))' "$letters"
+  open_at letters-after; keys i; where 'and 2 more, for later days' >/dev/null; shot letters-shelf; keys o; where 'When you were “quite sure”, 5 of 8 came true.' >/dev/null; where 'That is closer to “rather”.' >/dev/null; shot letters-after
+  click 'a coin toss'; where 'When you said “a coin toss”, 3 of 5 came true.' >/dev/null; keys 4; where 'When you were “certain”, 4 of 5' >/dev/null; keys -k Escape; where 'I expect that' >/dev/null
+  echo '{half' >"$letters"; stop_panel; open_at letters-broken; keys i; where 'Your letters can’t be read.' >/dev/null; [[ $(<"$letters") == '{half' ]] || fail "his letters were written over"
 }
 
 "section_$PANEL_SECTION"

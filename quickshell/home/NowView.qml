@@ -31,7 +31,18 @@ Room {
     readonly property var offer: offers.find(o => o.row.id === picked) || (plain ? offers[0] : null)
     readonly property var askRow: offer && !small && !panel.onTask && offer.row.prepare && offer.row.prepare.allowed === null ? offer.row : null
     readonly property var after: asks && !offer ? [] : todays.filter(r => !offer || r.id !== offer.row.id)
-    function reset() { picked = ""; detailed = ""; small = false }
+    // A letter whose day has come. Not while he works, rests or is tired: it waits.
+    readonly property var due: home && home.letters && !trouble && !panel.problems && !panel.onTask && !panel.atRest && !small ? home.letters.due : []
+    property string unsealed: ""   // the letter he opened
+    readonly property bool reads: due.length > 0 && unsealed === due[0].id
+    property string turning: ""    // the one being written; a second press would be about the next
+    function turn(end) {
+        if (!reads || turning === unsealed) return;
+        turning = unsealed;
+        panel.callHome(["letter-turn", unsealed, end], null, "Couldn't save that. Try again.", r => { panel.say(r.ok ? r.said : r.error, r.ok ? unturn : null); if (!r.ok) turning = ""; panel.refresh() });
+    }
+    function unturn() { panel.callHome(["letter-undo"], null, "Couldn't take that back.", r => { panel.say(r.ok ? r.said : r.error); turning = ""; panel.refresh() }) }
+    function reset() { picked = ""; detailed = ""; small = false; unsealed = "" }
     function oneSmall() { small = true; picked = ""; detailed = "" }
     // Round and round, past what is shown without being asked.
     function another() {
@@ -44,6 +55,8 @@ Room {
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
             if (offer) card.item.press(); else if (!asks && home && !trouble && !panel.problems) { if (panel.atRest) panel.rest(false); else if (home.small.length) oneSmall(); else panel.rest(true) }
         }
+        else if (typed === "i" && due.length && !reads) unsealed = due[0].id;
+        else if (reads && (typed === "y" || typed === "n")) turn(typed === "y" ? "yes" : "no");
         else if (typed === "x" && !panel.atRest) another();
         else if (typed === "e" && !panel.onTask && home && home.small.length) oneSmall();
         else if (typed === "r" && !panel.onTask && home) panel.rest(!panel.atRest);
@@ -105,6 +118,10 @@ Room {
             }
         }
         Quiet { visible: view.asks; letter: "x"; label: "one at a time"; onPressed: view.another() }
+    }
+    Loader {
+        active: view.due.length > 0; visible: active; Layout.fillWidth: true
+        sourceComponent: Component { LetterCard { row: view.due[0] || ({id:"", text:"", made:"", size:0, sure:""}); others: view.due.length - 1; open: view.reads; onBroken: view.unsealed = row.id; onTurned: end => view.turn(end) } }
     }
     RowLayout {
         visible: view.panel.placeSay !== ""; Layout.fillWidth: true

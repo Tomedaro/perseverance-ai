@@ -20,24 +20,24 @@ What is on trial, what comes next, and why in this order. The user chose the ite
 |[Speaking French, and being heard](features/start.md#something-to-say)|moved up on 29 December, because it serves the first goal; on trial until 12 January|
 |[The house in Obsidian](features/house.md)|asked for by him on 29 December; on trial until 19 January|
 |[The attic](features/attic.md)|asked for by him on 29 December; on trial until 19 January|
+|[Letters](features/letters.md)|what he expects and how sure he is, sealed until its day; chosen by him on 31 December, not installed yet; on trial until 19 January|
 
 ## Next, in this order
 
 |#|What|Why here|
 |---|---|---|
-|1|**Guess first, and what you know now.** Write what you expect and how sure you are, before life or an answer tells; later both stand side by side|How sure to be can be trained, and most of what he catches is no question: so it also takes guesses about what will happen|
-|2|**What it believes about you.** Facts, preferences and guesses on one page, each to correct or delete, and each with where it comes from: seen in his records, said by him, said by someone else, or guessed|Has to exist before the Council may speak first|
-|3|**It starts a conversation,** on a morning without a plan or when a goal and the days contradict each other|Needs 2, and what the trials show about interruptions|
-|4|**A map of the goals, and a landscape that grows** with milestones he reached|Both draw the same thing, and need milestones to draw|
-|5|**A sign in the bar,** and a small window that grows|A matter of polish, once it is clear what deserves a sign|
-|6|**Opportunities:** a short list of courses, jobs or events that fit the goals|Needs clear goals, and a new permission to search the web|
-|7|**Choose a field, by trying.** The Council proposes small real trials of a field, half an hour each; afterwards two questions, and the answers side by side|One goal among several, and not yet: he put it last on 29 December, after the main functions|
+|1|**Who you are: a profile, as in a game.** What is known about him, and what is still dark: his character, what matters to him, how he is with people, how he judges, his French, his mood. Each line says where it comes from (seen in his records, said by him, said by someone else, or guessed), and can be corrected or deleted. Light means well known, never good at it. How it looks he chooses on a board|Asked for by him on 31 December. Has to exist before the Council may speak first; most of it comes from the three questionnaires in his vault|
+|2|**It starts a conversation,** on a morning without a plan or when a goal and the days contradict each other|Needs 1, and what the trials show about interruptions|
+|3|**A map of the goals, and a landscape that grows** with milestones he reached|Both draw the same thing, and need milestones to draw|
+|4|**A sign in the bar,** and a small window that grows|A matter of polish, once it is clear what deserves a sign|
+|5|**Opportunities:** a short list of courses, jobs or events that fit the goals|Needs clear goals, and a new permission to search the web|
+|6|**Choose a field, by trying.** The Council proposes small real trials of a field, half an hour each; afterwards two questions, and the answers side by side|One goal among several, and not yet: he put it last on 29 December, after the main functions|
 
 In January, when there is something to count: **what actually helps**, one page every two weeks: what was used, what it cost, what to change or remove.
 
 Allowed and not built: hearing him speak on the phone.
 
-Later: working without internet through a small local model; other apps and sites for the pause; practising biases with feedback, after guessing, because its exercises need answers that are really right.
+Later: working without internet through a small local model; other apps and sites for the pause; practising biases with feedback, once the letters work, because its exercises need answers that are really right; one line in LOOK BACK, twice a year, that leads to his note about where he stands, once the letters work.
 
 ## On trial
 
@@ -53,6 +53,7 @@ Later: working without internet through a small local model; other apps and site
 |19 January|Today on the phone|[see there](features/phone.md)|
 |19 January|The house|[see there](features/house.md)|
 |19 January|The attic and its round|[see there](features/attic.md)|
+|19 January|Letters|[see there](features/letters.md)|
 
 ## Decided against
 

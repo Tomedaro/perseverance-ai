@@ -462,6 +462,35 @@ class Catch(unittest.TestCase):
         self.assertEqual(list(self.tasks()), ["Go to the Chinese church"])
         self.assertEqual([f for f in self.files() if not f.startswith("marks/")], [])
 
+    def test_the_answer_to_a_question_waits_for_his_guess(self):
+        asked, shown = self.phone("Why is glass clear?", minutes=1), self.phone("Why is the sky blue?", minutes=2)
+        self.phone("A shelf over the desk", minutes=3)
+        self.answer(Model())
+        rows = self.view()["rows"]
+        self.assertEqual([(r["asks"], r["lead"] == GOOD["lead"], r["why"] == GOOD["why"]) for r in rows], [(True, False, False)] * 2 + [(False, True, True)])
+        self.assertEqual(self.cli("guess", asked, text="  \n")[0], 1)
+        self.assertTrue(self.cli("guess", asked, text="It lets the light\nthrough")[1]["ok"])
+        self.cli("read", shown)
+        rows = {r["id"]: r for r in self.view()["earlier"]}
+        self.assertEqual((rows[asked]["asks"], rows[asked]["lead"], rows[asked]["guess"]), (False, GOOD["lead"], {"text": "It lets the light through", "turned": ""}))
+        self.assertEqual((rows[shown]["lead"], rows[shown]["guess"]), (GOOD["lead"], None))
+        for said, kept in (("partly", "partly"), ("new", "new"), ("new", "")):  # pressed again, it is taken back
+            self.cli("turned", asked, said)
+            self.assertEqual(next(r for r in self.view()["earlier"] if r["id"] == asked)["guess"]["turned"], kept)
+        self.assertEqual(self.cli("turned", shown, "knew")[1], {"ok": False, "error": "There is no guess of yours."})
+
+    def test_a_guess_never_reaches_the_model_and_goes_with_its_thought(self):
+        id = self.phone("Why is glass clear?")
+        self.answer(Model())
+        self.cli("guess", id, text="MY OWN GUESS")
+        (self.store.root / f"answers/{id}.json").unlink()
+        model = Model()
+        self.answer(model)
+        self.assertEqual(model.asked, ["Why is glass clear?"])
+        self.phone_mark(id, "deleted")
+        self.store.purge()
+        self.assertEqual(self.files(), [f"marks/{id}.laptop.read", f"marks/{id}.phone.deleted"])
+
     def test_a_thought_that_is_not_a_plan(self):
         sure, unsure = self.plan(), self.plan(planned(sure=False))
         self.assertEqual(self.row(unsure)["state"], "ready")

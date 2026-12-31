@@ -13,6 +13,7 @@ Singleton {
     function daysTo(s) { return between(iso(dayAt(0)), s) }
     function dayName(s) { return fromIso(s).toLocaleDateString(Qt.locale("en_GB"), "dddd") }
     function longWhen(s) { return s ? fromIso(s).toLocaleDateString(Qt.locale("en_GB"), "dddd d MMMM") + (s.length > 10 ? ", " + s.slice(11) : "") : "No day yet" }
+    function dayMonth(s) { return fromIso(s).toLocaleDateString(Qt.locale("en_GB"), "d MMMM") }
     function shortWhen(s) { return s ? fromIso(s).toLocaleDateString(Qt.locale("en_GB"), "ddd d MMM").toUpperCase() + (s.length > 10 ? " " + s.slice(11) : "") : "no day" }
     function minutesOf(s) { return s ? Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5)) : -1 }
     function clockOf(m) { return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0") }

@@ -6,6 +6,7 @@ Rectangle {
     property string hint: ""
     property bool eager: true  // takes the keyboard as soon as it exists
     property bool downLeaves: false
+    property bool large: false // a line that is itself what the view is about
     property alias text: cardInput.text
     property alias maximumLength: cardInput.maximumLength
     readonly property bool typing: cardInput.activeFocus
@@ -15,11 +16,11 @@ Rectangle {
     signal edited()
     function resume() { cardInput.forceActiveFocus() }  // what was typed stays as it is
     function start() { cardInput.forceActiveFocus(); cardInput.selectAll() }
-    implicitHeight: 32; radius: 2; color: Theme.p.surface; border.color: typing ? Theme.p.hi : Theme.p.line
+    implicitHeight: large ? 42 : 32; radius: 2; color: Theme.p.surface; border.color: typing ? Theme.p.hi : Theme.p.line
     TextInput {
         id: cardInput
         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 11; rightMargin: 11 }
-        clip: true; color: Theme.p.read; selectionColor: Theme.p.line; selectedTextColor: Theme.p.hi; font.family: Theme.mono; font.pixelSize: 13; maximumLength: 300; selectByMouse: true
+        clip: true; color: Theme.p.read; selectionColor: Theme.p.line; selectedTextColor: Theme.p.hi; font.family: cardField.large ? Theme.face(text) : Theme.mono; font.pixelSize: cardField.large ? Theme.px(text, 26) : 13; maximumLength: 300; selectByMouse: true
         Component.onCompleted: if (cardField.eager) cardField.start()
         onTextEdited: cardField.edited()
         Keys.onPressed: event => {
@@ -29,7 +30,7 @@ Rectangle {
             else return;
             event.accepted = true;
         }
-        Small { visible: cardInput.text === ""; width: parent.width; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: cardField.hint; font.pixelSize: 13 }
+        Small { visible: cardInput.text === ""; width: parent.width; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: cardField.hint; font.family: cardField.large ? Theme.face(text) : Theme.mono; font.pixelSize: cardField.large ? Theme.px(text, 26) : 13 }
     }
     MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor; onPressed: event => { cardInput.forceActiveFocus(); event.accepted = false } }
 }
